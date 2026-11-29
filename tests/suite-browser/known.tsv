@@ -10,7 +10,7 @@ processes	base/class/RexxQueue	'rexx -e ...' RC 127
 processes	base/class/Routine	rexxc: RC 127
 processes	base/class/Stream	'id -u' / 'rexx ...' RC 127
 processes	base/directives/OPTIONS	command results RC 127
-processes	base/keyword/ADDRESS	shell commands (cd, exit, cat, sort...) RC 127
+processes	base/keyword/ADDRESS	shell commands (cd, exit, cat, sort...) RC 127; test/trunk r13616+ (#2182): TEST_COMMAND_CD_TILDE_HOME_UNSET runs a rexx child process
 processes	base/keyword/PARSE	external command RC 127
 processes	base/keyword/SIGNAL	command FAILURE
 processes	base/rexxutil/Macrospace	'rexx -e ...' RC 127
@@ -39,10 +39,10 @@ upstream	base/class/RexxInteger	TEST_INTEGER_TIME with TZ=UTC (bug #2110): on 32
 flaky	base/bif/BEEP	TEST_BEEP_DURATION: a 10 ms BEEP measured 3 ms once under Node in CI (timing; it passed when run again)
 processes	base/class/CommandHandler	TEST_FORWARD_TO_NATIVE: "exit 3" in the default environment, RC 127 (no processes)
 flaky	base/rexxutil/SysSleep	TEST_SLEEP_DURATION: SysSleep(0.00000001) measured 0 s once in Firefox in CI (the browser's clock resolution; it passed when run again); TEST_SLEEP_CONCURRENT: SysSleep(2.4) took 2.450 s once on Windows in CI (the margin is 26 ms; a loaded runner)
-flaky	base/class/Ticker	TEST_TICKER_THREE_ARGS_TIMESPAN_TRIGGER: a 0.5 s Ticker fired 5 times in a SysSleep of 0.75 s under Node in CI (timing; 10 of 10 pass in a session)
+flaky	base/class/Ticker	TEST_TICKER_THREE_ARGS_TIMESPAN_TRIGGER: a 0.5 s Ticker fired 5 times in a SysSleep of 0.75 s under Node in CI (timing; 10 of 10 pass in a session); TEST_TICKER_THREE_ARGS_STRING_TRIGGER fired 5 times natively under load (2 cores, 2 jobs; 3 of 3 pass alone)
 processes	base/class/Class	test/trunk r13515: TEST_METHODS_SUPPLIER_NOT_A_SUPPLIER, TEST_METACLASS_NEW_NOT_A_CLASS run a rexx child process, RC 127
 processes	base/class/Message	test/trunk r13515: TEST_RESULT_CHANGED_CONDITION runs a rexx child process, RC 127
-processes	base/class/Object	test/trunk r13515: TEST_REQUEST_ARRAY_NOT_AN_ARRAY, TEST_COPY_IMAGE_OBJECT_VARIABLES run a rexx child process, RC 127
+processes	base/class/Object	test/trunk r13515: TEST_REQUEST_ARRAY_NOT_AN_ARRAY, TEST_COPY_IMAGE_OBJECT_VARIABLES run a rexx child process, RC 127; test/trunk r13624+ (#1743): TEST_STRING_METHOD_NOT_A_STRING too
 processes	base/class/Package	test/trunk r13515: TEST_NEW_CONTEXT_NATIVEMETHOD runs a rexx child process, RC 127
 processes	base/class/String/comparisonOperators	test/trunk r13515: TEST_COMPARE_NO_ARGUMENT runs a rexx child process, RC 127
 processes	base/expressions/SPECIAL	test/trunk r13515 (bug #1247): TEST_1247_* run a rexx child process, RC 127 in the browsers (under Node they pass: Error 11.1)
@@ -53,10 +53,11 @@ processes	base/keyword/FINALLY	test/trunk r13536: 14 errors, all from tests that
 processes	base/bif/SETLOCAL	test/trunk r13515: runs a rexx child process, RC 127
 processes	base/rexxutil/SysDumpVariables	test/trunk r13515: TEST_STRING_RAISES runs a rexx child process, RC 127
 processes	base/rexxutil/SysFormatMessage	test/trunk r13515: TEST_STRING_RAISES runs a rexx child process, RC 127
-processes	base/rexxutil/SysMutexSem	test/trunk r13515: TEST_CREATE_NO_NAME runs a rexx child process, RC 127
+processes	base/rexxutil/SysMutexSem	test/trunk r13515: TEST_CREATE_NO_NAME runs a rexx child process, RC 127; test/trunk r13622+ (#2185): TEST_CLOSED_HANDLE, TEST_MADE_UP_HANDLE too
 processes	base/rexxutil/SysStemCopy	test/trunk r13515: TEST_STEM_NAME_DROPPED_BY_ARGUMENT runs a rexx child process, RC 127
 processes	base/security.manager/SecurityManager	test/trunk r13515: the REQUIRES and stream-replacement tests run a rexx child process, RC 127
 flaky	base/rexxutil/SysFileTree	TEST_TREE_DIRECTORY compares SysFileTree of the temporary directory with File~listFiles of it: a group running alongside that creates or deletes a file there in between (Stream's test_bug_1742) makes the counts differ (Windows in GitHub Actions, test/trunk r13536; alone 26/26)
 processes	base/keyword/THROW	8 errors in the browsers, all from tests that run rexx as a child process (RC 127: TEST_REPLY, TEST_START_RESULT, TEST_UNCAUGHT*); under Node 53/53 (the two REPLY tests no longer assert the order of the output, test/trunk r13561)
 processes	API/oo/FUNCTION	TEST_ADDCOMMANDENVIRONMENT_THROW_UNCAUGHT (test/trunk r13558) runs rexx as a child process, RC 127
-upstream	extensions/parser/BIFs	TEST_BEEP "Call Beep 1E17, 1" expects 40.927 (out of range); on 32-bit builds (wasm32) 1E17 is not a whole number (9 digits), and the interpreter and the parser both say 40.12. The test assumes 64 bits
+processes	base/rexxutil/SysEventSem	test/trunk r13622+ (#2185): TEST_CLOSED_HANDLE, TEST_MADE_UP_HANDLE run a rexx child process, RC 127
+processes	base/bif/QUALIFY	test/trunk r13616+ (#2182): TEST_QUALIFY_TILDE_HOME_UNSET runs a rexx child process, RC 127

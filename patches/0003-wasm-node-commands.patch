@@ -91,10 +91,10 @@ index de6abad..709a51e 100644
  #ifdef HAVE_KERN_PROC_ARGV
  /**
 diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index 18378e9..607691e 100644
+index cbda8b5..b60ef58 100644
 --- a/interpreter/platform/unix/SystemCommands.cpp
 +++ b/interpreter/platform/unix/SystemCommands.cpp
-@@ -938,6 +938,149 @@ static RexxObjectPtr wasmCommandHandler(RexxExitContext *context, CSTRING comman
+@@ -942,6 +942,149 @@ static RexxObjectPtr wasmCommandHandler(RexxExitContext *context, CSTRING comman
  #endif
  
  

@@ -37,7 +37,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  common/platform/unix/SysWasmHost.hpp          |   1 +
  interpreter/RexxClasses/StreamClasses.orx     |  10 +-
  interpreter/classes/RexxInfoClass.cpp         |   7 +
- interpreter/platform/unix/SysFileSystem.cpp   | 232 +++++++++++++++++-
+ interpreter/platform/unix/SysFileSystem.cpp   | 225 +++++++++++++++++-
  interpreter/platform/unix/SysFileSystem.hpp   |   1 +
  interpreter/platform/unix/SystemCommands.cpp  | 141 ++++++++++-
  .../platform/unix/SystemInterpreter.cpp       |  31 ++-
@@ -47,7 +47,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  wasm/build-node.sh                            |   8 +-
  wasm/build-test.sh                            |   6 +
  wasm/node-pre.js                              |  75 +++++-
- 15 files changed, 613 insertions(+), 37 deletions(-)
+ 15 files changed, 607 insertions(+), 36 deletions(-)
 
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
 index 31d36cb..0cab080 100644
@@ -261,7 +261,7 @@ index 321271a..61f3d96 100644
  }
  
 diff --git a/interpreter/platform/unix/SysFileSystem.cpp b/interpreter/platform/unix/SysFileSystem.cpp
-index 44994f3..9dfe890 100644
+index 31ccfe0..677d845 100644
 --- a/interpreter/platform/unix/SysFileSystem.cpp
 +++ b/interpreter/platform/unix/SysFileSystem.cpp
 @@ -68,6 +68,18 @@
@@ -346,7 +346,7 @@ index 44994f3..9dfe890 100644
          size_t subLength = (q == NULL) ? strlen(p) : (size_t)(q - p);
  
          // skip empty entries, the "::" in a path case
-@@ -479,12 +500,22 @@ bool SysFileSystem::resolveTilde(FileNameBuffer &name)
+@@ -479,12 +500,17 @@ bool SysFileSystem::resolveTilde(FileNameBuffer &name)
      // does it start with the user home marker?
      // this is the typical case.  This is a directory based off of
      // the current users home directory.
@@ -356,22 +356,16 @@ index 44994f3..9dfe890 100644
          // save everything after the first character
          tempName = ((const char *)name) + 1;
          // start with the home directory
--        name = getenv("HOME");
-+        const char *home = getenv("HOME");
+         const char *home = getenv("HOME");
 +        // Windows hosts have USERPROFILE (HOME only in some shells)
 +        if (home == NULL && SysProcess::isWindowsHost())
 +        {
 +            home = getenv("USERPROFILE");
 +        }
-+        if (home == NULL)
-+        {
-+            return false;
-+        }
-+        name = home;
-         // We don't need to add a slash : If we have "~" alone, then no final slash expected (same as for "~user"). If "~/..." then we have the slash already
-         name += (const char *)tempName;
-     }
-@@ -551,6 +582,11 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
+         // without HOME the name cannot be resolved, as for an unknown user
+         if (home == NULL)
+         {
+@@ -557,6 +583,11 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
          return false;
      }
  
@@ -383,7 +377,7 @@ index 44994f3..9dfe890 100644
      // does it start with the user home marker?
      if (name.startsWith('~'))
      {
-@@ -590,6 +626,117 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
+@@ -596,6 +627,117 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
  }
  
  
@@ -501,7 +495,7 @@ index 44994f3..9dfe890 100644
  /**
   * Normalize an absolute Unix path name.  Removes duplicate slashes, resolves
   * and removes ./ or ../  A trailing slash is kept only if the name ended with
-@@ -729,6 +876,12 @@ int SysFileSystem::deleteFile(const char *name)
+@@ -735,6 +877,12 @@ int SysFileSystem::deleteFile(const char *name)
   */
  int SysFileSystem::deleteDirectory(const char *name)
  {
@@ -514,7 +508,7 @@ index 44994f3..9dfe890 100644
      return remove(name) == 0 ? 0 : errno;
  }
  
-@@ -1208,6 +1361,11 @@ bool SysFileSystem::isCaseSensitive()
+@@ -1214,6 +1362,11 @@ bool SysFileSystem::isCaseSensitive()
   */
  bool SysFileSystem::isCaseSensitive(const char *name)
  {
@@ -526,7 +520,7 @@ index 44994f3..9dfe890 100644
  #if defined HAVE_PC_CASE_SENSITIVE || defined HAVE_FS_CASEFOLD_FL
      AutoFree tmp = strdup(name);
  
-@@ -1271,6 +1429,25 @@ bool SysFileSystem::isCaseSensitive(const char *name)
+@@ -1277,6 +1430,25 @@ bool SysFileSystem::isCaseSensitive(const char *name)
   */
  int SysFileSystem::getRoots(FileNameBuffer &roots)
  {
@@ -552,7 +546,7 @@ index 44994f3..9dfe890 100644
      // just one root to return
      roots = "/";
      return 1;
-@@ -1295,7 +1472,8 @@ const char* SysFileSystem::getSeparator()
+@@ -1301,7 +1473,8 @@ const char* SysFileSystem::getSeparator()
   */
  const char* SysFileSystem::getPathSeparator()
  {
@@ -562,7 +556,7 @@ index 44994f3..9dfe890 100644
  }
  
  
-@@ -1323,6 +1501,17 @@ bool SysFileSystem::getCurrentDirectory(FileNameBuffer &directory)
+@@ -1329,6 +1502,17 @@ bool SysFileSystem::getCurrentDirectory(FileNameBuffer &directory)
      {
          if (getcwd(directory, directory.capacity()) != NULL)
          {
@@ -580,7 +574,7 @@ index 44994f3..9dfe890 100644
              return true;
          }
          // erange indicates the buffer was too small. Anything else is a
-@@ -1362,7 +1551,7 @@ bool SysFileSystem::setCurrentDirectory(const char *directory)
+@@ -1368,7 +1552,7 @@ bool SysFileSystem::setCurrentDirectory(const char *directory)
   */
  bool samePaths(const char *path1, const char *path2)
  {
@@ -589,7 +583,7 @@ index 44994f3..9dfe890 100644
  
      // realpath() gives a NULL return if the file does not exist. For this operation
      // at least one of the file must exist. If either does not exist, they cannot be bad.
-@@ -1371,7 +1560,7 @@ bool samePaths(const char *path1, const char *path2)
+@@ -1377,7 +1561,7 @@ bool samePaths(const char *path1, const char *path2)
          return false;
      }
  
@@ -598,7 +592,7 @@ index 44994f3..9dfe890 100644
  
      if (actualPath2 == NULL)
      {
-@@ -1756,6 +1945,13 @@ int SysFileSystem::moveFile(const char *fromFile, const char *toFile)
+@@ -1762,6 +1946,13 @@ int SysFileSystem::moveFile(const char *fromFile, const char *toFile)
   */
  const char* SysFileSystem::getPathEnd(const char *name)
  {
@@ -612,7 +606,7 @@ index 44994f3..9dfe890 100644
      return strrchr(name, PathDelimiter);             // find the last backslash in name
  }
  
-@@ -1770,6 +1966,11 @@ const char* SysFileSystem::getPathEnd(const char *name)
+@@ -1776,6 +1967,11 @@ const char* SysFileSystem::getPathEnd(const char *name)
   */
  const char* SysFileSystem::getPathStart(const char *name)
  {
@@ -624,7 +618,7 @@ index 44994f3..9dfe890 100644
      // this always starts with the name
      return name;
  }
-@@ -1782,6 +1983,17 @@ const char* SysFileSystem::getPathStart(const char *name)
+@@ -1788,6 +1984,17 @@ const char* SysFileSystem::getPathStart(const char *name)
   */
  bool SysFileSystem::getTemporaryPath(FileNameBuffer &temporary)
  {
@@ -655,7 +649,7 @@ index d4c7091..e002660 100644
       static RexxString* extractDirectory(RexxString *file);
       static RexxString* extractExtension(RexxString *file);
 diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index 607691e..910e150 100644
+index b60ef58..e7d6a19 100644
 --- a/interpreter/platform/unix/SystemCommands.cpp
 +++ b/interpreter/platform/unix/SystemCommands.cpp
 @@ -60,6 +60,7 @@
@@ -704,7 +698,7 @@ index 607691e..910e150 100644
          home_dir = getenv("HOME");
          if (!home_dir)
          {
-@@ -863,9 +879,10 @@ static void wasmCommandDeliver(RexxIORedirectorContext *ioContext, int which)
+@@ -867,9 +883,10 @@ static void wasmCommandDeliver(RexxIORedirectorContext *ioContext, int which)
   * command runs as a process of the host (SysWasmHost.hpp), if it has any.
   */
  static RexxObjectPtr wasmCommandHandler(RexxExitContext *context, CSTRING commandString,
@@ -717,7 +711,7 @@ index 607691e..910e150 100644
      CSTRING inputBuffer = NULL;
      size_t inputLength = 0;
  
-@@ -1005,17 +1022,73 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
+@@ -1009,17 +1026,73 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
  
      var file = args[0];
      var rest = args.slice(1);
@@ -794,7 +788,7 @@ index 607691e..910e150 100644
      };
      if (flags & 1)
      {
-@@ -1033,8 +1106,17 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
+@@ -1037,8 +1110,17 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
      }
      catch (e)
      {
@@ -812,7 +806,7 @@ index 607691e..910e150 100644
      globalThis.__orxCmd = [r.stdout || null, r.stderr || null];
      if (r.error)
      {
-@@ -1116,6 +1198,44 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+@@ -1120,6 +1202,44 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
              argv[1] = NULL;
          }
      }
@@ -857,7 +851,7 @@ index 607691e..910e150 100644
      else
      {   // Set up the full path to the requested shell.
          strcpy(shell, SYSSHELLPATH);
-@@ -1142,7 +1262,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+@@ -1146,7 +1266,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
      }
  
  #if defined(ORX_WASM)
@@ -866,7 +860,7 @@ index 607691e..910e150 100644
  #else
      if (ioContext->IsRedirectionRequested())
      {
-@@ -1357,6 +1477,13 @@ void SysInterpreterInstance::registerCommandHandlers(InterpreterInstance *_insta
+@@ -1361,6 +1481,13 @@ void SysInterpreterInstance::registerCommandHandlers(InterpreterInstance *_insta
      _instance->addCommandHandler("",        (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
      _instance->addCommandHandler("COMMAND", (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
      _instance->addCommandHandler("SYSTEM",  (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
