@@ -7,17 +7,17 @@ trace off
 .CommandHandler~register("C", .C~new)
 x = "caller x"
 
--- after the command: every method is a SYNTAX 98.900, isValid is 0
+-- after the command: every method is a SYNTAX 98.954, isValid is 0
 address c "KEEP"
 ctx = .local~kept
 call check "isValid after the command", ctx~isValid == 0
 good = 0
 calls = .array~of("input", "output", "error", "isRedirected", "[]", "[]=", "getVar", "hasVar", "setVar", "dropVar", "variables", "raise")
 do m over calls
-  if stale(ctx, m) == "98.900" then good += 1
+  if stale(ctx, m) == "98.954" then good += 1
   else call note m "on a dead context:" stale(ctx, m)
 end
-call check "every method of a dead context raises 98.900", good == calls~items
+call check "every method of a dead context raises 98.954", good == calls~items
 call check "environment still readable on a dead context", ctx~environment == "C"
 
 -- many dead contexts kept, then dropped
@@ -39,8 +39,8 @@ end
 call check times "commands whose handler REPLYs first", i > times
 call SysSleep 0.5
 call note "after REPLY, the context's calls gave:" summary(.local~replied)
-bad = .local~replied~items - .local~replied~items("ok") - .local~replied~items("98.900")
-call check "after REPLY: each call answered or raised 98.900", bad == 0
+bad = .local~replied~items - .local~replied~items("ok") - .local~replied~items("98.954")
+call check "after REPLY: each call answered or raised 98.954", bad == 0
 
 -- another thread uses the context while the command waits for it
 .local~cross = .bag~new

@@ -164,7 +164,7 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
  wasm/js-realm.js                       | 1044 ++++++++++++
  wasm/tests/js-arrays.rex               |  171 ++
  wasm/tests/js-booleans.rex             |   79 +
- wasm/tests/js-errors.rex               |  599 +++++++
+ wasm/tests/js-errors.rex               |  607 +++++++
  wasm/tests/js-extend-gc.rex            |  111 ++
  wasm/tests/js-extend.rex               |  164 ++
  wasm/tests/js-floats.rex               |  114 ++
@@ -179,7 +179,7 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
  wasm/web/js.cls                        |  797 +++++++++
  wasm/web/ooRexx-worker.js              |   19 +-
  wasm/web/ooRexx.js                     |  217 +++
- 24 files changed, 6812 insertions(+), 12 deletions(-)
+ 24 files changed, 6820 insertions(+), 12 deletions(-)
  create mode 100644 wasm/extra-packages.cpp
  create mode 100644 wasm/js-bridge.js
  create mode 100644 wasm/js-realm.js
@@ -2126,7 +2126,7 @@ index 0000000..75f2212
 +::requires "js.cls"
 diff --git a/wasm/tests/js-booleans.rex b/wasm/tests/js-booleans.rex
 new file mode 100644
-index 0000000..7d308f3
+index 0000000..80aa1d1
 --- /dev/null
 +++ b/wasm/tests/js-booleans.rex
 @@ -0,0 +1,79 @@
@@ -2152,7 +2152,7 @@ index 0000000..7d308f3
 +  x = .js~bool("true")
 +catch syntax
 +end
-+call check ".js~bool takes a Rexx logical value only (34.900)", condition("O")~code == "34.900"
++call check ".js~bool takes a Rexx logical value only (34.901)", condition("O")~code == "34.901"
 +call check ".true is still the string 1", show~call(.nil, .true) == "string 1"
 +call check "a subclass of .LogicalWrapper is a boolean too", show~call(.nil, .MyBool~false) == "boolean false"
 +call check "json.cls's .JSONBoolean is one", show~call(.nil, .json~true) == "boolean true" & -
@@ -2211,10 +2211,10 @@ index 0000000..7d308f3
 +::requires "json.cls"
 diff --git a/wasm/tests/js-errors.rex b/wasm/tests/js-errors.rex
 new file mode 100644
-index 0000000..2c47fa4
+index 0000000..87de866
 --- /dev/null
 +++ b/wasm/tests/js-errors.rex
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,607 @@
 +/* js-errors.rex: tests of errors and text across the JavaScript bridge      */
 +/* (wasm/js-realm.js, wasm/web-js.cpp), in the realm where Rexx runs: the    */
 +/* worker's in the browser, Node's under Node.  A Rexx condition in          */
@@ -2507,9 +2507,9 @@ index 0000000..2c47fa4
 +call check "throwing: HALT with a description", r == "HALT|.nil|stop|1|.nil", r
 +r = thrownBy(F("", "throw RexxError.throwing('NOTREADY', null, 'stream', 'one thing')"))
 +call check "throwing: an additional that is not an Array goes as a value", r == "NOTREADY|.nil|stream|1|one thing", r
-+r = thrownBy(F("", "throw RexxError.throwing('nonsense')")) "/" thrownBy(F("", "throw RexxError.throwing('user x', 5)"))
-+call check "throwing: what THROW would not take is error 93.900", -
-+  r~left(13) == "SYNTAX|93||0|" & r~pos("Throw cannot throw a condition named") > 0 & r~pos("/ SYNTAX|93||0|[Throw takes an RC only") > 0, r
++r = thrownCode(F("", "throw RexxError.throwing('nonsense')")) thrownCode(F("", "throw RexxError.throwing('user x', 5)"))
++call check "throwing: what THROW would not take is the Throw API's error", -
++  r == "93.979 93.981", r
 +r = F("", "try { throw RexxError.throwing('user x', { description: 'd' }) } catch (e) {" -
 +  "return [e instanceof RexxError, e instanceof Error, e.condition, e.description, e.thrown, e.message].join('|') }")~call(.nil)
 +call check "throwing: in JavaScript, a RexxError with the condition's fields", -
@@ -2799,6 +2799,14 @@ index 0000000..2c47fa4
 +    add = c~additional
 +    if add~isA(.Array) then add = "[" || add~makeString("L", ",") || "]"
 +    return c~condition || "|" || show(c~rc) || "|" || c~description || "|" || c~thrown || "|" || show(add)
++  end
++::routine thrownCode                  -- the code of the SYNTAX a call raises
++  use arg f
++  do
++    f~call(.nil)
++    return "no condition"
++  catch c = syntax
++    return c~code
 +  end
 +::routine show
 +  use arg x

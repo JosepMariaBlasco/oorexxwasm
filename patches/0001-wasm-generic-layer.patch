@@ -44,7 +44,7 @@ is under #if defined(ORX_WASM); native builds are unchanged.
   EXPORT and the others the interpreter handles itself) and the paths of
   .RexxInfo~executable and ~libraryPath.
 ---
- CMakeLists.txt                                | 142 +++++++--
+ CMakeLists.txt                                | 143 +++++++--
  common/platform/unix/SysFile.hpp              |  10 +-
  common/platform/unix/SysLibrary.cpp           |  89 ++++++
  common/platform/unix/SysProcess.cpp           | 278 +++++++++++++++++-
@@ -66,7 +66,7 @@ is under #if defined(ORX_WASM); native builds are unchanged.
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 22 files changed, 1306 insertions(+), 23 deletions(-)
+ 22 files changed, 1307 insertions(+), 23 deletions(-)
  create mode 100644 common/platform/unix/SysWasmHost.hpp
  create mode 100644 rexxapi/common/platform/unix/SysLoopbackConnection.cpp
  create mode 100644 rexxapi/common/platform/unix/SysLoopbackConnection.hpp
@@ -75,7 +75,7 @@ is under #if defined(ORX_WASM); native builds are unchanged.
  create mode 100644 wasm/rxsubcom-main.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 37733f6..39165fc 100644
+index b0828e3..b08d31f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -188,13 +188,26 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
@@ -135,7 +135,7 @@ index 37733f6..39165fc 100644
  
    message(STATUS "-- determine available libraries --")
    set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_DL_LIBS})
-@@ -688,9 +706,25 @@ else ()
+@@ -689,9 +707,25 @@ else ()
              ${build_rexxapi_common_platform_dir}/SysCSStream.cpp)
  endif ()
  # Library definition
@@ -164,7 +164,7 @@ index 37733f6..39165fc 100644
  # Include file definition
  target_include_directories(rexxapi PUBLIC
              ${build_rexxapi_client_dir}
-@@ -967,9 +1001,36 @@ else ()
+@@ -968,9 +1002,36 @@ else ()
  endif ()
  
  # Library definition
@@ -204,7 +204,7 @@ index 37733f6..39165fc 100644
  
  set (core_platform_classes ${build_interpreter_platform_dir}/PlatformObjects.orx)
  # Include file definition
-@@ -1022,6 +1083,14 @@ endif ()
+@@ -1023,6 +1084,14 @@ endif ()
  # have a rexx library target
  add_executable(rexx_exe ${build_utilities_rexx_dir}/rexx.cpp
                          ${platform_rexx_exe_sources})
@@ -219,7 +219,7 @@ index 37733f6..39165fc 100644
  # This allows the executable to have the same name as the library.
  SET_TARGET_PROPERTIES(rexx_exe
    PROPERTIES OUTPUT_NAME rexx)
-@@ -1046,7 +1115,21 @@ target_include_directories(rexx_exe PUBLIC
+@@ -1047,7 +1116,21 @@ target_include_directories(rexx_exe PUBLIC
              ${build_api_platform_dir}
              ${build_messages_dir})
  # Extra link library definitions
@@ -242,7 +242,7 @@ index 37733f6..39165fc 100644
  # Merge in extra manifestinformation on Windows
  if (WIN32)
  add_custom_command(TARGET rexx_exe POST_BUILD
-@@ -1076,7 +1159,17 @@ target_include_directories(rexximage PUBLIC
+@@ -1077,7 +1160,17 @@ target_include_directories(rexximage PUBLIC
              ${build_api_dir}
              ${build_api_platform_dir})
  # Extra link library definitions
@@ -261,7 +261,7 @@ index 37733f6..39165fc 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1123,10 +1216,17 @@ if (WIN32)
+@@ -1124,10 +1217,17 @@ if (WIN32)
  endif ()
  
  # Build the rexx.img file
@@ -283,25 +283,26 @@ index 37733f6..39165fc 100644
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
  install(PROGRAMS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img COMPONENT Core DESTINATION ${INSTALL_LIB_DIR} PERMISSIONS OWNER_EXECUTE GROUP_EXECUTE WORLD_EXECUTE OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
-@@ -1328,6 +1428,9 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
+@@ -1329,6 +1429,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(rxmath)
  
  #################### librxsock.so ################
-+# WASM embeds RxSock into librexx (Emscripten) or has no sockets (WASI);
-+# native platforms keep the shared package.
++# WASM embeds RxSock into librexx (Emscripten) or has no sockets (WASI),
++# and has no ooSockets (liboosockets.so, below); native platforms keep the
++# shared packages.
 +if (NOT ORX_WASM)
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rxsock_sources ${build_platform_dir}/verinfo.rc)
-@@ -1343,6 +1446,7 @@ install(TARGETS rxsock RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
-                        LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core)
- set_target_properties(rxsock PROPERTIES SOVERSION ${ORX_API_LEVEL})
- create_install_symlink(rxsock)
+@@ -1370,6 +1474,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
+                           LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core)
+ set_target_properties(oosockets PROPERTIES SOVERSION ${ORX_API_LEVEL})
+ create_install_symlink(oosockets)
 +endif ()
  
- 
  #################### librxregexp.so ################
-@@ -1409,7 +1513,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
+ # additional source files required by specific platforms
+@@ -1435,7 +1540,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
  endif ()
  
  #################### liborxncurses.so ################

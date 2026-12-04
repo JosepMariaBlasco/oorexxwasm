@@ -73,7 +73,7 @@ index 58d60ad..326dd6b 100644
    passed synchronously to the main runtime thread, where `js-bridge.js` (a
 diff --git a/wasm/tests/js-commands.rex b/wasm/tests/js-commands.rex
 new file mode 100644
-index 0000000..39f6267
+index 0000000..25c3bca
 --- /dev/null
 +++ b/wasm/tests/js-commands.rex
 @@ -0,0 +1,384 @@
@@ -151,8 +151,8 @@ index 0000000..39f6267
 +  "noout"
 +catch syntax
 +end
-+call check "ctx.output() without WITH OUTPUT: SYNTAX 98.900, the core's", condition("O")~code == "98.900" & -
-+  condition("O")~message~pos("not given WITH OUTPUT") > 0
++call check "ctx.output() without WITH OUTPUT: SYNTAX 98.955, the core's", condition("O")~code == "98.955" & -
++  condition("O")~message~pos("not issued WITH OUTPUT") > 0
 +x = 42
 +"bracket";               call check "ctx[name] (the message []): the caller's variable", rc == 42
 +-- a USER condition that a Rexx handler raises reaches the trap of the code
@@ -201,7 +201,7 @@ index 0000000..39f6267
 +  "twice"
 +catch c = syntax
 +end
-+call check "a second ctx.raise in one command: SYNTAX 93.900", c~code == "93.900" & -
++call check "a second ctx.raise in one command: SYNTAX 98.957", c~code == "98.957" & -
 +  c~message~pos("already raised") > 0
 +-- with ::OPTIONS ERROR SYNTAX it is still the condition raised (ooRexx #2119,
 +-- fixed in r13282: before, SYNTAX 98.970 even when trapped)
@@ -250,8 +250,8 @@ index 0000000..39f6267
 +  "badname"
 +catch c = syntax
 +end
-+call check "a Rexx condition the handler lets through: itself (93.900)", c~code == "93.900" & -
-+  c~message~pos("not a Rexx variable name: 1abc") > 0
++call check "a Rexx condition the handler lets through: itself (93.985)", c~code == "93.985" & -
++  c~message~pos('"1abc"') > 0
 +
 +"keep";                  call check "ctx.isValid() while the command runs", rc == "valid"
 +call check "ctx after the command: not valid (a boolean)", F("", "return globalThis.keptCtx.isValid() === false")~call(.nil) == 1
@@ -259,8 +259,8 @@ index 0000000..39f6267
 +  F("", "return globalThis.keptCtx.getVar('X')")~call(.nil)
 +catch syntax
 +end
-+call check "ctx after the command: SYNTAX 98.900, as itself", condition("O")~code == "98.900" & -
-+  condition("O")~additional[1]~pos("JavaScript error") == 0
++call check "ctx after the command: SYNTAX 98.954, as itself", condition("O")~code == "98.954" & -
++  condition("O")~message~pos("JavaScript error") == 0
 +
 +-- registering: the interpreter's .CommandHandler
 +first = .CommandHandler~handler("calc")
@@ -281,7 +281,7 @@ index 0000000..39f6267
 +  .CommandHandler~deregister("calc")
 +catch syntax
 +end
-+call check "deregister with nothing registered: SYNTAX 93.900", condition("O")~code == "93.900"
++call check "deregister with nothing registered: SYNTAX 98.956", condition("O")~code == "98.956"
 +call check ".JSCommandHandler~new(.nil): SYNTAX 93.900", refused(.nil)~word(1) == "93.900"
 +call check "a Rexx string: SYNTAX 93.900", refused("return 1")~word(1) == "93.900"
 +call check "a JavaScript object that is not a function: SYNTAX 93.900", refused(.js~newObject)~word(1) == "93.900"
@@ -289,7 +289,7 @@ index 0000000..39f6267
 +  .CommandHandler~register("", .JSCommandHandler~new(calc))
 +catch syntax
 +end
-+call check "an empty name: SYNTAX 93.900", condition("O")~code == "93.900"
++call check "an empty name: SYNTAX 93.911", condition("O")~code == "93.911"
 +call check "function: the JavaScript function", first~function == calc
 +
 +-- a handler that throws a Rexx condition (RexxError.throwing()): the code
@@ -478,7 +478,7 @@ index 0024da5..ae1f0ef 100755
  "$TIMEOUT" 120 python3 "$(cd "$(dirname "$0")" && pwd)/fetch-server.py" 50125 >/dev/null 2>&1 &
  FETCH_SRV=$!; sleep 0.5
 diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
-index 2acbacf..6bf6778 100755
+index 2acbacf..01716d9 100755
 --- a/wasm/tests/web-api.py
 +++ b/wasm/tests/web-api.py
 @@ -99,6 +99,28 @@ CASES = [
@@ -506,7 +506,7 @@ index 2acbacf..6bf6778 100755
 +                       'exit\n'
 +                       'e1: say condition("C") rc; return\n'
 +                       '::requires "js.cls"', {"js": {"page": True}},
-+     lambda r: r["out"] == "[ go 42]\n1\n98.900 in the page\n93.900 1\nERROR 5\nnegative -3\n"),
++     lambda r: r["out"] == "[ go 42]\n1\n98.900 in the page\n93.985 1\nERROR 5\nnegative -3\n"),
    ("rexxtry", 'call "/home/rexx/rexxtry.rex"',
       {"files": {"/home/rexx/rexxtry.rex": open(f"{SRC}/samples/rexxtry.rex").read()},
        "inputs": ["say 6*7", "x = 'abc'; say reverse(x)", "exit"]},
@@ -541,7 +541,7 @@ index 2acbacf..6bf6778 100755
 +    r.push(failed);
 +    return r;
 +  ''', lambda v: v == ['3 hi! ABC', 'null', 'abc', 'top ABC', 'true', 'true', 'abc', '98.900 page', '30',
-+                       'RexxError 93.900', 'RexxError 93.900', 'RexxError 93.900']),
++                       'RexxError 93.900', 'RexxError 98.956', 'RexxError 93.900']),
    ("session page", '''
      const s = await rexxLib.start({ js: { page: true } });
      await s.eval('d = .js~page~document; b = d~createElement("button"); b~id = "rx"; d~body~appendChild(b)\\n' +

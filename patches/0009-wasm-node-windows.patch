@@ -938,7 +938,7 @@ index 0531c9d..b238e71 100644
      if (value == NULL)
      {
 diff --git a/interpreter/runtime/RexxUtilCommon.cpp b/interpreter/runtime/RexxUtilCommon.cpp
-index 53dc808..84ea516 100644
+index 2434cb1..8455f24 100644
 --- a/interpreter/runtime/RexxUtilCommon.cpp
 +++ b/interpreter/runtime/RexxUtilCommon.cpp
 @@ -54,6 +54,7 @@

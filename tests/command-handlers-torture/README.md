@@ -65,7 +65,8 @@ What they found, with the fix for each:
   that REPLYs and goes on, or a thread the handler hands it to, used the
   command's exit context from the wrong activity, racing with the end of
   the command (`t06`: hangs).  Fixed in cmdhandler (patch 0010 then), and
-  so in the interpreter's version: such calls raise SYNTAX 98.900, as calls
+  so in the interpreter's version: such calls raise SYNTAX 98.954 (98.900
+  before ooRexx r13795), as calls
   on a context whose command ended do.
 
 Facts found on the way (expected, no change): an untrapped HALT in a

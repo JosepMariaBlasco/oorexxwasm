@@ -56,10 +56,10 @@ Common Public License 1.0.
  create mode 100755 wasm/tests/ws_echo.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 39165fc..0bd216d 100644
+index b08d31f..2c59c99 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1069,6 +1069,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+@@ -1070,6 +1070,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
          endif ()
      endif ()
  endif ()
@@ -80,7 +80,7 @@ index 39165fc..0bd216d 100644
  install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       ARCHIVE DESTINATION ${INSTALL_INCLUDE_DIR} COMPONENT DevLib)
-@@ -1170,6 +1184,18 @@ if (ORX_WASM)
+@@ -1171,6 +1185,18 @@ if (ORX_WASM)
  else ()
    target_link_libraries(rexximage rexx rexxapi ${CMAKE_REQUIRED_LIBRARIES})
  endif ()
@@ -99,7 +99,7 @@ index 39165fc..0bd216d 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1229,6 +1255,34 @@ else ()
+@@ -1230,6 +1256,34 @@ else ()
  endif ()
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
@@ -462,7 +462,7 @@ index f2539df..fd47f6b 100644
      // set the errno information
      setErrno(context, rc >= 0);
 diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
-index 904038a..c0210f6 100644
+index 5c508ab..f6ceb67 100644
 --- a/interpreter/concurrency/Activity.cpp
 +++ b/interpreter/concurrency/Activity.cpp
 @@ -193,6 +193,9 @@ void Activity::runThread()
@@ -1198,7 +1198,7 @@ index 0000000..2affc11
 +ThreadingHTTPServer(('127.0.0.1',8000),Handler).serve_forever()
 diff --git a/wasm/tests/qualify-node.sh b/wasm/tests/qualify-node.sh
 new file mode 100755
-index 0000000..dfabf1b
+index 0000000..d45d03a
 --- /dev/null
 +++ b/wasm/tests/qualify-node.sh
 @@ -0,0 +1,111 @@
@@ -1306,7 +1306,7 @@ index 0000000..dfabf1b
 +BADPORT=$((PORT+1))
 +check 'refused blocking connect' '^connect= -1 errno= ECONNREFUSED$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$BADPORT\"; rc=SockConnect(s,\"h.!\"); say \"connect=\" rc \"errno=\" errno; call SockClose s"
 +
-+check 'high level StreamSocket / DNS' '^localhost_addr= [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' '^open= READY: out= 25 in= Hello from StreamSocket state= READY$' '^close= READY:$' -- node ./rexx.js -e "call SockGetHostByName \"localhost\",\"hi.!\"; say \"localhost_addr=\" hi.!addr; s=.StreamSocket~new(\"localhost\",$PORT); o=s~open; n=s~lineOut(\"Hello from StreamSocket\"); b=s~lineIn; say \"open=\" o \"out=\" n \"in=\" b \"state=\" s~state; say \"close=\" s~close; ::requires \"/streamsocket.cls\""
++check 'high level StreamSocket / DNS' '^localhost_addr= [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' '^open= READY: out= 0 in= Hello from StreamSocket state= READY$' '^close= READY:$' -- node ./rexx.js -e "call SockGetHostByName \"localhost\",\"hi.!\"; say \"localhost_addr=\" hi.!addr; s=.StreamSocket~new(\"localhost\",$PORT); o=s~open; n=s~lineOut(\"Hello from StreamSocket\"); b=s~lineIn; say \"open=\" o \"out=\" n \"in=\" b \"state=\" s~state; say \"close=\" s~close; ::requires \"/streamsocket.cls\""
 +
 +if (( ${#FAILED[@]} )); then
 +  echo "QUALIFICATION FAIL (${#FAILED[@]}): ${FAILED[*]}"
