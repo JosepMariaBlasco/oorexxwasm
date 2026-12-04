@@ -125,21 +125,24 @@ interpreter) runs with `tests/run-suite.sh` under Node and with
 with the test suite's native libraries (`build-wasm/bin-node-test`,
 `bin-web-test`, from `wasm/build-test.sh`: the API test groups need them).
 Results on
-r13704 (test/trunk r13682),
-429 test groups (run locally, the native build from the same patched tree;
-Firefox, WebKit and Windows: r13535's, 412 groups, GitHub Actions):
+r13807 (test/trunk r13810),
+440 test groups (native run locally, the native build from the same patched
+tree; the others in GitHub Actions):
 
 | | groups passing |
 |---|---:|
-| native (same series) | 425 |
-| Node | 426 |
+| native (same series) | 436 |
+| Node | 425 |
 | Chromium | 375 |
-| Firefox | 362 |
-| WebKit | 363 |
-| Windows (Node) | 397 |
+| Firefox | 375 |
+| WebKit | 375 |
+| Windows (Node) | 412 |
 
 Every difference with native has a known cause (mostly: no processes in the
-browser, and test/trunk r13515 and later run many tests as child processes):
+browser, and test/trunk r13515 and later run many tests as child processes;
+ooSockets is not built for WebAssembly):
+[`results/suite-platforms-r13810-series.md`](results/suite-platforms-r13810-series.md),
+for r13704,
 [`results/suite-platforms-r13682-series.md`](results/suite-platforms-r13682-series.md)
 and, for r13591,
 [`results/suite-platforms-r13592-series.md`](results/suite-platforms-r13592-series.md),
