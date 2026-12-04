@@ -42,6 +42,10 @@ on:
         description: Extra testOORexx options for node, native and windows (e.g. -S to show each test case as it starts)
         type: string
         default: ''
+      backtraces:
+        description: native, node -- backtraces (gdb) of a group about to time out, in its log directory
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -93,6 +97,8 @@ jobs:
       REV: ${{ needs.plan.outputs.rev }}
       PATTERN: ${{ inputs.pattern }}
       SUITE_OPTIONS: ${{ inputs.options }}
+      SUITE_BT: ${{ inputs.backtraces && '1' || '' }}
+      SUITE_GDB: sudo gdb
       # The reference runs in results/ were made in this time zone. With UTC
       # (the runners' default) RexxInteger fails on the 32-bit WASM builds:
       # see base/class/RexxInteger in tests/suite-browser/known.tsv (bug #2110).
@@ -109,6 +115,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq subversion
+          if [ -n "$SUITE_BT" ]; then sudo apt-get install -y -qq gdb; fi
           case $PLATFORM in
             chromium|firefox|webkit)
               pip install -q websockets playwright
@@ -211,6 +218,8 @@ jobs:
       REV: ${{ needs.plan.outputs.rev }}
       PATTERN: ${{ inputs.pattern }}
       SUITE_OPTIONS: ${{ inputs.options }}
+      SUITE_BT: ${{ inputs.backtraces && '1' || '' }}
+      SUITE_GDB: sudo gdb
       TZ: Europe/Madrid
     steps:
       - uses: actions/checkout@v7

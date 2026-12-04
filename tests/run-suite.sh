@@ -36,8 +36,20 @@ one() {
   # groups the loops below read (it did under Windows: cmd.exe reads stdin)
   # -k 10: a group that ignores TERM (blocked in a call) is killed, so that
   # one hung group cannot stall the whole run
+  # $SUITE_BT (with gdb; $SUITE_GDB, e.g. "sudo gdb"): a group still running
+  # 5 s before its timeout gets the backtraces of every rexx and rxapi
+  # process in LOG.bt
+  if [ -n "${SUITE_BT:-}" ] && command -v gdb >/dev/null; then
+    ( sleep $((TMO - 5))
+      for p in $(pgrep -x rexx) $(pgrep -x rxapi); do
+        echo "== backtrace of $p: $(tr '\0' ' ' < /proc/$p/cmdline)"
+        ${SUITE_GDB:-gdb} -p "$p" -batch -ex 'thread apply all bt' 2>&1 | grep -v '^\[New LWP'
+      done > "$log.bt" ) &
+    bt=$!
+  fi
   timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U $SUITE_OPTIONS > "$log" 2>&1 < /dev/null
   rc=$?; t1=$(date +%s)
+  if [ -n "${bt:-}" ]; then kill "$bt" 2>/dev/null; wait "$bt" 2>/dev/null; bt=; fi
   ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
   asr=$(grep -m1 '^Assertions:' "$log" | awk '{print $2}')
   fl=$(grep -m1 '^Failures:' "$log" | awk '{print $2}')
