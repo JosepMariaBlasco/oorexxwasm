@@ -18,9 +18,9 @@ name resolution.
  wasm/README.md                 |  40 ++++---
  wasm/build-node.sh             |  10 +-
  wasm/node-resolve.js           |  89 ++++++++++++++++
- wasm/node-sockets-pre.js       |  99 ++++++++++++++++++
+ wasm/node-sockets-pre.js       | 138 ++++++++++++++++++++++++
  wasm/tests/qualify-node-cli.sh |  90 ++++++++++++++++
- 7 files changed, 490 insertions(+), 28 deletions(-)
+ 7 files changed, 529 insertions(+), 28 deletions(-)
  create mode 100644 wasm/node-resolve.js
  create mode 100644 wasm/node-sockets-pre.js
 
@@ -476,10 +476,10 @@ index 0000000..48e4f02
 +});
 diff --git a/wasm/node-sockets-pre.js b/wasm/node-sockets-pre.js
 new file mode 100644
-index 0000000..adbabc1
+index 0000000..96f2d71
 --- /dev/null
 +++ b/wasm/node-sockets-pre.js
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,138 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -531,6 +531,12 @@ index 0000000..adbabc1
 +//    report it back with the Linux defaults, so programs see what they set.
 +//    Emscripten after 6.0.12 refuses unmodelled options with ENOPROTOOPT in
 +//    setsockopt too (emscripten-core/emscripten#27921): that is ignored here.
++//  - close() of a TCP socket destroys the connection at once, discarding what
++//    was written and not sent yet; the kernel sends it and then the FIN.  End
++//    the connection instead and destroy it once everything is flushed (not
++//    with SO_LINGER on: the backend models that itself).
++//  - recv() of a TCP socket returns one chunk as Node received it; the kernel
++//    returns everything there is, up to the length asked.  Join the chunks.
 +Module['preRun'] = (Module['preRun'] || []).concat([function() {
 +  if (typeof nodeSockOps == 'undefined') return;
 +  var setsockopt = nodeSockOps.setsockopt, getsockopt = nodeSockOps.getsockopt;
@@ -559,6 +565,39 @@ index 0000000..adbabc1
 +    sock.opts ||= {};
 +    sock.opts[t[0]] = [sec, usec];
 +    return 0;
++  };
++  var SOCK_STREAM = 1, MSG_PEEK = 2;
++  var close = nodeSockOps.close, recvmsg = nodeSockOps.recvmsg;
++  nodeSockOps.close = function(sock) {
++    var conn = sock.connection, linger = sock.opts && sock.opts.linger;
++    if (conn && sock.type === SOCK_STREAM && !(linger && linger.onoff)) {
++      var destroy = conn.destroy;
++      conn.destroy = function() {
++        conn.destroy = destroy;
++        conn.resume();                                   // what still comes in is dropped
++        conn.end(function() { destroy.call(conn); });
++        return conn;
++      };
++      // close() then releases sock.bound as unadopted (sock.connection is
++      // null by then), which would cancel the writes still pending: the
++      // connection owns that handle and releases it when it is destroyed
++      sock.bound = null;
++    }
++    return close.apply(this, arguments);
++  };
++  nodeSockOps.recvmsg = function(sock, length, flags) {
++    var res = recvmsg.apply(this, arguments);
++    if (!res || sock.type !== SOCK_STREAM || (flags & MSG_PEEK)) return res;
++    var parts = [res.buffer], n = res.buffer.length;
++    while (n < length && sock.recv_queue.length) {
++      var more = recvmsg.call(this, sock, length - n, flags);
++      if (!more) break;
++      parts.push(more.buffer); n += more.buffer.length;
++    }
++    if (parts.length == 1) return res;
++    var buf = new Uint8Array(n), at = 0;
++    parts.forEach(function(b) { buf.set(b, at); at += b.length; });
++    return { buffer: buf, addr: res.addr, port: res.port };
 +  };
 +  nodeSockOps.getsockopt = function(sock, level, optname, optval, optlen) {
 +    var st = level === SOL_SOCKET && STORED[optname];
