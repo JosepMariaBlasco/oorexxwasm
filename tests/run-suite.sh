@@ -33,13 +33,15 @@ one() {
   # to themselves, so groups in the same directory must not run concurrently.
   # stdin from /dev/null: a command a test runs must not eat the list of
   # groups the loops below read (it did under Windows: cmd.exe reads stdin)
-  timeout "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U > "$log" 2>&1 < /dev/null
+  # -k 10: a group that ignores TERM (blocked in a call) is killed, so that
+  # one hung group cannot stall the whole run
+  timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U > "$log" 2>&1 < /dev/null
   rc=$?; t1=$(date +%s)
   ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
   asr=$(grep -m1 '^Assertions:' "$log" | awk '{print $2}')
   fl=$(grep -m1 '^Failures:' "$log" | awk '{print $2}')
   er=$(grep -m1 '^Errors:' "$log" | awk '{print $2}')
-  if [ $rc = 124 ]; then st=timeout
+  if [ $rc = 124 ] || [ $rc = 137 ]; then st=timeout   # 137: killed 10 s after TERM
   elif [ -z "$ran" ]; then if grep -q 'RuntimeError\|Aborted\|worker sent an error\|Segmentation' "$log"; then st=crash; else st=noresult; fi
   elif [ "${fl:-0}" = 0 ] && [ "${er:-0}" = 0 ]; then st=ok
   else st=fail; fi
