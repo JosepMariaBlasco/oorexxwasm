@@ -9,6 +9,7 @@
 #   $ORX_WASM_WORK/build-native/bin/rexx (a relative path is made absolute:
 #   the groups run from the suite's directory)
 #   PATTERN : optional grep -E filter on the group path
+#   $SUITE_OPTIONS: extra testOORexx options (e.g. -S: each test case as it starts)
 # Needs the suite checked out in $SUITE (default $ORX_WASM_WORK/oorexx-test).
 # Groups that share system-wide state through rxapi (the macrospace) run one
 # after another at the end, never alongside each other: $SERIAL.
@@ -35,7 +36,7 @@ one() {
   # groups the loops below read (it did under Windows: cmd.exe reads stdin)
   # -k 10: a group that ignores TERM (blocked in a call) is killed, so that
   # one hung group cannot stall the whole run
-  timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U > "$log" 2>&1 < /dev/null
+  timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U $SUITE_OPTIONS > "$log" 2>&1 < /dev/null
   rc=$?; t1=$(date +%s)
   ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
   asr=$(grep -m1 '^Assertions:' "$log" | awk '{print $2}')
