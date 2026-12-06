@@ -144,14 +144,15 @@ jobs:
           #   OUT      results.csv (group,status,ran,assertions,failures,errors,
           #            seconds; status: ok | fail | timeout | noresult) and logs/
           #   PATTERN  only the groups whose path matches (grep -E)
-          # Groups in the same directory run one after another (tests write
-          # files next to themselves); those of $SERIAL run last, one after
-          # another: they share state through rxapi, or run the same tests
-          # on the same file of the current directory (the two SysFileTree).
+          # A queue per directory, JOBS queues at a time: tests write files
+          # next to themselves.  The Windows SysFileTree group joins the queue
+          # of rexxutil/, whose SysFileTree group runs the same tests, one of
+          # them on a file of the current directory.  The groups of $SERIAL
+          # share state through rxapi: they run last, one after another.
           set -u
           REXX=${1:?}; SUITE=${2:?}; OUT=${3:?}; JOBS=${4:-2}; TMO=${5:-300}; PAT=${6:-.}
           [[ $REXX == */* && $REXX != /* ]] && REXX=$(cd "$(dirname "$REXX")" && pwd)/$(basename "$REXX")
-          SERIAL=${SERIAL:-'API/classic/CLASSIC|API/oo/FUNCTION|rexxutil/Macrospace|rexxutil/(platform/windows/)?SysFileTree'}
+          SERIAL=${SERIAL:-'API/classic/CLASSIC|API/oo/FUNCTION|rexxutil/Macrospace'}
           mkdir -p "$OUT/logs"; OUT=$(cd "$OUT" && pwd)
           cd "$SUITE" || exit 1
           TOOLS=$(dirname "$(command -v timeout)")
@@ -181,11 +182,14 @@ jobs:
             else st=fail; fi
             echo "$g,$st,${ran:-},${asr:-},${fl:-},${er:-},$((t1-t0))"
           }
-          run_dir() { grep -E "^$1/[^/]+$" "$OUT/groups.txt" | while read -r g; do one "$g"; done; }
-          export -f one run_dir
+          queue() { grep "^$1 " "$OUT/queues.txt" | cut -d' ' -f2 | while read -r g; do one "$g"; done; }
+          export -f one queue
           echo "group,status,ran,assertions,failures,errors,seconds" > "$OUT/results.csv"
-          sed 's|/[^/]*$||' "$OUT/groups.txt" | sort -u > "$OUT/dirs.txt"
-          xargs -P "$JOBS" -I{} bash -c 'run_dir "$@"' _ {} < "$OUT/dirs.txt" >> "$OUT/results.csv"
+          while read -r g; do
+            q=${g%/*}; [[ $g == */rexxutil/platform/windows/SysFileTree.testGroup ]] && q=${q%/platform/windows}
+            echo "$q $g"
+          done < "$OUT/groups.txt" > "$OUT/queues.txt"
+          cut -d' ' -f1 "$OUT/queues.txt" | sort -u | xargs -P "$JOBS" -I{} bash -c 'queue "$@"' _ {} >> "$OUT/results.csv"
           while read -r g; do one "$g"; done < "$OUT/serial.txt" >> "$OUT/results.csv"
           awk -F, 'NR>1{n++; s[$2]++; ran+=$3; f+=$5; e+=$6} END{printf "groups %d:", n; for(k in s) printf " %s=%d", k, s[k]; printf " | tests %d failures %d errors %d\n", ran, f, e}' "$OUT/results.csv"
           EOF
