@@ -59,10 +59,10 @@ Common Public License 1.0.
  create mode 100755 wasm/tests/ws_echo.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b08d31f..2c59c99 100644
+index 2cb260b..8f73c30 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1070,6 +1070,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+@@ -1084,6 +1084,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
          endif ()
      endif ()
  endif ()
@@ -83,7 +83,7 @@ index b08d31f..2c59c99 100644
  install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       ARCHIVE DESTINATION ${INSTALL_INCLUDE_DIR} COMPONENT DevLib)
-@@ -1171,6 +1185,18 @@ if (ORX_WASM)
+@@ -1185,6 +1199,18 @@ if (ORX_WASM)
  else ()
    target_link_libraries(rexximage rexx rexxapi ${CMAKE_REQUIRED_LIBRARIES})
  endif ()
@@ -102,7 +102,7 @@ index b08d31f..2c59c99 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1230,6 +1256,34 @@ else ()
+@@ -1244,6 +1270,34 @@ else ()
  endif ()
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)

@@ -25,10 +25,10 @@ name resolution.
  create mode 100644 wasm/node-sockets-pre.js
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 5d0f015..ec4e991 100644
+index 6999127..fd00727 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1195,6 +1195,8 @@ if (EMSCRIPTEN)
+@@ -1209,6 +1209,8 @@ if (EMSCRIPTEN)
        -sNODERAWFS=1
        # passwd entry of the current user (see SysProcess.cpp)
        -Wl,--wrap=getpwnam,--wrap=getpwuid
@@ -37,7 +37,7 @@ index 5d0f015..ec4e991 100644
        -sEXIT_RUNTIME=1
        -sSTACK_SIZE=8388608
        -sINITIAL_MEMORY=67108864
-@@ -1276,6 +1278,8 @@ if (EMSCRIPTEN)
+@@ -1290,6 +1292,8 @@ if (EMSCRIPTEN)
        # (each new worker loads the whole module); timing-sensitive tests
        # (GUARD, TRACE of REPLY) depend on it
        -sPTHREAD_POOL_SIZE=4

@@ -32,10 +32,10 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  create mode 100644 rexxapi/common/platform/unix/SysNodeConnection.hpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2c59c99..5d0f015 100644
+index 8f73c30..6999127 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -708,12 +708,15 @@ else ()
+@@ -722,12 +722,15 @@ else ()
  endif ()
  # Library definition
  if (ORX_WASM)

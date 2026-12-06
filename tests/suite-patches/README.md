@@ -5,6 +5,5 @@ directory). `suite.yml` and `windows-native.yml` take one as their
 `test_patch` input, to run the suite with the change before it is
 committed. A patch goes away once test/trunk has it.
 
-| Patch | Made on | What |
-|---|---|---|
-| `hosted-names.patch` | r13814 | `NODE`, `BROWSER`, `JAVA` (and `EMSCRIPTEN`, `WASI`) are hosts, not operating systems: known to the suite (`.ooRexxUnit.hostedOSes`, `.ooRexxUnit.isHosted`), and out of `restrictOS("UNIX")` |
+None now. The last one, `hosted-names.patch` (the hosts that are not an
+operating system: `NODE`, `BROWSER`, `JAVA`), is in test/trunk since r13844.

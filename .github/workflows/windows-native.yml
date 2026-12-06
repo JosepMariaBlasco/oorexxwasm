@@ -19,15 +19,15 @@ on:
       rev:
         description: main/trunk revision to build
         type: string
-        default: '13815'
+        default: '13843'
       test_rev:
         description: test/trunk revision
         type: string
-        default: '13814'
+        default: '13844'
       test_patch:
         description: The change to the suite (a file of tests/suite-patches/)
         type: string
-        default: hosted-names.patch
+        default: ''
       pattern:
         description: Only test groups matching this regular expression
         type: string
