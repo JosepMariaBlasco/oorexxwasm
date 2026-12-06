@@ -261,7 +261,7 @@ ooRexx/base/class/Relation.testGroup,ok,45,233,0,0,1
 ooRexx/base/class/String/subword.testGroup,ok,125,131,0,0,0
 ooRexx/base/class/RexxContext.testGroup,ok,15,359,0,0,0
 ooRexx/base/class/String/translate.testGroup,ok,29,39,0,0,1
-ooRexx/base/class/RexxInfo.testGroup,ok,21,38,0,0,0
+ooRexx/base/class/RexxInfo.testGroup,fail,21,37,1,0,0
 ooRexx/base/class/String/trunc.testGroup,ok,42,45,0,0,1
 ooRexx/base/class/RexxInteger.testGroup,ok,22,25978,0,0,1
 ooRexx/base/class/String/upper.testGroup,ok,1,5,0,0,1

@@ -162,7 +162,7 @@ ooRexx/base/class/Queue.testGroup,ok,65,1876,0,0,0
 ooRexx/base/class/QueueRGF.testGroup,ok,45,295,0,0,0
 ooRexx/base/class/Relation.testGroup,ok,45,233,0,0,0
 ooRexx/base/class/RexxContext.testGroup,ok,15,359,0,0,0
-ooRexx/base/class/RexxInfo.testGroup,fail,21,35,1,0,0
+ooRexx/base/class/RexxInfo.testGroup,fail,21,34,2,0,0
 ooRexx/base/class/RexxInteger.testGroup,ok,22,25978,0,0,0
 ooRexx/base/class/RexxQueue.testGroup,fail,48,270,0,1,0
 ooRexx/base/class/Message.testGroup,fail,70,298,0,1,18

@@ -72,3 +72,4 @@ not-built	extensions/sockets/Socket	ooSockets (RFE #889, liboosockets.so, r13722
 not-built	extensions/sockets/TLSServerSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/TLSSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/UDPSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
+platform-name	base/class/RexxInfo	TEST_REXXINFO_PLATFORM wants .RexxInfo~platform to be SysVersion()'s first word; the platform is NODE or BROWSER (what runs the interpreter) and SysVersion() says Emscripten: the rule does not hold on these hosts

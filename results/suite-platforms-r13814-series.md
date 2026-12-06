@@ -36,3 +36,24 @@ Every group that does not pass has the cause given there and in
 - Windows: ooSockets (10), processes and `cmd.exe` (9), Windows-host
   differences (`bif/ADDRESS`, `SysUnix`, `rxapi`), `LINEOUT`, `File`,
   `RexxInfo`.
+
+## After the platform name changed (same revisions)
+
+`PARSE SOURCE` and `.RexxInfo~platform` now say `NODE` or `BROWSER`
+instead of `EMSCRIPTEN`. test/trunk r13814 does not know those names. Run
+again here under Node and in Chromium, the whole suite, with these
+differences and no others:
+
+- the groups restricted to `UNIX` no longer run (`SysUnix`,
+  `SysGetMessage`, `tilde`, `rxapi`: 54 tests), nor do those restricted to
+  every known system but macOS (`SysEventSem`, `SysMutexSem`: 7 tests; in
+  the browsers both failed before);
+- `RexxInfo`: `TEST_REXXINFO_PLATFORM` fails. It wants the platform to be
+  the first word of `SysVersion()`, which still says `Emscripten`
+  (`known.tsv`, `platform-name`): Node passes 426 groups, one fewer;
+- `Stream` under Node: `test_stream_stdin_socket_2173`, skipped by name for
+  `EMSCRIPTEN`, runs and passes (6 assertions more).
+
+The `RexxInfo` row of the Node and Chromium references is the new one.
+Firefox, WebKit and Windows were not run again: their references keep the
+old row, and a run there reports `RexxInfo` as one failure more.
