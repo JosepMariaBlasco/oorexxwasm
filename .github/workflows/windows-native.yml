@@ -54,11 +54,14 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq subversion
           S=$RUNNER_TEMP/src; mkdir -p "$S"
           svn export -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/main/trunk "$S/oorexx"
-          svn export -q -r "$TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$S/suite-before"
-          cp -a "$S/suite-before" "$S/suite-after"
-          patch -p0 -d "$S/suite-after" < "tests/suite-patches/$TEST_PATCH"
-          diff -rq "$S/suite-before" "$S/suite-after" || true
-          tar -C "$S" -czf "$RUNNER_TEMP/windows-native-src.tar.gz" oorexx suite-before suite-after
+          svn export -q -r "$TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$S/suite-a"
+          # names of the same length: SysSearchPath's TEST_SEARCHPATH_RELATIVE
+          # makes a name as long as the path limit allows, and passed in
+          # D:\w\suite-after and failed in D:\w\suite-before
+          cp -a "$S/suite-a" "$S/suite-b"
+          patch -p0 -d "$S/suite-b" < "tests/suite-patches/$TEST_PATCH"
+          diff -rq "$S/suite-a" "$S/suite-b" || true
+          tar -C "$S" -czf "$RUNNER_TEMP/windows-native-src.tar.gz" oorexx suite-a suite-b
       - uses: actions/upload-artifact@v7
         with:
           name: windows-native-src
@@ -106,15 +109,15 @@ jobs:
       - name: The suite as it is in test/trunk
         shell: bash
         run: |
-          SUITE=/d/w/suite-before ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before" "$(nproc)" 300 "$PATTERN"
+          SUITE=/d/w/suite-a ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before" "$(nproc)" 300 "$PATTERN"
       - name: The suite with the change
         shell: bash
         run: |
-          SUITE=/d/w/suite-after ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/after" "$(nproc)" 300 "$PATTERN"
+          SUITE=/d/w/suite-b ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/after" "$(nproc)" 300 "$PATTERN"
       - name: The suite as it is in test/trunk, again
         shell: bash
         run: |
-          SUITE=/d/w/suite-before ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before2" "$(nproc)" 300 "$PATTERN"
+          SUITE=/d/w/suite-a ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before2" "$(nproc)" 300 "$PATTERN"
           cp /d/w/build/cmake.log /d/w/build/make.log "$RUNNER_TEMP/out/"
       - name: Compare
         shell: bash
