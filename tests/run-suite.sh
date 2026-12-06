@@ -47,7 +47,7 @@ one() {
       done > "$log.bt" ) &
     bt=$!
   fi
-  timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U $SUITE_OPTIONS > "$log" 2>&1 < /dev/null
+  timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} > "$log" 2>&1 < /dev/null
   rc=$?; t1=$(date +%s)
   if [ -n "${bt:-}" ]; then kill "$bt" 2>/dev/null; wait "$bt" 2>/dev/null; bt=; fi
   ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
