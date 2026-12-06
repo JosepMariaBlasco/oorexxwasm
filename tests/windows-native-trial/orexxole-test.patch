@@ -1,0 +1,48 @@
+Index: ooRexx/extensions/platform/windows/ole/OLEObject.testGroup
+===================================================================
+--- a/ooRexx/extensions/platform/windows/ole/OLEObject.testGroup	(revision 13831)
++++ b/ooRexx/extensions/platform/windows/ole/OLEObject.testGroup	(working copy)
+@@ -168,6 +168,26 @@
+     -- the middle one of three, which index + 1 got right
+     self~assertSame(2, mismatchedArgument("x.txt", "abc", .false))
+ 
++::method 'test_vt_bool_not_logical'
++    -- bug #2203: an argument for a VT_BOOL parameter that is not .true,
++    -- .false, 0 or 1 raised 92.900 ("Cannot convert REXX object ... to
++    -- VT_BOOL"); it now raises 34.901, with the object as ADDITIONAL[1].
++    -- Scripting.FileSystemObject's OpenTextFile(FileName, IOMode, Create,
++    -- Format): Create is a VT_BOOL in the type library.
++    fso = .OLEObject~new("Scripting.FileSystemObject")
++    file = fso~BuildPath(fso~GetSpecialFolder(2)~Path, "ooRexx-2203-" || random(1, 99999) || ".txt")
++    do bad over .array~of("abc", 2, "")
++        self~assertEquals("34.901" bad, boolError(fso, file, bad), "Create =" bad)
++    end
++    self~assertFalse(fso~FileExists(file), "a file was created with a bad Create")
++    -- 1 and 0 (and .true and .false) are still accepted
++    fso~OpenTextFile(file, 2, 1)~Close           -- ForWriting, create it
++    self~assertTrue(fso~FileExists(file))
++    fso~OpenTextFile(file, 1, 0)~Close           -- ForReading, it exists
++    fso~OpenTextFile(file, 1, .false)~Close
++    fso~OpenTextFile(file, 1, .true)~Close
++    fso~DeleteFile(file)
++
+ ::routine newWatchedRecordset
+     -- a client-side Recordset with three records: "one", "two", "three".
+     -- The subclass of OLEObject is made here, at run time: a ::CLASS
+@@ -225,5 +245,16 @@
+     return co~additional[1]
+ 
+ 
++-- the code and ADDITIONAL[1] raised by OpenTextFile(file, ForWriting, create)
++::routine boolError
++    use arg fso, file, create
++    signal on syntax
++    fso~OpenTextFile(file, 2, create)~Close
++    return "no error"
++syntax:
++    co = condition("o")
++    return co~code co~additional[1]
++
++
+ ::options novalue error
+ 
