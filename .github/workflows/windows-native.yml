@@ -145,12 +145,13 @@ jobs:
           #            seconds; status: ok | fail | timeout | noresult) and logs/
           #   PATTERN  only the groups whose path matches (grep -E)
           # Groups in the same directory run one after another (tests write
-          # files next to themselves); those of $SERIAL, which share state
-          # through rxapi, run last, one after another.
+          # files next to themselves); those of $SERIAL run last, one after
+          # another: they share state through rxapi, or run the same tests
+          # on the same file of the current directory (the two SysFileTree).
           set -u
           REXX=${1:?}; SUITE=${2:?}; OUT=${3:?}; JOBS=${4:-2}; TMO=${5:-300}; PAT=${6:-.}
           [[ $REXX == */* && $REXX != /* ]] && REXX=$(cd "$(dirname "$REXX")" && pwd)/$(basename "$REXX")
-          SERIAL=${SERIAL:-'API/classic/CLASSIC|API/oo/FUNCTION|rexxutil/Macrospace'}
+          SERIAL=${SERIAL:-'API/classic/CLASSIC|API/oo/FUNCTION|rexxutil/Macrospace|rexxutil/(platform/windows/)?SysFileTree'}
           mkdir -p "$OUT/logs"; OUT=$(cd "$OUT" && pwd)
           cd "$SUITE" || exit 1
           TOOLS=$(dirname "$(command -v timeout)")
