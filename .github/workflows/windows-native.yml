@@ -2,8 +2,10 @@
 #
 # Builds ooRexx natively on windows-latest from main/trunk as it is in SVN
 # (none of this repository's patches: this is about the suite, not the
-# port), runs the official suite twice, as it is in test/trunk and with a
-# patch of tests/suite-patches/, and compares the two runs group by group.
+# port), runs the official suite as it is in test/trunk, with a patch of
+# tests/suite-patches/, and as it is once more, and compares the runs group
+# by group: a group that differs between the two runs without the patch is
+# noise; one that differs from both with the patch is the patch's doing.
 #
 #   gh api -X POST repos/JosepMariaBlasco/oorexxwasm/actions/workflows/windows-native.yml/dispatches \
 #     -f ref=main -f 'inputs[test_patch]=hosted-names.patch'
@@ -109,13 +111,18 @@ jobs:
         shell: bash
         run: |
           SUITE=/d/w/suite-after ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/after" "$(nproc)" 300 "$PATTERN"
+      - name: The suite as it is in test/trunk, again
+        shell: bash
+        run: |
+          SUITE=/d/w/suite-before ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before2" "$(nproc)" 300 "$PATTERN"
+          cp /d/w/build/cmake.log /d/w/build/make.log "$RUNNER_TEMP/out/"
       - name: Compare
         shell: bash
         run: |
-          python - "$RUNNER_TEMP/out/before/results.csv" "$RUNNER_TEMP/out/after/results.csv" <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          python - "$RUNNER_TEMP/out" <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
           import csv, sys
-          a = {r['group']: r for r in csv.DictReader(open(sys.argv[1]))}
-          b = {r['group']: r for r in csv.DictReader(open(sys.argv[2]))}
+          load = lambda n: {r['group']: r for r in csv.DictReader(open(sys.argv[1] + '/' + n + '/results.csv'))}
+          a, b, a2 = load('before'), load('after'), load('before2')
           key = lambda r: (r['status'], r['ran'], r['failures'], r['errors']) if r else None
           tot = lambda d: (len(d), sum(1 for r in d.values() if r['status'] == 'ok'),
                            sum(int(r['ran'] or 0) for r in d.values()),
@@ -124,23 +131,25 @@ jobs:
           print('## Windows native: the suite before and after the change\n')
           print('| | groups | passing | tests | failures | errors |\n|---|---:|---:|---:|---:|---:|')
           print('| before | %d | %d | %d | %d | %d |' % tot(a))
-          print('| after | %d | %d | %d | %d | %d |\n' % tot(b))
-          diff = [g for g in sorted(set(a) | set(b)) if key(a.get(g)) != key(b.get(g))]
-          if not diff:
-              print('**Every group: the same status, tests, failures and errors.**')
-              sys.exit(0)
-          print('| group | before (status, tests, failures, errors) | after |\n|---|---|---|')
-          for g in diff:
-              print('| %s | %s | %s |' % (g, key(a.get(g)), key(b.get(g))))
-          sys.exit(1)
+          print('| after | %d | %d | %d | %d | %d |' % tot(b))
+          print('| before, again | %d | %d | %d | %d | %d |\n' % tot(a2))
+          groups = sorted(set(a) | set(b) | set(a2))
+          noise = [g for g in groups if key(a.get(g)) != key(a2.get(g))]
+          diff = [g for g in groups if key(b.get(g)) not in (key(a.get(g)), key(a2.get(g)))]
+          def table(title, rows):
+              print(title + '\n\n| group | before (status, tests, failures, errors) | after | before, again |\n|---|---|---|---|')
+              for g in rows:
+                  print('| %s | %s | %s | %s |' % (g, key(a.get(g)), key(b.get(g)), key(a2.get(g))))
+              print()
+          if noise: table('Differ between the two runs without the change (noise):', noise)
+          if diff: table('**Differ with the change from both runs without it:**', diff)
+          else: print('**With the change, every group is as in a run without it: the same status, tests, failures and errors.**')
+          sys.exit(1 if diff else 0)
           EOF
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: windows-native
-          path: |
-            ${{ runner.temp }}/out
-            D:\w\build\cmake.log
-            D:\w\build\make.log
+          path: ${{ runner.temp }}/out
           if-no-files-found: ignore
