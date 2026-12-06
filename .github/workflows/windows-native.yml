@@ -295,6 +295,7 @@ jobs:
           pattern: run-*
           path: runs
       - name: Compare
+        shell: bash    # with pipefail: the script's status is the step's
         run: |
           python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
           import csv, os, sys
