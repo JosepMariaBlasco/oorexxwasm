@@ -38,6 +38,10 @@ on:
         description: test/trunk revision (the references in results/ are for it; empty = the port's base revision)
         type: string
         default: '13814'
+      test_patch:
+        description: A change to the suite to apply first (a file of tests/suite-patches/, e.g. hosted-names.patch)
+        type: string
+        default: ''
       options:
         description: Extra testOORexx options for node, native and windows (e.g. -S to show each test case as it starts)
         type: string
@@ -96,6 +100,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       REV: ${{ needs.plan.outputs.rev }}
       PATTERN: ${{ inputs.pattern }}
+      TEST_PATCH: ${{ inputs.test_patch }}
       SUITE_OPTIONS: ${{ inputs.options }}
       SUITE_BT: ${{ inputs.backtraces && '1' || '' }}
       SUITE_GDB: sudo gdb
@@ -139,7 +144,12 @@ jobs:
           chmod +x rexx-native
           ./rexx-native -e 'parse version v; say v'
       - name: Test suite checkout (test/trunk r${{ env.REV }})
-        run: svn checkout -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$ORX_WASM_WORK/oorexx-test"
+        run: |
+          svn checkout -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$ORX_WASM_WORK/oorexx-test"
+          if [[ -n $TEST_PATCH ]]; then
+            [[ $TEST_PATCH =~ ^[A-Za-z0-9._-]+$ && -f tests/suite-patches/$TEST_PATCH ]] || { echo "no such patch: $TEST_PATCH"; exit 1; }
+            patch -p0 -d "$ORX_WASM_WORK/oorexx-test" < "tests/suite-patches/$TEST_PATCH"
+          fi
       - name: Run the suite
         run: |
           OUT=$RUNNER_TEMP/suite-$PLATFORM
@@ -183,6 +193,7 @@ jobs:
     env:
       ORX_WASM_WORK: ${{ github.workspace }}/..
       REV: ${{ needs.plan.outputs.rev }}
+      TEST_PATCH: ${{ inputs.test_patch }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -198,7 +209,12 @@ jobs:
       - name: Set up (ooRexx + patches; saved build, or compile)
         run: scripts/setup-env.sh
       - name: Test suite checkout (test/trunk r${{ env.REV }})
-        run: svn export -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$ORX_WASM_WORK/oorexx-test"
+        run: |
+          svn export -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$ORX_WASM_WORK/oorexx-test"
+          if [[ -n $TEST_PATCH ]]; then
+            [[ $TEST_PATCH =~ ^[A-Za-z0-9._-]+$ && -f tests/suite-patches/$TEST_PATCH ]] || { echo "no such patch: $TEST_PATCH"; exit 1; }
+            patch -p0 -d "$ORX_WASM_WORK/oorexx-test" < "tests/suite-patches/$TEST_PATCH"
+          fi
       - name: Pack
         run: tar -C "$ORX_WASM_WORK" -czf "$RUNNER_TEMP/windows-suite.tar.gz" build-wasm/bin-node-test build-wasm/samples oorexx-test
       - uses: actions/upload-artifact@v7

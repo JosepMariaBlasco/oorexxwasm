@@ -1,0 +1,146 @@
+# A bench: does a change to ooRexx's test suite change anything on Windows?
+#
+# Builds ooRexx natively on windows-latest from main/trunk as it is in SVN
+# (none of this repository's patches: this is about the suite, not the
+# port), runs the official suite twice, as it is in test/trunk and with a
+# patch of tests/suite-patches/, and compares the two runs group by group.
+#
+#   gh api -X POST repos/JosepMariaBlasco/oorexxwasm/actions/workflows/windows-native.yml/dispatches \
+#     -f ref=main -f 'inputs[test_patch]=hosted-names.patch'
+#
+# On demand only.  Edit it freely to try things.
+name: windows-native
+
+on:
+  workflow_dispatch:
+    inputs:
+      rev:
+        description: main/trunk revision to build
+        type: string
+        default: '13815'
+      test_rev:
+        description: test/trunk revision
+        type: string
+        default: '13814'
+      test_patch:
+        description: The change to the suite (a file of tests/suite-patches/)
+        type: string
+        default: hosted-names.patch
+      pattern:
+        description: Only test groups matching this regular expression
+        type: string
+        default: '.'
+
+permissions:
+  contents: read
+
+jobs:
+  # no svn on the Windows runners: the sources come from Linux
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      REV: ${{ inputs.rev }}
+      TEST_REV: ${{ inputs.test_rev }}
+      TEST_PATCH: ${{ inputs.test_patch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Export main/trunk and test/trunk, apply the patch to a copy
+        run: |
+          [[ $REV =~ ^[0-9]+$ && $TEST_REV =~ ^[0-9]+$ ]] || { echo "bad revision"; exit 1; }
+          [[ $TEST_PATCH =~ ^[A-Za-z0-9._-]+$ && -f tests/suite-patches/$TEST_PATCH ]] || { echo "no such patch: $TEST_PATCH"; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq subversion
+          S=$RUNNER_TEMP/src; mkdir -p "$S"
+          svn export -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/main/trunk "$S/oorexx"
+          svn export -q -r "$TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$S/suite-before"
+          cp -a "$S/suite-before" "$S/suite-after"
+          patch -p0 -d "$S/suite-after" < "tests/suite-patches/$TEST_PATCH"
+          diff -rq "$S/suite-before" "$S/suite-after" || true
+          tar -C "$S" -czf "$RUNNER_TEMP/windows-native-src.tar.gz" oorexx suite-before suite-after
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-native-src
+          path: ${{ runner.temp }}/windows-native-src.tar.gz
+          retention-days: 1
+
+  windows:
+    needs: sources
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      PATTERN: ${{ inputs.pattern }}
+      REV: ${{ inputs.rev }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-native-src
+          path: input
+      - name: Unpack
+        shell: bash
+        run: |
+          mkdir -p /d/w && tar -C /d/w -xzf input/windows-native-src.tar.gz
+          ls /d/w
+      - name: Build ooRexx (MSVC, NMake)
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir D:\w\build && cd /d D:\w\build || exit /b 1
+          cmake -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_DOCS=OFF ..\oorexx > cmake.log 2>&1
+          if errorlevel 1 ( type cmake.log & exit /b 1 )
+          nmake > make.log 2>&1
+          if errorlevel 1 ( powershell -Command "Get-Content make.log -Tail 80" & exit /b 1 )
+          dir bin\rexx.exe bin\rxapi.exe
+          bin\rexx.exe -v
+      - name: The interpreter
+        shell: bash
+        run: |
+          echo 'D:\w\build\bin' >> "$GITHUB_PATH"
+          /d/w/build/bin/rexx.exe -e 'parse source s; say s; say .RexxInfo~platform SysVersion()'
+      - name: The suite as it is in test/trunk
+        shell: bash
+        run: |
+          SUITE=/d/w/suite-before ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before" "$(nproc)" 300 "$PATTERN"
+      - name: The suite with the change
+        shell: bash
+        run: |
+          SUITE=/d/w/suite-after ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/after" "$(nproc)" 300 "$PATTERN"
+      - name: Compare
+        shell: bash
+        run: |
+          python - "$RUNNER_TEMP/out/before/results.csv" "$RUNNER_TEMP/out/after/results.csv" <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import csv, sys
+          a = {r['group']: r for r in csv.DictReader(open(sys.argv[1]))}
+          b = {r['group']: r for r in csv.DictReader(open(sys.argv[2]))}
+          key = lambda r: (r['status'], r['ran'], r['failures'], r['errors']) if r else None
+          tot = lambda d: (len(d), sum(1 for r in d.values() if r['status'] == 'ok'),
+                           sum(int(r['ran'] or 0) for r in d.values()),
+                           sum(int(r['failures'] or 0) for r in d.values()),
+                           sum(int(r['errors'] or 0) for r in d.values()))
+          print('## Windows native: the suite before and after the change\n')
+          print('| | groups | passing | tests | failures | errors |\n|---|---:|---:|---:|---:|---:|')
+          print('| before | %d | %d | %d | %d | %d |' % tot(a))
+          print('| after | %d | %d | %d | %d | %d |\n' % tot(b))
+          diff = [g for g in sorted(set(a) | set(b)) if key(a.get(g)) != key(b.get(g))]
+          if not diff:
+              print('**Every group: the same status, tests, failures and errors.**')
+              sys.exit(0)
+          print('| group | before (status, tests, failures, errors) | after |\n|---|---|---|')
+          for g in diff:
+              print('| %s | %s | %s |' % (g, key(a.get(g)), key(b.get(g))))
+          sys.exit(1)
+          EOF
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-native
+          path: |
+            ${{ runner.temp }}/out
+            D:\w\build\cmake.log
+            D:\w\build\make.log
+          if-no-files-found: ignore
