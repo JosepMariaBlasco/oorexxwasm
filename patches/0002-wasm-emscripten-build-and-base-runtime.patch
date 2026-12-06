@@ -462,7 +462,7 @@ index f2539df..fd47f6b 100644
      // set the errno information
      setErrno(context, rc >= 0);
 diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
-index 5c508ab..f6ceb67 100644
+index b452e36..9e40b76 100644
 --- a/interpreter/concurrency/Activity.cpp
 +++ b/interpreter/concurrency/Activity.cpp
 @@ -193,6 +193,9 @@ void Activity::runThread()
