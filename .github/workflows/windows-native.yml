@@ -55,13 +55,16 @@ jobs:
           S=$RUNNER_TEMP/src; mkdir -p "$S"
           svn export -q -r "$REV" https://svn.code.sf.net/p/oorexx/code-0/main/trunk "$S/oorexx"
           svn export -q -r "$TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$S/suite-a"
-          # names of the same length: SysSearchPath's TEST_SEARCHPATH_RELATIVE
-          # makes a name as long as the path limit allows, and passed in
-          # D:\w\suite-after and failed in D:\w\suite-before
+          # A fresh copy for each run, with names of the same length.  A test
+          # that fails may leave files behind in the suite's directory, and
+          # others then fail for it: on these runners SysGetXxxPathName's
+          # test_arg_limit fails and leaves a file with a 259-character path
+          # there, and SysSearchPath fails if it runs after it.
           cp -a "$S/suite-a" "$S/suite-b"
+          cp -a "$S/suite-a" "$S/suite-c"
           patch -p0 -d "$S/suite-b" < "tests/suite-patches/$TEST_PATCH"
           diff -rq "$S/suite-a" "$S/suite-b" || true
-          tar -C "$S" -czf "$RUNNER_TEMP/windows-native-src.tar.gz" oorexx suite-a suite-b
+          tar -C "$S" -czf "$RUNNER_TEMP/windows-native-src.tar.gz" oorexx suite-a suite-b suite-c
       - uses: actions/upload-artifact@v7
         with:
           name: windows-native-src
@@ -117,7 +120,7 @@ jobs:
       - name: The suite as it is in test/trunk, again
         shell: bash
         run: |
-          SUITE=/d/w/suite-a ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before2" "$(nproc)" 300 "$PATTERN"
+          SUITE=/d/w/suite-c ORX_WASM_WORK=/d/w tests/run-suite.sh /d/w/build/bin/rexx.exe "$RUNNER_TEMP/out/before2" "$(nproc)" 300 "$PATTERN"
           cp /d/w/build/cmake.log /d/w/build/make.log "$RUNNER_TEMP/out/"
       - name: Compare
         shell: bash
