@@ -20,6 +20,9 @@ cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
 - getpwnam()/getpwuid() wrapped to return the user the process runs as
   (Emscripten has no passwd database): the host user under Node, the
   synthetic user "wasm" in the browser;
+- PARSE SOURCE and .RexxInfo~platform say what runs the interpreter:
+  NODE, BROWSER, or EMSCRIPTEN for anything else (the host function
+  orxWasmPlatformName());
 - rxsock over Emscripten's WebSocket socket emulation, with blocking
   connect/recv/select semantics restored by polling;
 - wasm/tests/qualify-node.sh: Node qualification with assertions.
@@ -29,7 +32,7 @@ Common Public License 1.0.
 ---
  CMakeLists.txt                                |  54 +++++++
  cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 +++++++++++
- common/platform/unix/SysProcess.cpp           |  78 ++++++++++
+ common/platform/unix/SysProcess.cpp           | 109 ++++++++++++++
  extensions/rxsock/rxsockfn.cpp                | 108 ++++++++++++++
  interpreter/concurrency/Activity.cpp          |  93 ++++++++++++
  interpreter/concurrency/Activity.hpp          |   6 +
@@ -38,14 +41,14 @@ Common Public License 1.0.
  interpreter/parser/LanguageParser.cpp         |  15 ++
  interpreter/parser/LanguageParser.hpp         |   3 +
  interpreter/platform/unix/TimeSupport.cpp     |  38 +++++
- wasm/README.md                                | 134 ++++++++++++++++++
- wasm/build-wasm.sh                            |  79 +++++++++++
- wasm/node-ws-compat/index.js                  |  73 ++++++++++
+ wasm/README.md                                | 141 ++++++++++++++++++
+ wasm/build-wasm.sh                            |  79 ++++++++++
+ wasm/node-ws-compat/index.js                  |  73 +++++++++
  wasm/tests/browser-index.html                 |  76 ++++++++++
- wasm/tests/http_isolated.py                   |  48 +++++++
- wasm/tests/qualify-node.sh                    | 111 +++++++++++++++
+ wasm/tests/http_isolated.py                   |  48 ++++++
+ wasm/tests/qualify-node.sh                    | 114 ++++++++++++++
  wasm/tests/ws_echo.py                         |  46 ++++++
- 18 files changed, 1056 insertions(+)
+ 18 files changed, 1097 insertions(+)
  create mode 100644 cmake/wasm-emscripten-6.0.12-cache.cmake
  create mode 100644 wasm/README.md
  create mode 100755 wasm/build-wasm.sh
@@ -225,7 +228,7 @@ index 0000000..4c24522
 +set(HAVE_STAT_ST_MTIMESPEC 0 CACHE INTERNAL "")
 +set(HAVE_PRAGMA_GCC_STRINGOPOVERFLOW 0 CACHE INTERNAL "")
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 453f514..de6abad 100644
+index 453f514..6f38f6d 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
 @@ -75,6 +75,9 @@ const char *SysProcess::executableFullPath = NULL;
@@ -238,12 +241,43 @@ index 453f514..de6abad 100644
  #include "SysWasmHost.hpp"
  
  #if defined(ORX_WASM)
-@@ -420,6 +423,81 @@ void SysProcess::getUserID(char *buffer)
+@@ -420,6 +423,112 @@ void SysProcess::getUserID(char *buffer)
      buffer[MAX_USERID_LENGTH-1] = '\0';
  }
  
 +#if defined(__EMSCRIPTEN__)
 +#include <emscripten.h>
++
++/**
++ * What runs this module: 1 Node (anything that says it is Node, as Deno and
++ * Bun do), 2 a browser (a page or a worker), 0 something else.
++ */
++EM_JS(int, wasmHostKind, (), {
++    if (typeof process === 'object' && process.versions && process.versions.node)
++    {
++        return 1;
++    }
++    if (typeof window === 'object' || typeof importScripts === 'function')
++    {
++        return 2;
++    }
++    return 0;
++});
++
++/**
++ * The host function for PARSE SOURCE and .RexxInfo~platform
++ * (SysWasmHost.hpp): the same rexx.wasm serves Node and the browsers, so the
++ * name is what runs it, NODE or BROWSER, and EMSCRIPTEN when it is neither.
++ */
++extern "C" const char *orxWasmPlatformName()
++{
++    static int kind = -1;              // asked once (the same in every thread)
++    if (kind < 0)
++    {
++        kind = wasmHostKind();
++    }
++    return kind == 1 ? "NODE" : kind == 2 ? "BROWSER" : "EMSCRIPTEN";
++}
 +
 +/*
 + * WASM: Emscripten's libc has no passwd database (getpwnam()/getpwuid() always
@@ -758,10 +792,10 @@ index 6bd2051..a029bb7 100644
  
 diff --git a/wasm/README.md b/wasm/README.md
 new file mode 100644
-index 0000000..487bf41
+index 0000000..7c5ba6b
 --- /dev/null
 +++ b/wasm/README.md
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,141 @@
 +# ooRexx 5.3 WebAssembly / RxSock development port
 +
 +Baseline: ooRexx 5.3.0, trunk r13254.  Toolchain qualification: Emscripten 6.0.12.
@@ -782,7 +816,8 @@ index 0000000..487bf41
 +Rexx programs see (`HOST_ERRNO`), HALT from the host (`orxWasmSignal()`),
 +`rexxc`, `rxqueue` and `rxsubcom` in the `rexx` executable (multi-call,
 +`--orx-wasm-TOOL`), and no IPO.  What the interpreter needs from its host,
-+external commands and the paths of `.RexxInfo`, goes through the host
++external commands, the paths of `.RexxInfo` and the platform's name
++(`orxWasmPlatformName()`), goes through the host
 +functions declared in `common/platform/unix/SysWasmHost.hpp`: weak symbols
 +that a runtime defines when it has the facility.  The second layer is
 +Emscripten's: this directory's build, the browser and Node runtimes, and the
@@ -790,6 +825,12 @@ index 0000000..487bf41
 +
 +## WASM platform policy
 +
++* the platform name (`PARSE SOURCE`, `.RexxInfo~platform`) is what runs the
++  interpreter, not what it was compiled for: `NODE` under Node, `BROWSER` in
++  a browser (a page or a worker) and `EMSCRIPTEN` anywhere else.  The same
++  `rexx.wasm` serves them all, so it is asked at run time; whatever says it
++  is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
++  name and version;
 +* no curses / orxncurses;
 +* no child process spawning from ADDRESS handlers;
 +* no external rxapi daemon: the API server (external data queues, function
@@ -1198,10 +1239,10 @@ index 0000000..2affc11
 +ThreadingHTTPServer(('127.0.0.1',8000),Handler).serve_forever()
 diff --git a/wasm/tests/qualify-node.sh b/wasm/tests/qualify-node.sh
 new file mode 100755
-index 0000000..d45d03a
+index 0000000..87eaaab
 --- /dev/null
 +++ b/wasm/tests/qualify-node.sh
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,114 @@
 +#!/usr/bin/env bash
 +#/*----------------------------------------------------------------------------*/
 +#/*                                                                            */
@@ -1288,6 +1329,9 @@ index 0000000..d45d03a
 +}
 +
 +check 'version' '^Open Object Rexx Version 5\.3\.0' '^Addressing mode: 32$' -- node ./rexx.js -v
++
++# what runs the interpreter, not what it was compiled for
++check 'platform name' '^NODE NODE$' -- node ./rexx.js -e 'parse source name .; say name .RexxInfo~platform'
 +
 +check 'core' '^1267650600228229401496703205376$' '^ananab$' -- node ./rexx.js -e 'numeric digits 50; say 2 ** 100; say "banana"~reverse'
 +

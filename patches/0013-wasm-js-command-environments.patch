@@ -46,10 +46,10 @@ Not part of the posted RFE.
  create mode 100644 wasm/tests/js-commands.rex
 
 diff --git a/wasm/README.md b/wasm/README.md
-index 58d60ad..326dd6b 100644
+index 39d2242..2006d9b 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -574,6 +574,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
+@@ -581,6 +581,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
    `prepare`, `attach`, `instrument`; see `web/ooRexx.js`).  Tests:
    `tests/web-api.py` (session eval, session page, rexx scripts with
    `tests/web-scripts.html`, the debugger hook with `tests/web-debugger.js`).
@@ -478,10 +478,10 @@ index 0024da5..ae1f0ef 100755
  "$TIMEOUT" 120 python3 "$(cd "$(dirname "$0")" && pwd)/fetch-server.py" 50125 >/dev/null 2>&1 &
  FETCH_SRV=$!; sleep 0.5
 diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
-index 2acbacf..01716d9 100755
+index af6a8aa..60e0bbf 100755
 --- a/wasm/tests/web-api.py
 +++ b/wasm/tests/web-api.py
-@@ -99,6 +99,28 @@ CASES = [
+@@ -102,6 +102,28 @@ CASES = [
       lambda r: "[1,2]" in r["out"].replace(" ", "")),
    ("requires rxregexp", 'm = .RegularExpression~new("a+b"); say m~match("aaab")\n::requires "rxregexp.cls"',
       {}, lambda r: r["out"] == "1\n"),
@@ -510,7 +510,7 @@ index 2acbacf..01716d9 100755
    ("rexxtry", 'call "/home/rexx/rexxtry.rex"',
       {"files": {"/home/rexx/rexxtry.rex": open(f"{SRC}/samples/rexxtry.rex").read()},
        "inputs": ["say 6*7", "x = 'abc'; say reverse(x)", "exit"]},
-@@ -436,6 +458,34 @@ JS_CASES = [
+@@ -439,6 +461,34 @@ JS_CASES = [
      return { r, out: out.join(''), stopped: d.stopped };
    ''', lambda v: v["r"][:9] == ['3', '42', 'undefined', '42', '150', '7', '16', 'RexxError true', 'syntax true']
         and v["r"][9] == '1,2,3,4' and v["out"] == "hi\n" and v["stopped"]),

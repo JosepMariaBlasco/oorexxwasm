@@ -54,7 +54,7 @@ index 2c59c99..5d0f015 100644
                ${build_rexxapi_server_dir}/APIServerInstance.cpp
                ${build_rexxapi_server_dir}/APIServerThread.cpp
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 709a51e..9875e7c 100644
+index 2855126..7398f8b 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
 @@ -360,6 +360,37 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
@@ -1207,10 +1207,10 @@ index dc04468..0346d6d 100644
          {
              return rc;
 diff --git a/wasm/README.md b/wasm/README.md
-index 5c14b4b..82da659 100644
+index a853957..b3b3b28 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -29,9 +29,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -36,9 +36,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
  * no curses / orxncurses;
  * external commands: under Node run as host processes (`child_process`); in
    the browser they fail closed (RC 127);
@@ -1225,7 +1225,7 @@ index 5c14b4b..82da659 100644
  * user identity: Emscripten has no passwd database, so `getpwnam()` and
    `getpwuid()` are wrapped to return the user the process runs as (the host
    user under Node, the synthetic user `wasm` in the browser), for `USERID()`,
-@@ -129,6 +131,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
+@@ -136,6 +138,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
  signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
  SIGQUIT (Ctrl-\) still ends the process.
  

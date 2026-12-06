@@ -42,7 +42,9 @@ is under #if defined(ORX_WASM); native builds are unchanged.
   it has the facility: external commands (orxWasmCommandRun() and the
   collected output; without them, commands fail closed, RC 127, after CD,
   EXPORT and the others the interpreter handles itself) and the paths of
-  .RexxInfo~executable and ~libraryPath.
+  .RexxInfo~executable and ~libraryPath, and the platform's name for
+  PARSE SOURCE and .RexxInfo~platform (orxWasmPlatformName(): a module
+  may run on several hosts, and the image is made on another).
 ---
  CMakeLists.txt                                | 143 +++++++--
  common/platform/unix/SysFile.hpp              |  10 +-
@@ -51,9 +53,11 @@ is under #if defined(ORX_WASM); native builds are unchanged.
  common/platform/unix/SysProcess.hpp           |   4 +
  common/platform/unix/SysThread.cpp            |  69 +++++
  common/platform/unix/SysThread.hpp            |   3 +
- common/platform/unix/SysWasmHost.hpp          |  88 ++++++
+ common/platform/unix/SysWasmHost.hpp          |  95 ++++++
+ interpreter/classes/RexxInfoClass.cpp         |   5 +
  interpreter/package/PackageManager.cpp        |  75 +++++
  interpreter/package/PackageManager.hpp        |   9 +
+ interpreter/platform/unix/MiscSystem.cpp      |  15 +
  interpreter/platform/unix/SystemCommands.cpp  | 118 ++++++++
  .../platform/unix/SystemInterpreter.cpp       |  26 ++
  rexxapi/client/LocalMacroSpaceManager.cpp     |   8 +-
@@ -66,7 +70,7 @@ is under #if defined(ORX_WASM); native builds are unchanged.
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 22 files changed, 1307 insertions(+), 23 deletions(-)
+ 24 files changed, 1334 insertions(+), 23 deletions(-)
  create mode 100644 common/platform/unix/SysWasmHost.hpp
  create mode 100644 rexxapi/common/platform/unix/SysLoopbackConnection.cpp
  create mode 100644 rexxapi/common/platform/unix/SysLoopbackConnection.hpp
@@ -889,10 +893,10 @@ index 22ebea2..ad02757 100644
          struct timeval now;
 diff --git a/common/platform/unix/SysWasmHost.hpp b/common/platform/unix/SysWasmHost.hpp
 new file mode 100644
-index 0000000..263c08f
+index 0000000..5b33342
 --- /dev/null
 +++ b/common/platform/unix/SysWasmHost.hpp
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,95 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -972,6 +976,13 @@ index 0000000..263c08f
 + * not fit.  .RexxInfo~libraryPath.
 + */
 +int orxWasmLibraryDirectory(char *buf, int size) __attribute__((weak));
++/**
++ * The name of what runs Rexx here, for PARSE SOURCE and .RexxInfo~platform:
++ * one word in uppercase that lives as long as the process (JAVA, NODE,
++ * BROWSER...).  The same module may run on several hosts, so this is asked
++ * at run time; NULL, or no function, is the name of the build's target.
++ */
++const char *orxWasmPlatformName() __attribute__((weak));
 +}
 +
 +// The interpreter gives the host (SystemInterpreter.cpp):
@@ -981,6 +992,23 @@ index 0000000..263c08f
 +
 +#endif
 +#endif
+diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
+index 321271a..3ea8aff 100644
+--- a/interpreter/classes/RexxInfoClass.cpp
++++ b/interpreter/classes/RexxInfoClass.cpp
+@@ -361,7 +361,12 @@ RexxString *RexxInfo::getInterpreterDate()
+  */
+ RexxString *RexxInfo::getPlatform()
+ {
++#if defined(ORX_WASM)
++    // the image is made by another host than the one that runs it
++    return new_string(SystemInterpreter::getPlatformName());
++#else
+     return platformName;
++#endif
+ }
+ 
+ 
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
 index f74f858..182670f 100644
 --- a/interpreter/package/PackageManager.cpp
@@ -1110,6 +1138,39 @@ index ba5d8f2..2367e81 100644
  };
  
  #endif
+diff --git a/interpreter/platform/unix/MiscSystem.cpp b/interpreter/platform/unix/MiscSystem.cpp
+index 00cf8f4..6ea7c9a 100644
+--- a/interpreter/platform/unix/MiscSystem.cpp
++++ b/interpreter/platform/unix/MiscSystem.cpp
+@@ -52,6 +52,9 @@
+ #include "StringClass.hpp"
+ #include "SystemInterpreter.hpp"
+ #include "ActivityManager.hpp"
++#if defined(ORX_WASM)
++#include "SysWasmHost.hpp"
++#endif
+ 
+ 
+ // maximum length of an environment name.
+@@ -80,6 +83,18 @@ void SystemInterpreter::validateAddressName(RexxString *name )
+  */
+ const char *SystemInterpreter::getPlatformName()
+ {
++#if defined(ORX_WASM)
++    // WebAssembly: the host says what it is (SysWasmHost.hpp), as the same
++    // module may run on several; without an answer, the build's target
++    if (orxWasmPlatformName != NULL)
++    {
++        const char *name = orxWasmPlatformName();
++        if (name != NULL && *name != '\0')
++        {
++            return name;
++        }
++    }
++#endif
+     return ORX_SYS_STR;
+ }
+ 
 diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
 index 9efdeeb..cbda8b5 100644
 --- a/interpreter/platform/unix/SystemCommands.cpp

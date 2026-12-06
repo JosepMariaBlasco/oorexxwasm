@@ -92,10 +92,10 @@ index 6a363ea..4482fca 100644
  
  
 diff --git a/wasm/README.md b/wasm/README.md
-index d9bceb6..58d60ad 100644
+index 4cbac67..39d2242 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -263,7 +263,81 @@ off, or changes the strings.
+@@ -270,7 +270,81 @@ off, or changes the strings.
  isolated (see above).  `wasm/tests/web-api.py BIN_WEB` runs assertions over the
  API in headless Chromium (Python Playwright): output, interactive and fixed
  stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
@@ -178,7 +178,7 @@ index d9bceb6..58d60ad 100644
  
  ## The test suite's API groups (`wasm/build-test.sh`)
  
-@@ -525,7 +599,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
+@@ -532,7 +606,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
    with EOPNOTSUPP under Node); native TCP servers need a WebSocket-facing
    endpoint/proxy; a real WebSocket server can be addressed directly.
  * UDP/datagram semantics are qualified only in the Node command-line build.
@@ -359,7 +359,7 @@ index b13d517..cb5c6fa 100644
  };
  </script>
 diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
-index d696efb..db6bdf8 100755
+index 0c7e499..df328c9 100755
 --- a/wasm/tests/web-api.py
 +++ b/wasm/tests/web-api.py
 @@ -42,7 +42,7 @@ Serves BIN_WEB (plus wasm/tests/web-api.html, copied into it) with COOP/COEP
@@ -371,7 +371,7 @@ index d696efb..db6bdf8 100755
  from playwright.sync_api import sync_playwright
  
  if len(sys.argv) != 2:
-@@ -139,6 +139,123 @@ CASES = [
+@@ -142,6 +142,123 @@ CASES = [
                         '::options trace r', {},
       lambda r: r["out"].count("  worker") == 12 and "total 4\n" in r["out"] and "*-*" in r["err"]
                 and r["err"] == r["trace"] and r["errmsg"] == ""),

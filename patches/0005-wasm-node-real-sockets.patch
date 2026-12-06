@@ -273,7 +273,7 @@ index fd47f6b..b459669 100644
      // set the errno information
      setErrno(context, rc >= 0);
 diff --git a/wasm/README.md b/wasm/README.md
-index 82da659..4d8b2be 100644
+index b3b3b28..3a56843 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -6,7 +6,8 @@ This development port compiles the ooRexx interpreter and API statically to
@@ -286,7 +286,7 @@ index 82da659..4d8b2be 100644
  
  ## Two layers
  
-@@ -65,9 +66,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -72,9 +73,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
  * `rexx.img`, `socket.cls`, `streamsocket.cls` and `rxregexp.cls` preloaded
    into MEMFS.
  
@@ -301,7 +301,7 @@ index 82da659..4d8b2be 100644
  Nonblocking sockets preserve `EINPROGRESS` and readiness/SO_ERROR completion
  semantics. Emscripten's fake-DNS lookup (`gethostbyname`) also runs on the
  main thread (proxied since Emscripten 6.0.12), so host names resolve
-@@ -113,10 +116,11 @@ connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
+@@ -120,10 +123,11 @@ connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
  
  `wasm/build-node.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
  `BUILD_DIR/bin-node` as a Node-only command-line ooRexx (`-sNODERAWFS=1
@@ -317,7 +317,7 @@ index 82da659..4d8b2be 100644
  `bin-node/rexx` and `bin-node/rexxc` are launchers; `rexxc` is a multi-call
  entry of the same `rexx.js` (`wasm/rexxc-main.cpp`).  Error numbers seen by
  Rexx programs (RC of CD, stream `ERROR:n`, SysMkDir, ...) are the Linux ones,
-@@ -142,6 +146,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
+@@ -149,6 +153,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
  while that thread waits for a Rexx thread.
  `bin-node/rxqueue` and `bin-node/rxsubcom` are multi-call entries as well.
  
@@ -334,7 +334,7 @@ index 82da659..4d8b2be 100644
      ./wasm/build-node.sh /tmp/oorexx-wasm-build
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  
-@@ -159,11 +173,11 @@ browser; see the limits below).
+@@ -166,11 +180,11 @@ browser; see the limits below).
  
  ## Known limitations / deliberate non-claims
  

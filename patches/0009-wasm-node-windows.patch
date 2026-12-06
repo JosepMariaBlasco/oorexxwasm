@@ -50,7 +50,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  15 files changed, 607 insertions(+), 36 deletions(-)
 
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 31d36cb..0cab080 100644
+index e6f9546..14c597e 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
 @@ -329,13 +329,21 @@ int SysProcess::localErrno(int e)
@@ -155,7 +155,7 @@ index 31d36cb..0cab080 100644
  #endif
  
  #if defined(__EMSCRIPTEN__)
-@@ -711,7 +774,7 @@ const char* SysProcess::getExecutableFullPath()
+@@ -742,7 +805,7 @@ const char* SysProcess::getExecutableFullPath()
  #endif // ORX_WASM
  
      // this is the file location with any symbolic links resolved.
@@ -164,7 +164,7 @@ index 31d36cb..0cab080 100644
      if (modulePath == NULL)
      {
          return NULL;
-@@ -742,7 +805,7 @@ const char* SysProcess::getLibraryLocation()
+@@ -773,7 +836,7 @@ const char* SysProcess::getLibraryLocation()
      char dir[PATH_MAX];
      if (orxWasmLibraryDirectory != NULL && orxWasmLibraryDirectory(dir, sizeof(dir)) && access(dir, F_OK) == 0)
      {
@@ -203,7 +203,7 @@ index 28f0600..399ce1a 100644
  
   protected:
 diff --git a/common/platform/unix/SysWasmHost.hpp b/common/platform/unix/SysWasmHost.hpp
-index 263c08f..92b62b3 100644
+index 5b33342..9a9166c 100644
 --- a/common/platform/unix/SysWasmHost.hpp
 +++ b/common/platform/unix/SysWasmHost.hpp
 @@ -37,6 +37,7 @@
@@ -243,10 +243,10 @@ index 9d38cfe..723c561 100644
  
    sep = path~lastPos(separator)
 diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
-index 321271a..61f3d96 100644
+index 3ea8aff..2559069 100644
 --- a/interpreter/classes/RexxInfoClass.cpp
 +++ b/interpreter/classes/RexxInfoClass.cpp
-@@ -394,6 +394,13 @@ RexxString *RexxInfo::getFileEndOfLine()
+@@ -399,6 +399,13 @@ RexxString *RexxInfo::getFileEndOfLine()
   */
  RexxString *RexxInfo::getPathSeparator()
  {
@@ -1034,10 +1034,10 @@ index 08ad6c6..d4b1997 100644
      stringToUTF8(name, buf, size);
      return 1;
 diff --git a/wasm/README.md b/wasm/README.md
-index 81bcdec..d9bceb6 100644
+index 14970bd..4cbac67 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -159,6 +159,22 @@ host name and interface address come from `node:os`
+@@ -166,6 +166,22 @@ host name and interface address come from `node:os`
      ./wasm/build-node.sh /tmp/oorexx-wasm-build
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  

@@ -44,12 +44,12 @@ onInput}) -> {write, close, stop, done}.
  wasm/README.md                       |  78 +++++++++
  wasm/build-web.sh                    | 104 ++++++++++++
  wasm/tests/web-api.html              |  76 +++++++++
- wasm/tests/web-api.py                | 163 ++++++++++++++++++
+ wasm/tests/web-api.py                | 166 +++++++++++++++++++
  wasm/web-pre.js                      | 237 +++++++++++++++++++++++++++
  wasm/web-stdin.cpp                   | 157 ++++++++++++++++++
  wasm/web/ooRexx-worker.js            | 127 ++++++++++++++
  wasm/web/ooRexx.js                   | 212 ++++++++++++++++++++++++
- 10 files changed, 1224 insertions(+), 1 deletion(-)
+ 10 files changed, 1227 insertions(+), 1 deletion(-)
  create mode 100755 wasm/build-web.sh
  create mode 100644 wasm/tests/web-api.html
  create mode 100755 wasm/tests/web-api.py
@@ -59,7 +59,7 @@ onInput}) -> {write, close, stop, done}.
  create mode 100644 wasm/web/ooRexx.js
 
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 9875e7c..31d36cb 100644
+index 7398f8b..e6f9546 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
 @@ -356,7 +356,22 @@ extern "C" int orxWasmExecutablePath(char *buf, int size)
@@ -180,10 +180,10 @@ index 9e40b76..64dd9cb 100644
      if (callDebugInputExit(activation, value))
      {
 diff --git a/wasm/README.md b/wasm/README.md
-index 4d8b2be..059617e 100644
+index 3a56843..ff7d0d7 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -171,6 +171,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
+@@ -178,6 +178,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
  queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
  browser; see the limits below).
  
@@ -462,10 +462,10 @@ index 0000000..d544388
 +</script>
 diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
 new file mode 100755
-index 0000000..3940711
+index 0000000..309e71e
 --- /dev/null
 +++ b/wasm/tests/web-api.py
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,166 @@
 +#/*----------------------------------------------------------------------------*/
 +#/*                                                                            */
 +#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -536,6 +536,9 @@ index 0000000..3940711
 +
 +CASES = [
 +  ("say", 'say "hello"', {}, lambda r: r["out"] == "hello\n" and r["rc"] == 0),
++  # what runs the interpreter (the image comes from a build under Node)
++  ("platform name", 'parse source name .; say name .RexxInfo~platform', {},
++   lambda r: r["out"] == "BROWSER BROWSER\n" and r["rc"] == 0),
 +  ("rc", 'exit 3', {}, lambda r: r["rc"] == 3),
 +  ("utf8", 'say "añø€"', {}, lambda r: r["out"] == "añø€\n"),
 +  ("stderr", 'call lineout "STDERR", "oops"', {}, lambda r: r["err"] == "oops\n"),

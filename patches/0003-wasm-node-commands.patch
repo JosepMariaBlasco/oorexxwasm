@@ -39,7 +39,7 @@ command-line ooRexx that sees the host file system and environment
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index de6abad..709a51e 100644
+index 6f38f6d..2855126 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
 @@ -319,6 +319,47 @@ int SysProcess::localErrno(int e)
@@ -245,12 +245,12 @@ index cbda8b5..b60ef58 100644
   * A redirecting test command handler.
   *
 diff --git a/wasm/README.md b/wasm/README.md
-index 487bf41..5c14b4b 100644
+index 7c5ba6b..a853957 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -27,7 +27,8 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
- ## WASM platform policy
- 
+@@ -34,7 +34,8 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+   is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
+   name and version;
  * no curses / orxncurses;
 -* no child process spawning from ADDRESS handlers;
 +* external commands: under Node run as host processes (`child_process`); in
@@ -258,7 +258,7 @@ index 487bf41..5c14b4b 100644
  * no external rxapi daemon: the API server (external data queues, function
    and subcom registration, macrospace) is linked in and reached through an
    in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-@@ -106,6 +107,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
+@@ -113,6 +114,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
  finite select timeout/readiness, nonblocking EINPROGRESS completion,
  connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
  
@@ -290,7 +290,7 @@ index 487bf41..5c14b4b 100644
  ## Browser status
  
  The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
-@@ -125,7 +151,7 @@ browser; see the limits below).
+@@ -132,7 +158,7 @@ browser; see the limits below).
  * UDP/datagram semantics are not qualified.
  * Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
    server can be addressed directly.
