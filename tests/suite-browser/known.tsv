@@ -62,8 +62,10 @@ processes	API/oo/FUNCTION	TEST_ADDCOMMANDENVIRONMENT_THROW_UNCAUGHT (test/trunk 
 processes	base/rexxutil/SysEventSem	test/trunk r13622+ (#2185): TEST_CLOSED_HANDLE, TEST_MADE_UP_HANDLE run a rexx child process, RC 127
 processes	base/bif/QUALIFY	test/trunk r13616+ (#2182): TEST_QUALIFY_TILDE_HOME_UNSET runs a rexx child process, RC 127
 sockets, flaky	extensions/rxsock/streamSocketClass	test/trunk r13739+ (r13738's StreamSocket fixes): every test needs a listening socket, which the browsers' WebSocket transport does not have; Node: TEST_LINEOUT_AND_CHAROUT_RESULTS now and then, one recv() gets only the first of two sends (the second has not reached Node's event loop yet)
+not-built	extensions/sockets/Certificates	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/DTLSSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/Halt	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
+not-built	extensions/sockets/Lookup	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/MulticastSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/Options	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/Select	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly (patch 0001): ::requires 'oosockets.cls' fails, one error
