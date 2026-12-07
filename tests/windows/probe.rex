@@ -89,6 +89,17 @@ call probe "executable",             "return .RexxInfo~executable"
 call probe "session queue",         "push 'pushed'; parse pull x; return x"
 call probe "named queue (daemon)",  "n = .RexxQueue~create; q = .RexxQueue~new(n); q~queue('hi'); y = q~pull; .RexxQueue~delete(n); return y"
 
+-- names given to the C library as they are (rxunixsys does not go through
+-- the interpreter's canonical names): does it take backslashes?
+call probe "libc: load rxunixsys",    "return RxFuncAdd('SysAccess', 'rxunixsys', 'SysAccess') RxFuncAdd('SysMkdirUnix', 'rxunixsys', 'SysMkdirUnix') RxFuncAdd('SysRmdirUnix', 'rxunixsys', 'SysRmdirUnix')"
+d = directory()
+call probe "libc: access, as directory() gives it",  "return SysAccess("quote(d)", 0)"
+call probe "libc: access, backslashes",  "return SysAccess("quote(d~changeStr('/', '\'))", 0)"
+call probe "libc: access C:\Windows",    "return SysAccess('C:\Windows', 0) SysAccess('C:/Windows', 0) SysAccess('c:\windows\System32\cmd.exe', 0)"
+call probe "libc: access relative .\x",  "call lineout 'probe-e.txt', 'x'; call lineout 'probe-e.txt'; r = SysAccess('.\probe-e.txt', 0) SysAccess('./probe-e.txt', 0) SysAccess('sub\..\probe-e.txt', 0); call SysFileDelete 'probe-e.txt'; return r"
+call probe "libc: mkdir sub\deep",       "r = SysMkdirUnix('sub\deep', 493) SysAccess('sub/deep', 0) SysStat('sub\deep', 'type') SysRmdirUnix('sub\deep'); return r"
+call probe "libc: mkdir absolute \",     "n = "quote(d~changeStr('/', '\'))" || '\probe-h'; r = SysMkdirUnix(n, 493) SysAccess(n, 0) SysRmdirUnix(n); return r"
+
 -- JavaScript
 call probe "js Math.max",           "return .js~Math~max(3, 7)"
 call probe "js process.platform",   "return .js~process~platform"
