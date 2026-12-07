@@ -10,3 +10,6 @@ the revision before its commit:
 - `hosted-names.patch`: the hosts that are not an operating system
   (test/trunk r13844); `svn diff` style (`-p0`). Revision 13843.
 - `hello.rex`: a program to run with each build.
+- `calls/`: two programs, one calling the other: `program` given as
+  `tests/windows-native-trial/calls tests/windows-native-trial/calls/main.rex`
+  (the directory copied, `main.rex` run).
