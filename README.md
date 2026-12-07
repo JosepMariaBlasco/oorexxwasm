@@ -52,7 +52,10 @@ Applied in order on top of ooRexx SVN trunk **r13856** (the minimum)
 
 0001 is all a WASI build needs from this series (ooRexx on the JVM,
 [`oorexxjava`](https://github.com/JosepMariaBlasco/oorexxjava), applies it
-and adds what is WASI's alone); 0002 onwards are Emscripten's. 0001–0009
+and adds what is WASI's alone); its code is in directories of its own,
+`platform/hosted`, that every such build compiles whatever its platform
+directory, and the platform's files call it under a short
+`#if defined(ORX_WASM)`. 0002 onwards are Emscripten's. 0001–0009
 are the port and `.JSObject`, which
 [`docs/ooRexx-WASM-and-JavaScript.md`](docs/ooRexx-WASM-and-JavaScript.md)
 specifies. 0010, 0011 and 0012 are example command environments built on

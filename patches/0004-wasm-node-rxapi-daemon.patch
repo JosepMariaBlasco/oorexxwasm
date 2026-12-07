@@ -23,19 +23,19 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  .../platform/unix/SysLocalAPIManager.hpp      |   4 +
  .../platform/unix/SysNodeConnection.cpp       | 860 ++++++++++++++++++
  .../platform/unix/SysNodeConnection.hpp       |  89 ++
- utilities/rexx/platform/unix/rexx.cpp         |  10 +
+ utilities/rexx/platform/hosted/RexxTools.cpp  |  11 +
  wasm/README.md                                |  19 +-
  wasm/build-node.sh                            |   7 +-
  wasm/tests/qualify-node-cli.sh                |  13 +
- 11 files changed, 1092 insertions(+), 11 deletions(-)
+ 11 files changed, 1093 insertions(+), 11 deletions(-)
  create mode 100644 rexxapi/common/platform/unix/SysNodeConnection.cpp
  create mode 100644 rexxapi/common/platform/unix/SysNodeConnection.hpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f73c30..6999127 100644
+index c88610d..5b97acf 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -722,12 +722,15 @@ else ()
+@@ -734,12 +734,15 @@ else ()
  endif ()
  # Library definition
  if (ORX_WASM)
@@ -48,16 +48,16 @@ index 8f73c30..6999127 100644
    add_library(rexxapi STATIC
                ${common_rexxapi_sources}
                ${platform_rexxapi_sources}
-               ${build_rexxapi_common_platform_dir}/SysLoopbackConnection.cpp
+               ${build_rexxapi_common_dir}/platform/hosted/SysLoopbackConnection.cpp
 +              ${build_rexxapi_common_platform_dir}/SysNodeConnection.cpp
                ${build_rexxapi_server_dir}/APIServer.cpp
                ${build_rexxapi_server_dir}/APIServerInstance.cpp
                ${build_rexxapi_server_dir}/APIServerThread.cpp
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 2855126..7398f8b 100644
+index 9053dc5..e527a8a 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
-@@ -360,6 +360,37 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
+@@ -123,6 +123,37 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
  }
  #endif
  
@@ -1178,11 +1178,11 @@ index 0000000..79186a0
 +
 +#endif
 +#endif
-diff --git a/utilities/rexx/platform/unix/rexx.cpp b/utilities/rexx/platform/unix/rexx.cpp
-index dc04468..0346d6d 100644
---- a/utilities/rexx/platform/unix/rexx.cpp
-+++ b/utilities/rexx/platform/unix/rexx.cpp
-@@ -62,6 +62,10 @@ int orxWasmRexxcMain(int argc, char **argv);
+diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
+index 67e2035..bd95da9 100644
+--- a/utilities/rexx/platform/hosted/RexxTools.cpp
++++ b/utilities/rexx/platform/hosted/RexxTools.cpp
+@@ -21,6 +21,10 @@ int orxWasmRexxcMain(int argc, char **argv);
  int orxWasmRxqueueMain(int argc, char **argv);
  int orxWasmRxsubcomMain(int argc, char **argv, char **envp);
  extern char **environ;
@@ -1193,24 +1193,25 @@ index dc04468..0346d6d 100644
  // more tools a particular build links in (wasm/build-test.sh: the test
  // suite's rexxinstance); a weak symbol, NULL in the builds that have none.
  // Returns true, with the tool's return code in *rc, if it knows the tool.
-@@ -109,6 +113,12 @@ int main (int argc, char **argv) {
-         {
-             return orxWasmRxsubcomMain(argc - 1, argv + 1, environ);
+@@ -57,6 +61,13 @@ bool orxWasmTool(int argc, char **argv, int *rc)
+             *rc = orxWasmRxsubcomMain(argc - 1, argv + 1, environ);
+             return true;
          }
 +#if defined(__EMSCRIPTEN__)
 +        if (strcmp(tool, "rxapi") == 0)
 +        {
-+            return orxWasmRxapiMain();
++            *rc = orxWasmRxapiMain();
++            return true;
 +        }
 +#endif
-         if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, &rc))
+         if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, rc))
          {
-             return rc;
+             return true;
 diff --git a/wasm/README.md b/wasm/README.md
-index a853957..b3b3b28 100644
+index c9465d4..a69e064 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -36,9 +36,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -40,9 +40,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
  * no curses / orxncurses;
  * external commands: under Node run as host processes (`child_process`); in
    the browser they fail closed (RC 127);
@@ -1225,7 +1226,7 @@ index a853957..b3b3b28 100644
  * user identity: Emscripten has no passwd database, so `getpwnam()` and
    `getpwuid()` are wrapped to return the user the process runs as (the host
    user under Node, the synthetic user `wasm` in the browser), for `USERID()`,
-@@ -136,6 +138,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
+@@ -140,6 +142,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
  signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
  SIGQUIT (Ctrl-\) still ends the process.
  

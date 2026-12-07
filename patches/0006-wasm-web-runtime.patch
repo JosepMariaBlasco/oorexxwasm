@@ -59,10 +59,10 @@ onInput}) -> {write, close, stop, done}.
  create mode 100644 wasm/web/ooRexx.js
 
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 7398f8b..e6f9546 100644
+index e527a8a..42f2e9c 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
-@@ -356,7 +356,22 @@ extern "C" int orxWasmExecutablePath(char *buf, int size)
+@@ -119,7 +119,22 @@ extern "C" int orxWasmExecutablePath(char *buf, int size)
  
  extern "C" int orxWasmLibraryDirectory(char *buf, int size)
  {
@@ -180,10 +180,10 @@ index 9e40b76..64dd9cb 100644
      if (callDebugInputExit(activation, value))
      {
 diff --git a/wasm/README.md b/wasm/README.md
-index 3a56843..ff7d0d7 100644
+index 8591ff8..b98f52c 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -178,6 +178,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
+@@ -182,6 +182,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
  queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
  browser; see the limits below).
  

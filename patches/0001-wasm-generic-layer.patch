@@ -9,6 +9,13 @@ Emscripten (the browser and Node, next patch) or WASI (any WASI runtime).
 CMakeLists.txt defines ORX_WASM for both (and ORX_WASI for WASI); the code
 is under #if defined(ORX_WASM); native builds are unchanged.
 
+The code is in directories of its own, platform/hosted (under common/,
+interpreter/, rexxapi/common/ and utilities/rexx/), which every ORX_WASM
+build compiles whatever its platform directory (ORX_PLATFORM_DIR): the
+platforms that run inside a host share it.  The platform's files
+(platform/unix today) call it under a short #if defined(ORX_WASM), and
+keep no logic of this layer.
+
 - static librexx (linked --whole-archive, so the _rexx_init() constructor
   that creates the interpreter locks is kept) and librexxapi; no IPO (with
   LTO the final code generation loses -fwasm-exceptions, and every catch);
@@ -38,7 +45,7 @@ is under #if defined(ORX_WASM); native builds are unchanged.
   SIGINT, SIGTERM or SIGHUP (a HALT in every activity; a SysSleep ends at
   once, EINTR), for the host to call when it gets one;
 - what the interpreter asks of its host goes through the host functions of
-  common/platform/unix/SysWasmHost.hpp, weak symbols a runtime defines when
+  common/platform/hosted/SysWasmHost.hpp, weak symbols a runtime defines when
   it has the facility: external commands (orxWasmCommandRun() and the
   collected output; without them, commands fail closed, RC 127, after CD,
   EXPORT and the others the interpreter handles itself) and the paths of
@@ -46,43 +53,58 @@ is under #if defined(ORX_WASM); native builds are unchanged.
   PARSE SOURCE and .RexxInfo~platform (orxWasmPlatformName(): a module
   may run on several hosts, and the image is made on another).
 ---
- CMakeLists.txt                                | 143 +++++++--
+ CMakeLists.txt                                | 161 ++++++++--
+ common/platform/hosted/SysLibraryHosted.cpp   | 119 +++++++
+ common/platform/hosted/SysLibraryHosted.hpp   |  27 ++
+ common/platform/hosted/SysProcessHosted.cpp   | 292 ++++++++++++++++++
+ common/platform/hosted/SysThreadHosted.cpp    |  92 ++++++
+ common/platform/hosted/SysWasmHost.hpp        |  95 ++++++
  common/platform/unix/SysFile.hpp              |  10 +-
- common/platform/unix/SysLibrary.cpp           |  89 ++++++
- common/platform/unix/SysProcess.cpp           | 278 +++++++++++++++++-
- common/platform/unix/SysProcess.hpp           |   4 +
- common/platform/unix/SysThread.cpp            |  69 +++++
- common/platform/unix/SysThread.hpp            |   3 +
- common/platform/unix/SysWasmHost.hpp          |  95 ++++++
+ common/platform/unix/SysLibrary.cpp           |  24 ++
+ common/platform/unix/SysProcess.cpp           |  20 +-
+ common/platform/unix/SysProcess.hpp           |  10 +
+ common/platform/unix/SysThread.cpp            |   6 +
+ common/platform/unix/SysThread.hpp            |   4 +
  interpreter/classes/RexxInfoClass.cpp         |   5 +
  interpreter/package/PackageManager.cpp        |  75 +++++
  interpreter/package/PackageManager.hpp        |   9 +
+ .../platform/hosted/SystemCommandsHosted.cpp  | 136 ++++++++
+ .../platform/hosted/SystemCommandsHosted.hpp  |  24 ++
+ .../hosted/SystemInterpreterHosted.cpp        |  43 +++
  interpreter/platform/unix/MiscSystem.cpp      |  15 +
- interpreter/platform/unix/SystemCommands.cpp  | 118 ++++++++
- .../platform/unix/SystemInterpreter.cpp       |  26 ++
+ interpreter/platform/unix/SystemCommands.cpp  |   8 +
  rexxapi/client/LocalMacroSpaceManager.cpp     |   8 +-
  .../platform/unix/SysLocalAPIManager.cpp      |  11 +
- .../platform/unix/SysLoopbackConnection.cpp   | 138 +++++++++
- .../platform/unix/SysLoopbackConnection.hpp   |  47 +++
+ .../platform/hosted/SysLoopbackConnection.cpp | 138 +++++++++
+ .../platform/hosted/SysLoopbackConnection.hpp |  47 +++
  rexxapi/server/APIServer.cpp                  |  41 +++
  rexxapi/server/APIServer.hpp                  |   3 +
- utilities/rexx/platform/unix/rexx.cpp         |  38 +++
+ utilities/rexx/platform/hosted/RexxTools.cpp  |  67 ++++
+ utilities/rexx/platform/unix/rexx.cpp         |  14 +
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 24 files changed, 1334 insertions(+), 23 deletions(-)
- create mode 100644 common/platform/unix/SysWasmHost.hpp
- create mode 100644 rexxapi/common/platform/unix/SysLoopbackConnection.cpp
- create mode 100644 rexxapi/common/platform/unix/SysLoopbackConnection.hpp
+ 31 files changed, 1613 insertions(+), 23 deletions(-)
+ create mode 100644 common/platform/hosted/SysLibraryHosted.cpp
+ create mode 100644 common/platform/hosted/SysLibraryHosted.hpp
+ create mode 100644 common/platform/hosted/SysProcessHosted.cpp
+ create mode 100644 common/platform/hosted/SysThreadHosted.cpp
+ create mode 100644 common/platform/hosted/SysWasmHost.hpp
+ create mode 100644 interpreter/platform/hosted/SystemCommandsHosted.cpp
+ create mode 100644 interpreter/platform/hosted/SystemCommandsHosted.hpp
+ create mode 100644 interpreter/platform/hosted/SystemInterpreterHosted.cpp
+ create mode 100644 rexxapi/common/platform/hosted/SysLoopbackConnection.cpp
+ create mode 100644 rexxapi/common/platform/hosted/SysLoopbackConnection.hpp
+ create mode 100644 utilities/rexx/platform/hosted/RexxTools.cpp
  create mode 100644 wasm/rexxc-main.cpp
  create mode 100644 wasm/rxqueue-main.cpp
  create mode 100644 wasm/rxsubcom-main.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f38e14..2cb260b 100644
+index 8f38e14..2e3539b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -202,13 +202,26 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
+@@ -202,16 +202,34 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
  set (ORX_VERSION ${ORX_CURRENT}.${ORX_AGE}.${ORX_REVISION})
  
  
@@ -110,7 +132,15 @@ index 8f38e14..2cb260b 100644
  endif ()
  # Set path to look for include files
  include_directories(BEFORE api api/${ORX_PLATFORM_DIR})
-@@ -359,7 +372,10 @@ endif ()
++if (ORX_WASM)
++   # what the platforms that run inside a host share
++   include_directories(common/platform/hosted interpreter/platform/hosted
++                       rexxapi/common/platform/hosted)
++endif ()
+ 
+ 
+ # defining ORX_REXXPATH will set a default for the REXX_PATH environment variable
+@@ -359,7 +377,10 @@ endif ()
  # not have to write a revert.
  option (ORX_ENABLE_IPO "Use interprocedural optimization when the compiler supports it" ON)
  
@@ -122,7 +152,7 @@ index 8f38e14..2cb260b 100644
    include (CheckIPOSupported)
    check_ipo_supported (RESULT ipo_supported OUTPUT ipo_output)
    if (ipo_supported)
-@@ -460,10 +476,12 @@ if (NOT WIN32) # Unix header files, libraries, and functions
+@@ -460,10 +481,12 @@ if (NOT WIN32) # Unix header files, libraries, and functions
    check_include_file(sys/signal.h HAVE_SYS_SIGNAL_H)
    check_include_file(sys/xattr.h  HAVE_SYS_XATTR_H)
    check_include_file(wordexp.h    HAVE_WORDEXP_H)
@@ -139,7 +169,21 @@ index 8f38e14..2cb260b 100644
  
    message(STATUS "-- determine available libraries --")
    set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_DL_LIBS})
-@@ -703,9 +721,25 @@ else ()
+@@ -691,6 +714,13 @@ set (common_rexxapi_sources
+             ${build_common_platform_dir}/SysFile.cpp
+             ${build_common_platform_dir}/SysProcess.cpp
+             ${build_common_platform_dir}/SysThread.cpp)
++if (ORX_WASM)
++   set (hosted_common_sources
++            ${build_common_dir}/platform/hosted/SysLibraryHosted.cpp
++            ${build_common_dir}/platform/hosted/SysProcessHosted.cpp
++            ${build_common_dir}/platform/hosted/SysThreadHosted.cpp)
++   list (APPEND common_rexxapi_sources ${hosted_common_sources})
++endif ()
+ # additional source files required by specific platforms
+ if (WIN32)
+    set (platform_rexxapi_sources
+@@ -703,9 +733,25 @@ else ()
              ${build_rexxapi_common_platform_dir}/SysCSStream.cpp)
  endif ()
  # Library definition
@@ -152,7 +196,7 @@ index 8f38e14..2cb260b 100644
 +  add_library(rexxapi STATIC
 +              ${common_rexxapi_sources}
 +              ${platform_rexxapi_sources}
-+              ${build_rexxapi_common_platform_dir}/SysLoopbackConnection.cpp
++              ${build_rexxapi_common_dir}/platform/hosted/SysLoopbackConnection.cpp
 +              ${build_rexxapi_server_dir}/APIServer.cpp
 +              ${build_rexxapi_server_dir}/APIServerInstance.cpp
 +              ${build_rexxapi_server_dir}/APIServerThread.cpp
@@ -168,7 +212,19 @@ index 8f38e14..2cb260b 100644
  # Include file definition
  target_include_directories(rexxapi PUBLIC
              ${build_rexxapi_client_dir}
-@@ -982,9 +1016,36 @@ else ()
+@@ -945,6 +991,11 @@ set (common_sources ${build_common_dir}/Utilities.cpp
+             ${build_common_platform_dir}/SysProcess.cpp
+             ${build_common_platform_dir}/SysSemaphore.cpp
+             ${build_common_platform_dir}/SysThread.cpp)
++if (ORX_WASM)
++   list (APPEND common_sources ${hosted_common_sources})
++   list (APPEND platform_sources ${build_interpreter_dir}/platform/hosted/SystemCommandsHosted.cpp
++            ${build_interpreter_dir}/platform/hosted/SystemInterpreterHosted.cpp)
++endif ()
+ set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
+             ${build_runtime_dir}/Interpreter.cpp
+             ${build_runtime_dir}/InterpreterInstance.cpp
+@@ -982,9 +1033,36 @@ else ()
  endif ()
  
  # Library definition
@@ -208,14 +264,15 @@ index 8f38e14..2cb260b 100644
  
  set (core_platform_classes ${build_interpreter_platform_dir}/PlatformObjects.orx)
  # Include file definition
-@@ -1037,6 +1098,14 @@ endif ()
+@@ -1037,6 +1115,15 @@ endif ()
  # have a rexx library target
  add_executable(rexx_exe ${build_utilities_rexx_dir}/rexx.cpp
                          ${platform_rexx_exe_sources})
 +if (ORX_WASM)
 +  # rexxc, rxqueue and rxsubcom are part of the WASM rexx executable
 +  # (multi-call, see wasm/rexxc-main.cpp)
-+  target_sources(rexx_exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rexxc-main.cpp
++  target_sources(rexx_exe PRIVATE ${build_utilities_dir}/rexx/platform/hosted/RexxTools.cpp
++                                  ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rexxc-main.cpp
 +                                  ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rxqueue-main.cpp
 +                                  ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rxsubcom-main.cpp)
 +  target_include_directories(rexx_exe PRIVATE ${build_interpreter_platform_dir})
@@ -223,7 +280,7 @@ index 8f38e14..2cb260b 100644
  # This allows the executable to have the same name as the library.
  SET_TARGET_PROPERTIES(rexx_exe
    PROPERTIES OUTPUT_NAME rexx)
-@@ -1061,7 +1130,21 @@ target_include_directories(rexx_exe PUBLIC
+@@ -1061,7 +1148,21 @@ target_include_directories(rexx_exe PUBLIC
              ${build_api_platform_dir}
              ${build_messages_dir})
  # Extra link library definitions
@@ -246,7 +303,7 @@ index 8f38e14..2cb260b 100644
  # Merge in extra manifestinformation on Windows
  if (WIN32)
  add_custom_command(TARGET rexx_exe POST_BUILD
-@@ -1091,7 +1174,17 @@ target_include_directories(rexximage PUBLIC
+@@ -1091,7 +1192,17 @@ target_include_directories(rexximage PUBLIC
              ${build_api_dir}
              ${build_api_platform_dir})
  # Extra link library definitions
@@ -265,7 +322,7 @@ index 8f38e14..2cb260b 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1138,10 +1231,17 @@ if (WIN32)
+@@ -1138,10 +1249,17 @@ if (WIN32)
  endif ()
  
  # Build the rexx.img file
@@ -287,7 +344,7 @@ index 8f38e14..2cb260b 100644
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
  install(PROGRAMS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img COMPONENT Core DESTINATION ${INSTALL_LIB_DIR} PERMISSIONS OWNER_EXECUTE GROUP_EXECUTE WORLD_EXECUTE OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
-@@ -1343,6 +1443,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
+@@ -1343,6 +1461,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(rxmath)
  
  #################### librxsock.so ################
@@ -298,7 +355,7 @@ index 8f38e14..2cb260b 100644
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rxsock_sources ${build_platform_dir}/verinfo.rc)
-@@ -1384,6 +1488,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
+@@ -1384,6 +1506,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
                            LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core)
  set_target_properties(oosockets PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(oosockets)
@@ -306,7 +363,7 @@ index 8f38e14..2cb260b 100644
  
  #################### librxregexp.so ################
  # additional source files required by specific platforms
-@@ -1449,7 +1554,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
+@@ -1449,7 +1572,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
  endif ()
  
  #################### liborxncurses.so ################
@@ -315,44 +372,30 @@ index 8f38e14..2cb260b 100644
     # need to copy this to the binary dir
     copy_build_file(ncurses.cls ${build_extensions_orxncurses_dir})
     # Sources for liborxncurses.so
-diff --git a/common/platform/unix/SysFile.hpp b/common/platform/unix/SysFile.hpp
-index f3d995c..658488d 100644
---- a/common/platform/unix/SysFile.hpp
-+++ b/common/platform/unix/SysFile.hpp
-@@ -88,6 +88,7 @@ public:
- 
- #define LINE_TERMINATOR "\n"
- 
+diff --git a/common/platform/hosted/SysLibraryHosted.cpp b/common/platform/hosted/SysLibraryHosted.cpp
+new file mode 100644
+index 0000000..a978292
+--- /dev/null
++++ b/common/platform/hosted/SysLibraryHosted.cpp
+@@ -0,0 +1,119 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * Libraries linked into the executable; see SysLibraryHosted.hpp.
++ */
 +
-     bool open(const char *name, int openFlags, int openMode, int shareMode);
-     bool open(int handle);
-     void reset();
-@@ -168,8 +169,15 @@ protected:
- // where a number from a Rexx program goes to the C library (SysGetErrorText)
- // through HOST_ERRNO_REVERSE, so that a port whose C library numbers errors
- // differently from the systems Rexx programs are written for can translate
--// them in one place.  The identity on every platform today.
-+// them in one place.  The identity everywhere but in WebAssembly builds, whose
-+// C library uses WASI error numbers (see SysProcess::hostErrno).
-+#if defined(ORX_WASM)
-+#include "SysProcess.hpp"
-+#define HOST_ERRNO(e) SysProcess::hostErrno(e)
-+#define HOST_ERRNO_REVERSE(e) SysProcess::localErrno(e)
-+#else
- #define HOST_ERRNO(e) (e)
- #define HOST_ERRNO_REVERSE(e) (e)
-+#endif
- 
- #endif
-diff --git a/common/platform/unix/SysLibrary.cpp b/common/platform/unix/SysLibrary.cpp
-index 78c6bee..773bb4e 100644
---- a/common/platform/unix/SysLibrary.cpp
-+++ b/common/platform/unix/SysLibrary.cpp
-@@ -53,6 +53,59 @@
- #include <dlfcn.h>
- 
- 
-+#if defined(ORX_WASM)
++#include "SysLibraryHosted.hpp"
++#include <stdlib.h>
++#include <string.h>
++
 +// There is no dlopen in WebAssembly.  A build may instead link libraries in
 +// and describe them with this table (a weak symbol: NULL in the builds that
 +// link none): load() finds a library by name, getProcedure() a symbol in it,
@@ -403,79 +446,119 @@ index 78c6bee..773bb4e 100644
 +    }
 +    return false;
 +}
-+#endif
 +
- #define MAX_LIBRARY_NAME_LENGTH 250
- #define LIBARY_NAME_BUFFER_LENGTH (1 + MAX_LIBRARY_NAME_LENGTH + sizeof("/usr/lib/lib") + sizeof(ORX_SHARED_LIBRARY_EXT))
- 
-@@ -68,6 +121,27 @@ void * SysLibrary::getProcedure(
- /* Function:  Resolve a named procedure in a library                          */
- /******************************************************************************/
- {
-+#if defined(ORX_WASM)
-+    if (isStaticLibrary(libraryHandle))
++
++/**
++ * Find a library linked in.
++ *
++ * @param name   The library name.
++ *
++ * @return Its handle, or NULL if no such library is linked in.
++ */
++void *SysLibraryHosted::find(const char *name)
++{
++    return (void *)findStaticLibrary(name);
++}
++
++
++/**
++ * Is this the handle of a library linked in?
++ */
++bool SysLibraryHosted::owns(void *handle)
++{
++    return isStaticLibrary(handle);
++}
++
++
++/**
++ * Resolve a named procedure in a library linked in.
++ *
++ * @param libraryHandle   A handle that find() returned.
++ * @param name            The procedure name.
++ *
++ * @return The procedure's address, or NULL.
++ */
++void *SysLibraryHosted::getProcedure(void *libraryHandle, const char *name)
++{
++    const char *library = ((const OrxWasmStaticLibrary *)libraryHandle)->name;
++    for (const OrxWasmStaticLibrary *l = (const OrxWasmStaticLibrary *)libraryHandle; l->name != NULL; l++)
 +    {
-+        const char *library = ((const OrxWasmStaticLibrary *)libraryHandle)->name;
-+        for (const OrxWasmStaticLibrary *l = (const OrxWasmStaticLibrary *)libraryHandle; l->name != NULL; l++)
++        if (strcmp(l->name, library) != 0)
 +        {
-+            if (strcmp(l->name, library) != 0)
++            continue;
++        }
++        for (const OrxWasmStaticSymbol *s = l->symbols; s->name != NULL; s++)
++        {
++            if (strcmp(s->name, name) == 0)
 +            {
-+                continue;
-+            }
-+            for (const OrxWasmStaticSymbol *s = l->symbols; s->name != NULL; s++)
-+            {
-+                if (strcmp(s->name, name) == 0)
-+                {
-+                    return s->address;
-+                }
++                return s->address;
 +            }
 +        }
-+        return NULL;
 +    }
-+#endif
-     return dlsym(libraryHandle, name);
- }
- 
-@@ -85,6 +159,15 @@ bool SysLibrary::load(
-         return false;
-     }
- 
-+#if defined(ORX_WASM)
-+    const OrxWasmStaticLibrary *linkedIn = findStaticLibrary(name);
-+    if (linkedIn != NULL)
-+    {
-+        libraryHandle = (void *)linkedIn;
-+        return true;
-+    }
-+#endif
++    return NULL;
++}
+diff --git a/common/platform/hosted/SysLibraryHosted.hpp b/common/platform/hosted/SysLibraryHosted.hpp
+new file mode 100644
+index 0000000..c9cf3ed
+--- /dev/null
++++ b/common/platform/hosted/SysLibraryHosted.hpp
+@@ -0,0 +1,27 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * Libraries linked into the executable, for the platforms that have no
++ * dlopen(): what SysLibrary uses there in its place.
++ */
 +
-     snprintf(nameBuffer, LIBARY_NAME_BUFFER_LENGTH, "lib%s%s", name, ORX_SHARED_LIBRARY_EXT);
-     // try loading directly
-     libraryHandle = dlopen(nameBuffer, RTLD_LAZY);
-@@ -148,6 +231,12 @@ void *SysLibrary::getPackageLoader(void *address)
-  */
- bool SysLibrary::unload()
- {
-+#if defined(ORX_WASM)
-+    if (isStaticLibrary(libraryHandle))
-+    {
-+        return true;           // linked in: nothing to unload
-+    }
++#ifndef SysLibraryHosted_Included
++#define SysLibraryHosted_Included
++
++class SysLibraryHosted
++{
++ public:
++    static void *find(const char *name);
++    static bool owns(void *handle);
++    static void *getProcedure(void *handle, const char *name);
++};
++
 +#endif
-     if (libraryHandle != NULL)
-     {
-         dlclose(libraryHandle);
-diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 69b1869..453f514 100644
---- a/common/platform/unix/SysProcess.cpp
-+++ b/common/platform/unix/SysProcess.cpp
-@@ -75,6 +75,247 @@ const char *SysProcess::executableFullPath = NULL;
- // directory of our Rexx shared libraries
- const char *SysProcess::libraryLocation = NULL;
- 
+diff --git a/common/platform/hosted/SysProcessHosted.cpp b/common/platform/hosted/SysProcessHosted.cpp
+new file mode 100644
+index 0000000..1f9a617
+--- /dev/null
++++ b/common/platform/hosted/SysProcessHosted.cpp
+@@ -0,0 +1,292 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SysProcess for the platforms that run inside a host: error numbers as
++ * Rexx programs expect them, and the locations that the host gives.
++ */
++
++#include "SysProcess.hpp"
 +#include "SysWasmHost.hpp"
++#include <errno.h>
++#include <limits.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
 +
-+#if defined(ORX_WASM)
 +// WASI errno (what the Emscripten libc and wasi-libc return) -> Linux errno.  Error
 +// numbers reach Rexx programs (RC of CD, stream descriptions ERROR:n,
 +// SysMkDir, SysFileDelete, ...), which are written against the Linux values.
@@ -688,65 +771,37 @@ index 69b1869..453f514 100644
 +    int toHostSize;
 +    int toLocalSize;
 +};
-+#endif
++
 +
 +int SysProcess::hostErrno(int e)
 +{
-+#if defined(ORX_WASM)
 +    if (e != 0)
 +    {
 +        const WasmErrnoIndex &index = WasmErrnoIndex::get();
 +        return WasmErrnoIndex::lookup(index.toHost, index.toHostSize, e);
 +    }
-+#endif
 +    return e;
 +}
 +
 +int SysProcess::localErrno(int e)
 +{
-+#if defined(ORX_WASM)
 +    if (e != 0)
 +    {
 +        const WasmErrnoIndex &index = WasmErrnoIndex::get();
 +        return WasmErrnoIndex::lookup(index.toLocal, index.toLocalSize, e);
 +    }
-+#endif
 +    return e;
 +}
 +
- 
- #ifdef HAVE_KERN_PROC_ARGV
- /**
-@@ -196,6 +437,15 @@ const char* SysProcess::getExecutableFullPath()
-     char path[PATH_MAX] = ""; // we have no valid path yet
-     const char *path_p = path;
- 
-+#if defined(ORX_WASM)
-+    // WASM: the path the host gives (SysWasmHost.hpp), if any; realpath()
-+    // below fails if this file system cannot see it, and the result is NULL
-+    // (.nil), as with no path at all.
-+    if (orxWasmExecutablePath != NULL && !orxWasmExecutablePath(path, sizeof(path)))
-+    {
-+        path[0] = '\0';
-+    }
-+#else
-     // run Darwin/Solaris/BSD-specific functions to retrieve the path
-     // in some cases they may fail to retrieve a valid path (e. g. on
-     // NetBSD where HAVE_KERN_PROC_PATHNAME is defined, sysctl succeeds,
-@@ -293,6 +543,7 @@ const char* SysProcess::getExecutableFullPath()
-         }
-         path[bytes] = '\0'; // we must always add a trailing NUL
-     }
-+#endif // ORX_WASM
- 
-     // this is the file location with any symbolic links resolved.
-     char *modulePath = realpath(path_p, NULL);
-@@ -320,7 +571,32 @@ const char* SysProcess::getLibraryLocation()
-         return libraryLocation;
-     }
- 
--#ifdef HAVE_DLADDR
-+#if defined(ORX_WASM)
++
++/**
++ * The directory of the Rexx libraries, as the host gives it (SysWasmHost.hpp).
++ *
++ * @return The directory with a trailing slash (never freed), or NULL if the
++ *         host gives none or this file system cannot see it.
++ */
++const char *SysProcess::hostLibraryLocation()
++{
 +    // WASM: the directory the host gives (SysWasmHost.hpp), if this file
 +    // system can see it
 +    char dir[PATH_MAX];
@@ -765,40 +820,37 @@ index 69b1869..453f514 100644
 +                    location[len++] = '/';
 +                }
 +                location[len] = '\0';
-+                libraryLocation = location;
++                free(resolved);
++                return location;
 +            }
 +            free(resolved);
 +        }
 +    }
-+    return libraryLocation;
-+#elif defined(HAVE_DLADDR)
-     Dl_info dlInfo;
-     if (dladdr((void *)RexxCreateQueue, &dlInfo) == 0)
-     {
-diff --git a/common/platform/unix/SysProcess.hpp b/common/platform/unix/SysProcess.hpp
-index d683ad9..28f0600 100644
---- a/common/platform/unix/SysProcess.hpp
-+++ b/common/platform/unix/SysProcess.hpp
-@@ -62,6 +62,10 @@ class SysProcess
-          return (int)getpid();
-      }
-      static const char* getExecutableFullPath();
-+     // errno as the host OS numbers it (the WASM build uses WASI numbers
-+     // internally; Rexx programs see the Linux values); identity elsewhere
-+     static int hostErrno(int e);
-+     static int localErrno(int e);   // the reverse, e.g. for strerror()
-      static const char* getLibraryLocation();
-      static void beep(int frequency, int duration);
- 
-diff --git a/common/platform/unix/SysThread.cpp b/common/platform/unix/SysThread.cpp
-index b5e76bc..db7af9e 100644
---- a/common/platform/unix/SysThread.cpp
-+++ b/common/platform/unix/SysThread.cpp
-@@ -51,6 +51,56 @@
- #include <unistd.h>
- #include <errno.h>
- 
-+#if defined(ORX_WASM)
++    return NULL;
++}
+diff --git a/common/platform/hosted/SysThreadHosted.cpp b/common/platform/hosted/SysThreadHosted.cpp
+new file mode 100644
+index 0000000..fef7ba2
+--- /dev/null
++++ b/common/platform/hosted/SysThreadHosted.cpp
+@@ -0,0 +1,92 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SysThread for the platforms that have no signals: sleeps that the host can
++ * end.
++ */
++
++#include "SysThread.hpp"
++#include <errno.h>
 +#if defined(__EMSCRIPTEN__)
 +#include <emscripten/emscripten.h>
 +#include <emscripten/threading.h>
@@ -811,7 +863,7 @@ index b5e76bc..db7af9e 100644
 +// a HALT itself (orxWasmSignal(), SystemInterpreter.cpp; under Node,
 +// wasm/node-pre.js).
 +// Natively such a signal also ends a nanosleep() with EINTR, so that SysSleep
-+// returns at once; here longSleep() waits on this counter instead, and
++// returns at once; here hostLongSleep() waits on this counter instead, and
 +// interruptSleeps() wakes every sleeper.
 +static volatile uint32_t sleepInterrupts = 0;
 +
@@ -846,16 +898,17 @@ index b5e76bc..db7af9e 100644
 +    __builtin_wasm_memory_atomic_notify((int *)&sleepInterrupts, UINT32_MAX);
 +#endif
 +}
-+#endif
 +
- // attach an activity to an existing thread
- void SysThread::attachThread()
- {
-@@ -194,6 +244,25 @@ int SysThread::longSleep(uint64_t microseconds)
-     long secs = (long)microseconds / 1000000;
-     long nanoseconds = (long)(microseconds % 1000000) * 1000;
- 
-+#if defined(ORX_WASM)
++
++/**
++ * longSleep() for these platforms.
++ *
++ * @param microseconds   The time to sleep.
++ *
++ * @return 0, or EINTR if interruptSleeps() ended the sleep.
++ */
++int SysThread::hostLongSleep(uint64_t microseconds)
++{
 +    // ended early, with EINTR, by interruptSleeps() (see above)
 +    uint32_t seen = __atomic_load_n(&sleepInterrupts, __ATOMIC_SEQ_CST);
 +    double end = wasmNowMs() + microseconds / 1000.0;
@@ -872,30 +925,12 @@ index b5e76bc..db7af9e 100644
 +            return EINTR;
 +        }
 +    }
-+#endif
-+
- #if defined( HAVE_NANOSLEEP )
-     struct timespec    Rqtp, Rmtp;
-     Rqtp.tv_sec = secs;
-diff --git a/common/platform/unix/SysThread.hpp b/common/platform/unix/SysThread.hpp
-index 22ebea2..ad02757 100644
---- a/common/platform/unix/SysThread.hpp
-+++ b/common/platform/unix/SysThread.hpp
-@@ -81,6 +81,9 @@ public:
- 
-     static void sleep(int msecs);
-     static int longSleep(uint64_t microseconds);
-+#if defined(ORX_WASM)
-+    static void interruptSleeps();     // WebAssembly: a "signal" ends the longSleep()s
-+#endif
-     static uint64_t getMillisecondTicks()
-     {
-         struct timeval now;
-diff --git a/common/platform/unix/SysWasmHost.hpp b/common/platform/unix/SysWasmHost.hpp
++}
+diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
 new file mode 100644
 index 0000000..5b33342
 --- /dev/null
-+++ b/common/platform/unix/SysWasmHost.hpp
++++ b/common/platform/hosted/SysWasmHost.hpp
 @@ -0,0 +1,95 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -992,6 +1027,196 @@ index 0000000..5b33342
 +
 +#endif
 +#endif
+diff --git a/common/platform/unix/SysFile.hpp b/common/platform/unix/SysFile.hpp
+index f3d995c..658488d 100644
+--- a/common/platform/unix/SysFile.hpp
++++ b/common/platform/unix/SysFile.hpp
+@@ -88,6 +88,7 @@ public:
+ 
+ #define LINE_TERMINATOR "\n"
+ 
++
+     bool open(const char *name, int openFlags, int openMode, int shareMode);
+     bool open(int handle);
+     void reset();
+@@ -168,8 +169,15 @@ protected:
+ // where a number from a Rexx program goes to the C library (SysGetErrorText)
+ // through HOST_ERRNO_REVERSE, so that a port whose C library numbers errors
+ // differently from the systems Rexx programs are written for can translate
+-// them in one place.  The identity on every platform today.
++// them in one place.  The identity everywhere but in WebAssembly builds, whose
++// C library uses WASI error numbers (see SysProcess::hostErrno).
++#if defined(ORX_WASM)
++#include "SysProcess.hpp"
++#define HOST_ERRNO(e) SysProcess::hostErrno(e)
++#define HOST_ERRNO_REVERSE(e) SysProcess::localErrno(e)
++#else
+ #define HOST_ERRNO(e) (e)
+ #define HOST_ERRNO_REVERSE(e) (e)
++#endif
+ 
+ #endif
+diff --git a/common/platform/unix/SysLibrary.cpp b/common/platform/unix/SysLibrary.cpp
+index 78c6bee..a815887 100644
+--- a/common/platform/unix/SysLibrary.cpp
++++ b/common/platform/unix/SysLibrary.cpp
+@@ -51,6 +51,9 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include <dlfcn.h>
++#if defined(ORX_WASM)
++#include "SysLibraryHosted.hpp"     // libraries linked in (platform/hosted)
++#endif
+ 
+ 
+ #define MAX_LIBRARY_NAME_LENGTH 250
+@@ -68,6 +71,12 @@ void * SysLibrary::getProcedure(
+ /* Function:  Resolve a named procedure in a library                          */
+ /******************************************************************************/
+ {
++#if defined(ORX_WASM)
++    if (SysLibraryHosted::owns(libraryHandle))
++    {
++        return SysLibraryHosted::getProcedure(libraryHandle, name);
++    }
++#endif
+     return dlsym(libraryHandle, name);
+ }
+ 
+@@ -85,6 +94,15 @@ bool SysLibrary::load(
+         return false;
+     }
+ 
++#if defined(ORX_WASM)
++    void *linkedIn = SysLibraryHosted::find(name);
++    if (linkedIn != NULL)
++    {
++        libraryHandle = linkedIn;
++        return true;
++    }
++#endif
++
+     snprintf(nameBuffer, LIBARY_NAME_BUFFER_LENGTH, "lib%s%s", name, ORX_SHARED_LIBRARY_EXT);
+     // try loading directly
+     libraryHandle = dlopen(nameBuffer, RTLD_LAZY);
+@@ -148,6 +166,12 @@ void *SysLibrary::getPackageLoader(void *address)
+  */
+ bool SysLibrary::unload()
+ {
++#if defined(ORX_WASM)
++    if (SysLibraryHosted::owns(libraryHandle))
++    {
++        return true;           // linked in: nothing to unload
++    }
++#endif
+     if (libraryHandle != NULL)
+     {
+         dlclose(libraryHandle);
+diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
+index 69b1869..1cad356 100644
+--- a/common/platform/unix/SysProcess.cpp
++++ b/common/platform/unix/SysProcess.cpp
+@@ -75,6 +75,10 @@ const char *SysProcess::executableFullPath = NULL;
+ // directory of our Rexx shared libraries
+ const char *SysProcess::libraryLocation = NULL;
+ 
++#if defined(ORX_WASM)
++#include "SysWasmHost.hpp"
++#endif
++
+ 
+ #ifdef HAVE_KERN_PROC_ARGV
+ /**
+@@ -196,6 +200,15 @@ const char* SysProcess::getExecutableFullPath()
+     char path[PATH_MAX] = ""; // we have no valid path yet
+     const char *path_p = path;
+ 
++#if defined(ORX_WASM)
++    // WASM: the path the host gives (SysWasmHost.hpp), if any; realpath()
++    // below fails if this file system cannot see it, and the result is NULL
++    // (.nil), as with no path at all.
++    if (orxWasmExecutablePath != NULL && !orxWasmExecutablePath(path, sizeof(path)))
++    {
++        path[0] = '\0';
++    }
++#else
+     // run Darwin/Solaris/BSD-specific functions to retrieve the path
+     // in some cases they may fail to retrieve a valid path (e. g. on
+     // NetBSD where HAVE_KERN_PROC_PATHNAME is defined, sysctl succeeds,
+@@ -293,6 +306,7 @@ const char* SysProcess::getExecutableFullPath()
+         }
+         path[bytes] = '\0'; // we must always add a trailing NUL
+     }
++#endif // ORX_WASM
+ 
+     // this is the file location with any symbolic links resolved.
+     char *modulePath = realpath(path_p, NULL);
+@@ -320,7 +334,11 @@ const char* SysProcess::getLibraryLocation()
+         return libraryLocation;
+     }
+ 
+-#ifdef HAVE_DLADDR
++#if defined(ORX_WASM)
++    // the directory the host gives (SysProcessHosted.cpp, platform/hosted)
++    libraryLocation = hostLibraryLocation();
++    return libraryLocation;
++#elif defined(HAVE_DLADDR)
+     Dl_info dlInfo;
+     if (dladdr((void *)RexxCreateQueue, &dlInfo) == 0)
+     {
+diff --git a/common/platform/unix/SysProcess.hpp b/common/platform/unix/SysProcess.hpp
+index d683ad9..0babde4 100644
+--- a/common/platform/unix/SysProcess.hpp
++++ b/common/platform/unix/SysProcess.hpp
+@@ -62,6 +62,16 @@ class SysProcess
+          return (int)getpid();
+      }
+      static const char* getExecutableFullPath();
++     // errno as the host OS numbers it (the WASM build uses WASI numbers
++     // internally; Rexx programs see the Linux values); identity elsewhere
++#if defined(ORX_WASM)
++     static int hostErrno(int e);    // (SysProcessHosted.cpp, platform/hosted)
++     static int localErrno(int e);   // the reverse, e.g. for strerror()
++     static const char* hostLibraryLocation();
++#else
++     static inline int hostErrno(int e) { return e; }
++     static inline int localErrno(int e) { return e; }
++#endif
+      static const char* getLibraryLocation();
+      static void beep(int frequency, int duration);
+ 
+diff --git a/common/platform/unix/SysThread.cpp b/common/platform/unix/SysThread.cpp
+index b5e76bc..9a0e5a7 100644
+--- a/common/platform/unix/SysThread.cpp
++++ b/common/platform/unix/SysThread.cpp
+@@ -194,6 +194,12 @@ int SysThread::longSleep(uint64_t microseconds)
+     long secs = (long)microseconds / 1000000;
+     long nanoseconds = (long)(microseconds % 1000000) * 1000;
+ 
++
++#if defined(ORX_WASM)
++    // no signals to end a nanosleep(): see SysThreadHosted.cpp (platform/hosted)
++    return hostLongSleep(microseconds);
++#endif
++
+ #if defined( HAVE_NANOSLEEP )
+     struct timespec    Rqtp, Rmtp;
+     Rqtp.tv_sec = secs;
+diff --git a/common/platform/unix/SysThread.hpp b/common/platform/unix/SysThread.hpp
+index 22ebea2..4470930 100644
+--- a/common/platform/unix/SysThread.hpp
++++ b/common/platform/unix/SysThread.hpp
+@@ -81,6 +81,10 @@ public:
+ 
+     static void sleep(int msecs);
+     static int longSleep(uint64_t microseconds);
++#if defined(ORX_WASM)
++    static void interruptSleeps();     // WebAssembly: a "signal" ends the longSleep()s
++    static int hostLongSleep(uint64_t microseconds);   // (platform/hosted)
++#endif
+     static uint64_t getMillisecondTicks()
+     {
+         struct timeval now;
 diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
 index 321271a..3ea8aff 100644
 --- a/interpreter/classes/RexxInfoClass.cpp
@@ -1138,56 +1363,39 @@ index ba5d8f2..2367e81 100644
  };
  
  #endif
-diff --git a/interpreter/platform/unix/MiscSystem.cpp b/interpreter/platform/unix/MiscSystem.cpp
-index 00cf8f4..6ea7c9a 100644
---- a/interpreter/platform/unix/MiscSystem.cpp
-+++ b/interpreter/platform/unix/MiscSystem.cpp
-@@ -52,6 +52,9 @@
- #include "StringClass.hpp"
- #include "SystemInterpreter.hpp"
- #include "ActivityManager.hpp"
-+#if defined(ORX_WASM)
+diff --git a/interpreter/platform/hosted/SystemCommandsHosted.cpp b/interpreter/platform/hosted/SystemCommandsHosted.cpp
+new file mode 100644
+index 0000000..f7f630a
+--- /dev/null
++++ b/interpreter/platform/hosted/SystemCommandsHosted.cpp
+@@ -0,0 +1,136 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * External commands on the platforms that run inside a host; see
++ * SystemCommandsHosted.hpp.
++ */
++
++#include "RexxCore.h"
++#include "SystemCommandsHosted.hpp"
 +#include "SysWasmHost.hpp"
-+#endif
- 
- 
- // maximum length of an environment name.
-@@ -80,6 +83,18 @@ void SystemInterpreter::validateAddressName(RexxString *name )
-  */
- const char *SystemInterpreter::getPlatformName()
- {
-+#if defined(ORX_WASM)
-+    // WebAssembly: the host says what it is (SysWasmHost.hpp), as the same
-+    // module may run on several; without an answer, the build's target
-+    if (orxWasmPlatformName != NULL)
-+    {
-+        const char *name = orxWasmPlatformName();
-+        if (name != NULL && *name != '\0')
-+        {
-+            return name;
-+        }
-+    }
-+#endif
-     return ORX_SYS_STR;
- }
- 
-diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index 9efdeeb..cbda8b5 100644
---- a/interpreter/platform/unix/SystemCommands.cpp
-+++ b/interpreter/platform/unix/SystemCommands.cpp
-@@ -59,6 +59,7 @@
- #include "SysInterpreterInstance.hpp"
- #include "SysThread.hpp"
- #include "SysFile.hpp"                // HOST_ERRNO
-+#include "SysWasmHost.hpp"
- 
- #include "RexxInternalApis.h"
- #include <sys/types.h>
-@@ -828,6 +829,119 @@ RexxObjectPtr ErrorFailure(RexxExitContext *context, CSTRING commandString)
- }
- 
- 
-+#if defined(ORX_WASM)
++#include <limits.h>
++#include <stdlib.h>
++#include <unistd.h>
++
++// of the platform's SystemCommands.cpp
++#define UNKNOWN_COMMAND 127
++logical_t handleCommandInternally(RexxExitContext *context, char *cmd, RexxObjectPtr rc);
++RexxObjectPtr ErrorFailure(RexxExitContext *context, CSTRING commandString);
++
 +/*
 + * External commands in the WASM build: they run as processes of the host,
 + * through the host functions of SysWasmHost.hpp.
@@ -1221,11 +1429,11 @@ index 9efdeeb..cbda8b5 100644
 +}
 +
 +/**
-+ * WASM version of the process part of ioCommandHandler (see above): the
++ * The process part of a platform's ioCommandHandler (SystemCommands.cpp): the
 + * command runs as a process of the host (SysWasmHost.hpp), if it has any.
 + */
-+static RexxObjectPtr wasmCommandHandler(RexxExitContext *context, CSTRING commandString,
-+                                        char **argv, RexxIORedirectorContext *ioContext)
++RexxObjectPtr hostCommandHandler(RexxExitContext *context, CSTRING commandString,
++                                 char **argv, RexxIORedirectorContext *ioContext)
 +{
 +    int flags = 0;
 +    CSTRING inputBuffer = NULL;
@@ -1297,41 +1505,65 @@ index 9efdeeb..cbda8b5 100644
 +    }
 +    return context->False();
 +}
-+#endif
+diff --git a/interpreter/platform/hosted/SystemCommandsHosted.hpp b/interpreter/platform/hosted/SystemCommandsHosted.hpp
+new file mode 100644
+index 0000000..6818335
+--- /dev/null
++++ b/interpreter/platform/hosted/SystemCommandsHosted.hpp
+@@ -0,0 +1,24 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * External commands on the platforms that run inside a host: they run as
++ * processes of the host, if it has any.
++ */
 +
++#ifndef SystemCommandsHosted_Included
++#define SystemCommandsHosted_Included
 +
- /**
-  * A redirecting test command handler.
-  *
-@@ -888,6 +1002,9 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
-         argv[3] = NULL;
-     }
- 
-+#if defined(ORX_WASM)
-+    return wasmCommandHandler(context, commandString, argv, ioContext);
-+#else
-     if (ioContext->IsRedirectionRequested())
-     {
-         InputWriterThread inputThread; // separate thread if we need to write INPUT
-@@ -1083,6 +1200,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
-         return NULLOBJECT;
-     }
-     return context->False(); // zero return code
++#include "oorexxapi.h"
++
++RexxObjectPtr hostCommandHandler(RexxExitContext *context, CSTRING commandString,
++                                 char **argv, RexxIORedirectorContext *ioContext);
++
 +#endif
- }
- 
- 
-diff --git a/interpreter/platform/unix/SystemInterpreter.cpp b/interpreter/platform/unix/SystemInterpreter.cpp
-index cf4bffa..0531c9d 100644
---- a/interpreter/platform/unix/SystemInterpreter.cpp
-+++ b/interpreter/platform/unix/SystemInterpreter.cpp
-@@ -115,6 +115,32 @@ void signalHandler(int sig)
- }
- 
- 
-+#if defined(ORX_WASM)
-+#include "SysWasmHost.hpp"
+diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.cpp b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
+new file mode 100644
+index 0000000..9a32cd2
+--- /dev/null
++++ b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
+@@ -0,0 +1,43 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SystemInterpreter for the platforms that run inside a host: what the host
++ * calls.
++ */
++
++#include "RexxCore.h"
++#include "SystemInterpreter.hpp"
++#include "Interpreter.hpp"
++#include "GlobalNames.hpp"
++#include "SysProcess.hpp"
 +#include "SysThread.hpp"
++#include "SysWasmHost.hpp"
++#include <signal.h>
 +
 +/**
 + * WebAssembly has no signals.  The host catches SIGINT, SIGTERM and SIGHUP
@@ -1352,11 +1584,71 @@ index cf4bffa..0531c9d 100644
 +    SysThread::interruptSleeps();
 +    return posted ? 1 : 0;
 +}
+diff --git a/interpreter/platform/unix/MiscSystem.cpp b/interpreter/platform/unix/MiscSystem.cpp
+index 00cf8f4..6ea7c9a 100644
+--- a/interpreter/platform/unix/MiscSystem.cpp
++++ b/interpreter/platform/unix/MiscSystem.cpp
+@@ -52,6 +52,9 @@
+ #include "StringClass.hpp"
+ #include "SystemInterpreter.hpp"
+ #include "ActivityManager.hpp"
++#if defined(ORX_WASM)
++#include "SysWasmHost.hpp"
 +#endif
-+
-+
- void SystemInterpreter::startInterpreter()
+ 
+ 
+ // maximum length of an environment name.
+@@ -80,6 +83,18 @@ void SystemInterpreter::validateAddressName(RexxString *name )
+  */
+ const char *SystemInterpreter::getPlatformName()
  {
++#if defined(ORX_WASM)
++    // WebAssembly: the host says what it is (SysWasmHost.hpp), as the same
++    // module may run on several; without an answer, the build's target
++    if (orxWasmPlatformName != NULL)
++    {
++        const char *name = orxWasmPlatformName();
++        if (name != NULL && *name != '\0')
++        {
++            return name;
++        }
++    }
++#endif
+     return ORX_SYS_STR;
+ }
+ 
+diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
+index 9efdeeb..e3c1e91 100644
+--- a/interpreter/platform/unix/SystemCommands.cpp
++++ b/interpreter/platform/unix/SystemCommands.cpp
+@@ -59,6 +59,10 @@
+ #include "SysInterpreterInstance.hpp"
+ #include "SysThread.hpp"
+ #include "SysFile.hpp"                // HOST_ERRNO
++#if defined(ORX_WASM)
++#include "SysWasmHost.hpp"
++#include "SystemCommandsHosted.hpp"   // commands as processes of the host (platform/hosted)
++#endif
+ 
+ #include "RexxInternalApis.h"
+ #include <sys/types.h>
+@@ -888,6 +892,9 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+         argv[3] = NULL;
+     }
+ 
++#if defined(ORX_WASM)
++    return hostCommandHandler(context, commandString, argv, ioContext);
++#else
+     if (ioContext->IsRedirectionRequested())
+     {
+         InputWriterThread inputThread; // separate thread if we need to write INPUT
+@@ -1083,6 +1090,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+         return NULLOBJECT;
+     }
+     return context->False(); // zero return code
++#endif
+ }
+ 
  
 diff --git a/rexxapi/client/LocalMacroSpaceManager.cpp b/rexxapi/client/LocalMacroSpaceManager.cpp
 index 6a5a342..75847b9 100644
@@ -1428,11 +1720,11 @@ index d7f16d3..21402b3 100644
      SysLocalSocketConnection *connection = new SysLocalSocketConnection();
  
      // open the pipe to the server
-diff --git a/rexxapi/common/platform/unix/SysLoopbackConnection.cpp b/rexxapi/common/platform/unix/SysLoopbackConnection.cpp
+diff --git a/rexxapi/common/platform/hosted/SysLoopbackConnection.cpp b/rexxapi/common/platform/hosted/SysLoopbackConnection.cpp
 new file mode 100644
 index 0000000..a905676
 --- /dev/null
-+++ b/rexxapi/common/platform/unix/SysLoopbackConnection.cpp
++++ b/rexxapi/common/platform/hosted/SysLoopbackConnection.cpp
 @@ -0,0 +1,138 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -1572,11 +1864,11 @@ index 0000000..a905676
 +    *byteswritten = bufsize + buf2size;
 +    return true;
 +}
-diff --git a/rexxapi/common/platform/unix/SysLoopbackConnection.hpp b/rexxapi/common/platform/unix/SysLoopbackConnection.hpp
+diff --git a/rexxapi/common/platform/hosted/SysLoopbackConnection.hpp b/rexxapi/common/platform/hosted/SysLoopbackConnection.hpp
 new file mode 100644
 index 0000000..3b4318f
 --- /dev/null
-+++ b/rexxapi/common/platform/unix/SysLoopbackConnection.hpp
++++ b/rexxapi/common/platform/hosted/SysLoopbackConnection.hpp
 @@ -0,0 +1,47 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -1691,15 +1983,29 @@ index e448335..e6f1154 100644
  
  protected:
  
-diff --git a/utilities/rexx/platform/unix/rexx.cpp b/utilities/rexx/platform/unix/rexx.cpp
-index 3a9a327..dc04468 100644
---- a/utilities/rexx/platform/unix/rexx.cpp
-+++ b/utilities/rexx/platform/unix/rexx.cpp
-@@ -55,6 +55,19 @@
- 
- #include <oorexxapi.h>
- 
-+#if defined(ORX_WASM)
+diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
+new file mode 100644
+index 0000000..67e2035
+--- /dev/null
++++ b/utilities/rexx/platform/hosted/RexxTools.cpp
+@@ -0,0 +1,67 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * The tools linked into the rexx executable on the platforms that run inside
++ * a host, where there is one executable: rexx --orx-wasm-TOOL arguments.
++ */
++
++#include <string.h>
++
 +// rexxc, rxqueue and rxsubcom are linked into the WASM rexx executable
 +// (multi-call, see wasm/rexxc-main.cpp)
 +int orxWasmRexxcMain(int argc, char **argv);
@@ -1710,37 +2016,72 @@ index 3a9a327..dc04468 100644
 +// suite's rexxinstance); a weak symbol, NULL in the builds that have none.
 +// Returns true, with the tool's return code in *rc, if it knows the tool.
 +extern "C" bool orxWasmExtraTool(const char *tool, int argc, char **argv, int *rc) __attribute__((weak));
-+#endif
 +
- int main (int argc, char **argv) {
-     int   i;                             /* loop counter                      */
-     int   rc = 0;                        /* actually running program RC       */
-@@ -79,6 +92,31 @@ int main (int argc, char **argv) {
-     wholenumber_t overrideCount = 0;        // +1 one time (switch -o), -1 always=global (switch -og)
-     char          overrideString[512] = ""; // "::OPTIONS" directive string
- 
-+#if defined(ORX_WASM)
++
++/**
++ * Run the tool that the first argument names, if it names one.
++ *
++ * @param argc   The argument count of main().
++ * @param argv   The arguments of main().
++ * @param rc     The tool's return code.
++ *
++ * @return true if a tool ran.
++ */
++bool orxWasmTool(int argc, char **argv, int *rc)
++{
 +    if (argc > 1 && strncmp(argv[1], "--orx-wasm-", 11) == 0)
 +    {
 +        const char *tool = argv[1] + 11;
 +        argv[1] = argv[0];
 +        if (strcmp(tool, "rexxc") == 0)
 +        {
-+            return orxWasmRexxcMain(argc - 1, argv + 1);
++            *rc = orxWasmRexxcMain(argc - 1, argv + 1);
++            return true;
 +        }
 +        if (strcmp(tool, "rxqueue") == 0)
 +        {
-+            return orxWasmRxqueueMain(argc - 1, argv + 1);
++            *rc = orxWasmRxqueueMain(argc - 1, argv + 1);
++            return true;
 +        }
 +        if (strcmp(tool, "rxsubcom") == 0)
 +        {
-+            return orxWasmRxsubcomMain(argc - 1, argv + 1, environ);
++            *rc = orxWasmRxsubcomMain(argc - 1, argv + 1, environ);
++            return true;
 +        }
-+        if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, &rc))
++        if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, rc))
 +        {
-+            return rc;
++            return true;
 +        }
 +        argv[1] = (char *)tool - 11;           // unknown: leave it to Rexx
++    }
++    return false;
++}
+diff --git a/utilities/rexx/platform/unix/rexx.cpp b/utilities/rexx/platform/unix/rexx.cpp
+index 3a9a327..77b4c97 100644
+--- a/utilities/rexx/platform/unix/rexx.cpp
++++ b/utilities/rexx/platform/unix/rexx.cpp
+@@ -55,6 +55,12 @@
+ 
+ #include <oorexxapi.h>
+ 
++
++#if defined(ORX_WASM)
++// the tools linked into the executable (RexxTools.cpp, platform/hosted)
++bool orxWasmTool(int argc, char **argv, int *rc);
++#endif
++
+ int main (int argc, char **argv) {
+     int   i;                             /* loop counter                      */
+     int   rc = 0;                        /* actually running program RC       */
+@@ -79,6 +85,14 @@ int main (int argc, char **argv) {
+     wholenumber_t overrideCount = 0;        // +1 one time (switch -o), -1 always=global (switch -og)
+     char          overrideString[512] = ""; // "::OPTIONS" directive string
+ 
++
++#if defined(ORX_WASM)
++    if (orxWasmTool(argc, argv, &rc))
++    {
++        return rc;
 +    }
 +#endif
 +

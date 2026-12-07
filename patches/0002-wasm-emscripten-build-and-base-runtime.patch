@@ -31,24 +31,24 @@ Based on Tom Dyer's (Alchemy) dev1 WebAssembly port, contributed under the
 Common Public License 1.0.
 ---
  CMakeLists.txt                                |  54 +++++++
- cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 +++++++++++
- common/platform/unix/SysProcess.cpp           | 109 ++++++++++++++
- extensions/rxsock/rxsockfn.cpp                | 108 ++++++++++++++
- interpreter/concurrency/Activity.cpp          |  93 ++++++++++++
+ cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 ++++++++++
+ common/platform/unix/SysProcess.cpp           | 109 +++++++++++++
+ extensions/rxsock/rxsockfn.cpp                | 108 +++++++++++++
+ interpreter/concurrency/Activity.cpp          |  93 +++++++++++
  interpreter/concurrency/Activity.hpp          |   6 +
  interpreter/expression/ExpressionMessage.cpp  |   5 +
  interpreter/expression/ExpressionOperator.cpp |   5 +
  interpreter/parser/LanguageParser.cpp         |  15 ++
  interpreter/parser/LanguageParser.hpp         |   3 +
  interpreter/platform/unix/TimeSupport.cpp     |  38 +++++
- wasm/README.md                                | 141 ++++++++++++++++++
+ wasm/README.md                                | 145 ++++++++++++++++++
  wasm/build-wasm.sh                            |  79 ++++++++++
  wasm/node-ws-compat/index.js                  |  73 +++++++++
- wasm/tests/browser-index.html                 |  76 ++++++++++
+ wasm/tests/browser-index.html                 |  76 +++++++++
  wasm/tests/http_isolated.py                   |  48 ++++++
  wasm/tests/qualify-node.sh                    | 114 ++++++++++++++
  wasm/tests/ws_echo.py                         |  46 ++++++
- 18 files changed, 1097 insertions(+)
+ 18 files changed, 1101 insertions(+)
  create mode 100644 cmake/wasm-emscripten-6.0.12-cache.cmake
  create mode 100644 wasm/README.md
  create mode 100755 wasm/build-wasm.sh
@@ -59,10 +59,10 @@ Common Public License 1.0.
  create mode 100755 wasm/tests/ws_echo.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2cb260b..8f73c30 100644
+index 2e3539b..c88610d 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1084,6 +1084,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+@@ -1101,6 +1101,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
          endif ()
      endif ()
  endif ()
@@ -83,7 +83,7 @@ index 2cb260b..8f73c30 100644
  install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       ARCHIVE DESTINATION ${INSTALL_INCLUDE_DIR} COMPONENT DevLib)
-@@ -1185,6 +1199,18 @@ if (ORX_WASM)
+@@ -1203,6 +1217,18 @@ if (ORX_WASM)
  else ()
    target_link_libraries(rexximage rexx rexxapi ${CMAKE_REQUIRED_LIBRARIES})
  endif ()
@@ -102,7 +102,7 @@ index 2cb260b..8f73c30 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1244,6 +1270,34 @@ else ()
+@@ -1262,6 +1288,34 @@ else ()
  endif ()
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
@@ -228,7 +228,7 @@ index 0000000..4c24522
 +set(HAVE_STAT_ST_MTIMESPEC 0 CACHE INTERNAL "")
 +set(HAVE_PRAGMA_GCC_STRINGOPOVERFLOW 0 CACHE INTERNAL "")
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 453f514..6f38f6d 100644
+index 1cad356..aa42f96 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
 @@ -75,6 +75,9 @@ const char *SysProcess::executableFullPath = NULL;
@@ -238,10 +238,10 @@ index 453f514..6f38f6d 100644
 +#if defined(__EMSCRIPTEN__)
 +#include <emscripten.h>
 +#endif
- #include "SysWasmHost.hpp"
- 
  #if defined(ORX_WASM)
-@@ -420,6 +423,112 @@ void SysProcess::getUserID(char *buffer)
+ #include "SysWasmHost.hpp"
+ #endif
+@@ -183,6 +186,112 @@ void SysProcess::getUserID(char *buffer)
      buffer[MAX_USERID_LENGTH-1] = '\0';
  }
  
@@ -792,10 +792,10 @@ index 6bd2051..a029bb7 100644
  
 diff --git a/wasm/README.md b/wasm/README.md
 new file mode 100644
-index 0000000..7c5ba6b
+index 0000000..337eefe
 --- /dev/null
 +++ b/wasm/README.md
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,145 @@
 +# ooRexx 5.3 WebAssembly / RxSock development port
 +
 +Baseline: ooRexx 5.3.0, trunk r13254.  Toolchain qualification: Emscripten 6.0.12.
@@ -818,8 +818,12 @@ index 0000000..7c5ba6b
 +`--orx-wasm-TOOL`), and no IPO.  What the interpreter needs from its host,
 +external commands, the paths of `.RexxInfo` and the platform's name
 +(`orxWasmPlatformName()`), goes through the host
-+functions declared in `common/platform/unix/SysWasmHost.hpp`: weak symbols
-+that a runtime defines when it has the facility.  The second layer is
++functions declared in `common/platform/hosted/SysWasmHost.hpp`: weak symbols
++that a runtime defines when it has the facility.  This layer's code is in the
++`platform/hosted` directories (`common/`, `interpreter/`, `rexxapi/common/`,
++`utilities/rexx/`), in sources of its own that every `ORX_WASM` build
++compiles, whatever its platform directory; the platform's files call them
++under a short `#if defined(ORX_WASM)`.  The second layer is
 +Emscripten's: this directory's build, the browser and Node runtimes, and the
 +`__EMSCRIPTEN__` code below.
 +

@@ -231,10 +231,10 @@ index 182670f..6a363ea 100644
  #endif
      if (package == NULL)
 diff --git a/wasm/README.md b/wasm/README.md
-index b79b431..14970bd 100644
+index 62ccf12..c24bf53 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -279,6 +279,236 @@ from the test suite's directory:
+@@ -283,6 +283,236 @@ from the test suite's directory:
  BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
  ```
  
@@ -471,7 +471,7 @@ index b79b431..14970bd 100644
  ## Known limitations / deliberate non-claims
  
  * WebSocket transport (browser, and the MEMFS build under Node): listening
-@@ -287,6 +517,8 @@ BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
+@@ -291,6 +521,8 @@ BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
    endpoint/proxy; a real WebSocket server can be addressed directly.
  * UDP/datagram semantics are qualified only in the Node command-line build.
  * Browser: ADDRESS commands requiring an OS child process fail closed (RC 127).

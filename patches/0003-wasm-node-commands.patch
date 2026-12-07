@@ -39,12 +39,12 @@ command-line ooRexx that sees the host file system and environment
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 6f38f6d..2855126 100644
+index aa42f96..9053dc5 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
-@@ -319,6 +319,47 @@ int SysProcess::localErrno(int e)
-     return e;
- }
+@@ -82,6 +82,47 @@ const char *SysProcess::libraryLocation = NULL;
+ #include "SysWasmHost.hpp"
+ #endif
  
 +#if defined(__EMSCRIPTEN__)
 +
@@ -91,11 +91,11 @@ index 6f38f6d..2855126 100644
  #ifdef HAVE_KERN_PROC_ARGV
  /**
 diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index cbda8b5..b60ef58 100644
+index e3c1e91..63ddadc 100644
 --- a/interpreter/platform/unix/SystemCommands.cpp
 +++ b/interpreter/platform/unix/SystemCommands.cpp
-@@ -942,6 +942,149 @@ static RexxObjectPtr wasmCommandHandler(RexxExitContext *context, CSTRING comman
- #endif
+@@ -832,6 +832,149 @@ RexxObjectPtr ErrorFailure(RexxExitContext *context, CSTRING commandString)
+ }
  
  
 +#if defined(__EMSCRIPTEN__)
@@ -245,10 +245,10 @@ index cbda8b5..b60ef58 100644
   * A redirecting test command handler.
   *
 diff --git a/wasm/README.md b/wasm/README.md
-index 7c5ba6b..a853957 100644
+index 337eefe..c9465d4 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -34,7 +34,8 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -38,7 +38,8 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
    is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
    name and version;
  * no curses / orxncurses;
@@ -258,7 +258,7 @@ index 7c5ba6b..a853957 100644
  * no external rxapi daemon: the API server (external data queues, function
    and subcom registration, macrospace) is linked in and reached through an
    in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-@@ -113,6 +114,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
+@@ -117,6 +118,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
  finite select timeout/readiness, nonblocking EINPROGRESS completion,
  connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
  
@@ -290,7 +290,7 @@ index 7c5ba6b..a853957 100644
  ## Browser status
  
  The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
-@@ -132,7 +158,7 @@ browser; see the limits below).
+@@ -136,7 +162,7 @@ browser; see the limits below).
  * UDP/datagram semantics are not qualified.
  * Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
    server can be addressed directly.

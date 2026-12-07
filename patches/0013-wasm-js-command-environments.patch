@@ -46,10 +46,10 @@ Not part of the posted RFE.
  create mode 100644 wasm/tests/js-commands.rex
 
 diff --git a/wasm/README.md b/wasm/README.md
-index 39d2242..2006d9b 100644
+index bf79c95..7b1dfd7 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -581,6 +581,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
+@@ -585,6 +585,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
    `prepare`, `attach`, `instrument`; see `web/ooRexx.js`).  Tests:
    `tests/web-api.py` (session eval, session page, rexx scripts with
    `tests/web-scripts.html`, the debugger hook with `tests/web-debugger.js`).

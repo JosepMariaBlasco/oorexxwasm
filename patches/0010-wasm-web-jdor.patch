@@ -92,10 +92,10 @@ index 6a363ea..4482fca 100644
  
  
 diff --git a/wasm/README.md b/wasm/README.md
-index 4cbac67..39d2242 100644
+index 8c26083..bf79c95 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -270,7 +270,81 @@ off, or changes the strings.
+@@ -274,7 +274,81 @@ off, or changes the strings.
  isolated (see above).  `wasm/tests/web-api.py BIN_WEB` runs assertions over the
  API in headless Chromium (Python Playwright): output, interactive and fixed
  stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
@@ -178,7 +178,7 @@ index 4cbac67..39d2242 100644
  
  ## The test suite's API groups (`wasm/build-test.sh`)
  
-@@ -532,7 +606,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
+@@ -536,7 +610,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
    with EOPNOTSUPP under Node); native TCP servers need a WebSocket-facing
    endpoint/proxy; a real WebSocket server can be addressed directly.
  * UDP/datagram semantics are qualified only in the Node command-line build.

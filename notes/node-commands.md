@@ -17,7 +17,8 @@ SysFileXXX, RexxInfo, rexxc).
 `ioCommandHandler` (`interpreter/platform/unix/SystemCommands.cpp`) builds
 `argv` exactly as natively (`/bin/sh -c cmd` for SH/""/COMMAND/SYSTEM,
 `/bin/<name> -c` for KSH/BASH/…, word-split argv for PATH) and then, under
-`__EMSCRIPTEN__`, calls `wasmCommandHandler()` instead of
+`ORX_WASM`, calls `hostCommandHandler()`
+(`interpreter/platform/hosted/SystemCommandsHosted.cpp`) instead of
 `posix_spawnp`/pipes/`waitpid`:
 
 - `wasmCommandRun` (EM_JS) runs `spawnSync` **on the calling thread**. With
