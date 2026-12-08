@@ -31,7 +31,7 @@ the series is cut as the work needs.
 
 ## The patch series
 
-Applied in order on top of ooRexx SVN trunk **r13856** (the minimum)
+Applied in order on top of ooRexx SVN trunk **r13876** (the minimum)
 (`https://svn.code.sf.net/p/oorexx/code-0/main/trunk`):
 
 | Patch | What it adds |
@@ -89,7 +89,7 @@ and installs a build. Everything goes into the directory that contains your
 clone (`$ORX_WASM_WORK`, overridable), next to it:
 
 ```
-oorexx/        ooRexx trunk r13856 + patches
+oorexx/        ooRexx trunk r13876 + patches
 build-wasm/    bin/ (Node and browser, MEMFS), bin-node/ (Node CLI), bin-web/ (pages)
 saved-build/   the prebuilt binaries it downloaded
 emsdk/         Emscripten, only when compiling
@@ -133,21 +133,23 @@ interpreter) runs with `tests/run-suite.sh` under Node and with
 with the test suite's native libraries (`build-wasm/bin-node-test`,
 `bin-web-test`, from `wasm/build-test.sh`: the API test groups need them).
 Results on
-r13856 (test/trunk r13856),
-442 test groups (all in GitHub Actions; native is the same patched tree):
+r13876 (test/trunk r13876),
+443 test groups (all in GitHub Actions; native is the same patched tree):
 
 | | groups passing |
 |---|---:|
-| native (same series) | 440 |
-| Node | 426 |
+| native (same series) | 441 |
+| Node | 427 |
 | Chromium | 375 |
 | Firefox | 375 |
-| WebKit | 374 |
-| Windows (Node) | 416 |
+| WebKit | 376 |
+| Windows (Node) | 417 |
 
 Every difference with native has a known cause (mostly: no processes in the
 browser, and test/trunk r13515 and later run many tests as child processes;
 ooSockets is not built for WebAssembly):
+[`results/suite-platforms-r13876-series.md`](results/suite-platforms-r13876-series.md),
+for r13856
 [`results/suite-platforms-r13856-series.md`](results/suite-platforms-r13856-series.md),
 for r13843
 [`results/suite-platforms-r13844-series.md`](results/suite-platforms-r13844-series.md),

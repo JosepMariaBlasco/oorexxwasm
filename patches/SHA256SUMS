@@ -1,4 +1,4 @@
-719720f2bc01176dad8c421eb912c4fd7772f6d149e9798fa4e6f46a335d3644  0001-wasm-generic-layer.patch
+a162f209c3b0e8a7f27059de3996d5a0e0b1e2b37871d7a180067c590c356ddd  0001-wasm-generic-layer.patch
 47f32400fabcb6392f84fc4c18ba505d15d02ae3b9ce866a0f9ac724ade8aad0  0002-wasm-emscripten-build-and-base-runtime.patch
 1cc14f8b6cb32baf4012d3006636df5594d1eeaac432879ff482fce4c988c635  0003-wasm-node-commands.patch
 efb99cd4a567e23c3af2e7500ff5483ba25070d7c18b4d53e36172a3e4952135  0004-wasm-node-rxapi-daemon.patch

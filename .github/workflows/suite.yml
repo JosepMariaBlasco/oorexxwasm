@@ -37,7 +37,7 @@ on:
       test_rev:
         description: test/trunk revision (the references in results/ are for it; empty = the port's base revision)
         type: string
-        default: '13856'
+        default: '13876'
       test_patch:
         description: A change to the suite to apply first (a file of tests/suite-patches/, e.g. hosted-names.patch)
         type: string
