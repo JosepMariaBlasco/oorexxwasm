@@ -71,12 +71,12 @@ does as Unix does.
   windowsHostShell()), for any host that can run on one to give: file
   names as Windows writes them, with backslashes.
 ---
- CMakeLists.txt                                | 165 +++++++--
+ CMakeLists.txt                                | 169 ++++++++--
  common/platform/hosted/SysLibraryHosted.cpp   | 119 +++++++
  common/platform/hosted/SysLibraryHosted.hpp   |  27 ++
- common/platform/hosted/SysProcessHosted.cpp   | 317 ++++++++++++++++++
- common/platform/hosted/SysThreadHosted.cpp    |  92 +++++
- common/platform/hosted/SysWasmHost.hpp        | 116 +++++++
+ common/platform/hosted/SysProcessHosted.cpp   | 318 ++++++++++++++++++
+ common/platform/hosted/SysThreadHosted.cpp    |  77 +++++
+ common/platform/hosted/SysWasmHost.hpp        | 112 ++++++
  common/platform/unix/SysFile.hpp              |  10 +-
  common/platform/unix/SysLibrary.cpp           |  24 ++
  common/platform/unix/SysProcess.cpp           |  21 +-
@@ -84,7 +84,7 @@ does as Unix does.
  common/platform/unix/SysThread.cpp            |   6 +
  common/platform/unix/SysThread.hpp            |   4 +
  interpreter/classes/RexxInfoClass.cpp         |  23 ++
- interpreter/package/PackageManager.cpp        |  75 +++++
+ interpreter/package/PackageManager.cpp        |  76 +++++
  interpreter/package/PackageManager.hpp        |   9 +
  .../platform/hosted/SysFileSystemHosted.cpp   |  34 ++
  .../platform/hosted/SysFileSystemHosted.hpp   |  65 ++++
@@ -115,7 +115,7 @@ does as Unix does.
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 44 files changed, 2639 insertions(+), 35 deletions(-)
+ 44 files changed, 2626 insertions(+), 35 deletions(-)
  create mode 100644 common/platform/hosted/SysLibraryHosted.cpp
  create mode 100644 common/platform/hosted/SysLibraryHosted.hpp
  create mode 100644 common/platform/hosted/SysProcessHosted.cpp
@@ -139,7 +139,7 @@ does as Unix does.
  create mode 100644 wasm/rxsubcom-main.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f38e14..45d69bc 100644
+index 8f38e14..d2c9bb4 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -202,16 +202,34 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
@@ -266,7 +266,7 @@ index 8f38e14..45d69bc 100644
  set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
              ${build_runtime_dir}/Interpreter.cpp
              ${build_runtime_dir}/InterpreterInstance.cpp
-@@ -982,9 +1037,36 @@ else ()
+@@ -982,9 +1037,40 @@ else ()
  endif ()
  
  # Library definition
@@ -276,8 +276,8 @@ index 8f38e14..45d69bc 100644
 +if (ORX_WASM)
 +  # WASM builds statically embed the native extension packages (see
 +  # PackageManager::embeddedPackages): there is no dlopen.  The ones that need
-+  # nothing from the system beyond files; Emscripten also has sockets and
-+  # the Unix system calls of rxunixsys.
++  # nothing from the system beyond files; the others need sockets and the
++  # Unix system calls of rxunixsys, which WASI preview 1 does not have.
 +  set (wasm_embedded_package_sources
 +              ${build_extensions_rxregexp_dir}/automaton.cpp
 +              ${build_extensions_rxregexp_dir}/dblqueue.cpp
@@ -285,11 +285,12 @@ index 8f38e14..45d69bc 100644
 +              ${build_extensions_rxmath_dir}/rxmath.cpp
 +              ${build_extensions_hostemu_platform_dir}/hostemu.cpp
 +              ${build_extensions_hostemu_dir}/cmdparse.cpp)
-+  if (EMSCRIPTEN)
++  if (NOT ORX_WASI)
 +    list (APPEND wasm_embedded_package_sources
 +              ${build_extensions_rxsock_dir}/rxsock.cpp
 +              ${build_extensions_rxsock_dir}/rxsockfn.cpp
 +              ${build_extensions_platform_dir}/rxunixsys/rxunixsys.cpp)
++    set (wasm_embedded_package_definitions ORX_WASM_RXSOCK ORX_WASM_RXUNIXSYS)
 +  endif ()
 +  set_source_files_properties(${wasm_embedded_package_sources}
 +              PROPERTIES COMPILE_DEFINITIONS OOREXX_EMBEDDED_PACKAGE)
@@ -298,6 +299,9 @@ index 8f38e14..45d69bc 100644
 +              ${platform_interpreter_sources}
 +              ${wasm_embedded_package_sources})
 +  target_include_directories(rexx PRIVATE ${build_extensions_hostemu_dir})
++  if (wasm_embedded_package_definitions)
++    target_compile_definitions(rexx PRIVATE ${wasm_embedded_package_definitions})
++  endif ()
 +else ()
 +  add_library(rexx SHARED
 +              ${common_interpreter_sources}
@@ -306,7 +310,7 @@ index 8f38e14..45d69bc 100644
  
  set (core_platform_classes ${build_interpreter_platform_dir}/PlatformObjects.orx)
  # Include file definition
-@@ -1037,6 +1119,15 @@ endif ()
+@@ -1037,6 +1123,15 @@ endif ()
  # have a rexx library target
  add_executable(rexx_exe ${build_utilities_rexx_dir}/rexx.cpp
                          ${platform_rexx_exe_sources})
@@ -322,7 +326,7 @@ index 8f38e14..45d69bc 100644
  # This allows the executable to have the same name as the library.
  SET_TARGET_PROPERTIES(rexx_exe
    PROPERTIES OUTPUT_NAME rexx)
-@@ -1061,7 +1152,21 @@ target_include_directories(rexx_exe PUBLIC
+@@ -1061,7 +1156,21 @@ target_include_directories(rexx_exe PUBLIC
              ${build_api_platform_dir}
              ${build_messages_dir})
  # Extra link library definitions
@@ -345,7 +349,7 @@ index 8f38e14..45d69bc 100644
  # Merge in extra manifestinformation on Windows
  if (WIN32)
  add_custom_command(TARGET rexx_exe POST_BUILD
-@@ -1091,7 +1196,17 @@ target_include_directories(rexximage PUBLIC
+@@ -1091,7 +1200,17 @@ target_include_directories(rexximage PUBLIC
              ${build_api_dir}
              ${build_api_platform_dir})
  # Extra link library definitions
@@ -364,7 +368,7 @@ index 8f38e14..45d69bc 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1138,10 +1253,17 @@ if (WIN32)
+@@ -1138,10 +1257,17 @@ if (WIN32)
  endif ()
  
  # Build the rexx.img file
@@ -386,7 +390,7 @@ index 8f38e14..45d69bc 100644
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
  install(PROGRAMS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img COMPONENT Core DESTINATION ${INSTALL_LIB_DIR} PERMISSIONS OWNER_EXECUTE GROUP_EXECUTE WORLD_EXECUTE OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
-@@ -1343,6 +1465,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
+@@ -1343,6 +1469,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(rxmath)
  
  #################### librxsock.so ################
@@ -397,7 +401,7 @@ index 8f38e14..45d69bc 100644
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rxsock_sources ${build_platform_dir}/verinfo.rc)
-@@ -1384,6 +1510,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
+@@ -1384,6 +1514,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
                            LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core)
  set_target_properties(oosockets PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(oosockets)
@@ -405,7 +409,7 @@ index 8f38e14..45d69bc 100644
  
  #################### librxregexp.so ################
  # additional source files required by specific platforms
-@@ -1449,7 +1576,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
+@@ -1449,7 +1580,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
  endif ()
  
  #################### liborxncurses.so ################
@@ -574,10 +578,10 @@ index 0000000..c9cf3ed
 +#endif
 diff --git a/common/platform/hosted/SysProcessHosted.cpp b/common/platform/hosted/SysProcessHosted.cpp
 new file mode 100644
-index 0000000..3ccabcc
+index 0000000..0034947
 --- /dev/null
 +++ b/common/platform/hosted/SysProcessHosted.cpp
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,318 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -687,8 +691,9 @@ index 0000000..3ccabcc
 +    { EOPNOTSUPP, 95 },
 +    { EWOULDBLOCK, 11 },
 +    { ENOTSUP, 95 },
-+#if defined(__EMSCRIPTEN__)
-+    // Linux numbers that wasi-libc does not define
++#if defined(EBFONT)
++    // Linux numbers that not every C library defines (wasi-libc has none
++    // of them)
 +    { EBFONT, 59 },
 +    { EBADSLT, 57 },
 +    { EBADRQC, 56 },
@@ -897,10 +902,10 @@ index 0000000..3ccabcc
 +}
 diff --git a/common/platform/hosted/SysThreadHosted.cpp b/common/platform/hosted/SysThreadHosted.cpp
 new file mode 100644
-index 0000000..fef7ba2
+index 0000000..e77c15a
 --- /dev/null
 +++ b/common/platform/hosted/SysThreadHosted.cpp
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,77 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -918,11 +923,6 @@ index 0000000..fef7ba2
 +
 +#include "SysThread.hpp"
 +#include <errno.h>
-+#if defined(__EMSCRIPTEN__)
-+#include <emscripten/emscripten.h>
-+#include <emscripten/threading.h>
-+#endif
-+#include <limits.h>
 +#include <stdint.h>
 +#include <time.h>
 +
@@ -937,33 +937,23 @@ index 0000000..fef7ba2
 +// milliseconds, for longSleep()
 +static double wasmNowMs()
 +{
-+#if defined(__EMSCRIPTEN__)
-+    return emscripten_get_now();
-+#else
 +    struct timespec now;
 +    clock_gettime(CLOCK_MONOTONIC, &now);
 +    return now.tv_sec * 1000.0 + now.tv_nsec / 1000000.0;
-+#endif
 +}
 +
 +// wait until sleepInterrupts is no longer seen, or ms milliseconds
 +static void wasmSleepWait(uint32_t seen, double ms)
 +{
-+#if defined(__EMSCRIPTEN__)
-+    emscripten_futex_wait((void *)&sleepInterrupts, seen, ms);
-+#else
++    // the interpreter never sleeps on a thread that may not block (the
++    // browser's main thread): Emscripten runs it on a pthread
 +    __builtin_wasm_memory_atomic_wait32((int *)&sleepInterrupts, (int)seen, (int64_t)(ms * 1000000.0));
-+#endif
 +}
 +
 +void SysThread::interruptSleeps()
 +{
 +    __atomic_add_fetch(&sleepInterrupts, 1, __ATOMIC_SEQ_CST);
-+#if defined(__EMSCRIPTEN__)
-+    emscripten_futex_wake((void *)&sleepInterrupts, INT_MAX);
-+#else
 +    __builtin_wasm_memory_atomic_notify((int *)&sleepInterrupts, UINT32_MAX);
-+#endif
 +}
 +
 +
@@ -995,10 +985,10 @@ index 0000000..fef7ba2
 +}
 diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
 new file mode 100644
-index 0000000..b1ffb84
+index 0000000..922cf61
 --- /dev/null
 +++ b/common/platform/hosted/SysWasmHost.hpp
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,112 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1025,13 +1015,9 @@ index 0000000..b1ffb84
 +
 +#if defined(ORX_WASM)
 +
-+#if defined(__EMSCRIPTEN__)
-+#include <emscripten/emscripten.h>
-+// a function of the interpreter that the host calls
-+#define ORX_WASM_EXPORT(name) EMSCRIPTEN_KEEPALIVE
-+#else
-+#define ORX_WASM_EXPORT(name) __attribute__((export_name(#name)))
-+#endif
++// a function of the interpreter that the host calls, exported under its
++// own name
++#define ORX_WASM_EXPORT(name) __attribute__((used, export_name(#name)))
 +
 +// flags for orxWasmCommandRun()
 +#define WASM_CMD_INPUT      1      // input: inputLength bytes at input
@@ -1376,10 +1362,10 @@ index 321271a..dcaa2f5 100644
  }
  
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
-index f74f858..182670f 100644
+index f74f858..960bc98 100644
 --- a/interpreter/package/PackageManager.cpp
 +++ b/interpreter/package/PackageManager.cpp
-@@ -73,6 +73,53 @@ StringTable *PackageManager::packageRoutines = OREF_NULL;     // table of functi
+@@ -73,6 +73,54 @@ StringTable *PackageManager::packageRoutines = OREF_NULL;     // table of functi
  StringTable *PackageManager::registeredRoutines = OREF_NULL;
  StringTable *PackageManager::loadedRequires = OREF_NULL;
  
@@ -1393,17 +1379,18 @@ index f74f858..182670f 100644
 +// Extension packages linked into the WASM interpreter (there is no dlopen).
 +// They are registered as internal packages when the image is built, so
 +// ::REQUIRES of their .cls files and RxFuncAdd() find them without loading
-+// a shared library.  Sockets and rxunixsys's system calls only under
-+// Emscripten (WASI preview 1 has neither).
++// a shared library.  Sockets and rxunixsys's system calls only when the
++// build links them (CMakeLists.txt: not for WASI preview 1, which has
++// neither).
 +const PackageManager::EmbeddedPackage PackageManager::embeddedPackages[] =
 +{
-+#if defined(__EMSCRIPTEN__)
++#if defined(ORX_WASM_RXSOCK)
 +    { "rxsock",   &rxsock_package_entry,   true },
 +#endif
 +    { "rxregexp", &rxregexp_package_entry, true },
 +    { "rxmath",   &rxmath_package_entry,   true },
 +    { "hostemu",  &hostemu_package_entry,  false },
-+#if defined(__EMSCRIPTEN__)
++#if defined(ORX_WASM_RXUNIXSYS)
 +    { "rxunixsys", &orxnixclib_package_entry, false },
 +#endif
 +    { NULL, NULL, false }
@@ -1433,7 +1420,7 @@ index f74f858..182670f 100644
  /**
   * Initialize the package manager global state.
   */
-@@ -86,6 +133,15 @@ void PackageManager::initialize()
+@@ -86,6 +134,15 @@ void PackageManager::initialize()
      loadInternalPackage(GlobalNames::REXX, rexxPackage);
      // REXXUTIL is also an internally contained package
      loadInternalPackage(GlobalNames::REXXUTIL, rexxutilPackage);
@@ -1449,7 +1436,7 @@ index f74f858..182670f 100644
  }
  
  
-@@ -155,8 +211,13 @@ void PackageManager::restore()
+@@ -155,8 +212,13 @@ void PackageManager::restore()
              }
              else
              {
@@ -1463,7 +1450,7 @@ index f74f858..182670f 100644
              }
          }
      }
-@@ -231,6 +292,20 @@ LibraryPackage *PackageManager::loadLibrary(RexxString *name)
+@@ -231,6 +293,20 @@ LibraryPackage *PackageManager::loadLibrary(RexxString *name)
      // have we already loaded this package?
      // may need to bootstrap it up first.
      LibraryPackage *package = (LibraryPackage *)packages->get(name);

@@ -45,7 +45,7 @@ command-line ooRexx that sees the host file system and environment
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d2424ab..8b96ed1 100644
+index 2d89dc7..f6192cf 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -232,7 +232,7 @@ if (ORX_WASM)

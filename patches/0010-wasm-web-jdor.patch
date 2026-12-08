@@ -77,10 +77,10 @@ the HTML canvas, no Java involved.
  create mode 100644 wasm/web/polygon-clipping.umd.min.js
 
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
-index 6a363ea..4482fca 100644
+index f77db4e..5f6c866 100644
 --- a/interpreter/package/PackageManager.cpp
 +++ b/interpreter/package/PackageManager.cpp
-@@ -100,8 +100,8 @@ const PackageManager::EmbeddedPackage PackageManager::embeddedPackages[] =
+@@ -101,8 +101,8 @@ const PackageManager::EmbeddedPackage PackageManager::embeddedPackages[] =
  };
  
  // More packages a particular WASM build links in (wasm/extra-packages.cpp:

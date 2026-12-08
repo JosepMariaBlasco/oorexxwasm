@@ -31,7 +31,7 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8b96ed1..23176b2 100644
+index f6192cf..c31b228 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -232,7 +232,7 @@ if (ORX_WASM)
@@ -66,7 +66,7 @@ index 8b96ed1..23176b2 100644
  endif ()
  set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
              ${build_runtime_dir}/Interpreter.cpp
-@@ -1130,6 +1133,8 @@ if (EMSCRIPTEN)
+@@ -1134,6 +1137,8 @@ if (EMSCRIPTEN)
    # compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
    set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
    target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})

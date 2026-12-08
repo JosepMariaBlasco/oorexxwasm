@@ -55,7 +55,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 95a97d1..6aff7d6 100644
+index 9726e54..cda18dd 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1013,6 +1013,7 @@ if (EMSCRIPTEN)
