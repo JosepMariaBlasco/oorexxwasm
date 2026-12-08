@@ -1,0 +1,47 @@
+Index: ooRexx/base/bif/QUALIFY.testGroup
+===================================================================
+--- ooRexx/base/bif/QUALIFY.testGroup	(revision 13856)
++++ ooRexx/base/bif/QUALIFY.testGroup	(working copy)
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env rexx
+ /*----------------------------------------------------------------------------*/
+ /*                                                                            */
+-/* Copyright (c) 2007-2022 Rexx Language Association. All rights reserved.    */
++/* Copyright (c) 2007-2026 Rexx Language Association. All rights reserved.    */
+ /*                                                                            */
+ /* This program and the accompanying materials are made available under       */
+ /* the terms of the Common Public License v1.0 which accompanies this         */
+@@ -194,6 +194,33 @@
+ 
+   self~assertSame(expected, qualify(fileToQualify))
+ 
++-- A ".." takes away the name before it, and only that one, also when the
++-- name starts with a dot.  The names do not exist.
++::method test_dot_dot_after_dot_name
++  sl = .ooRexxUnit.directory.separator
++  base = sl"xxNoSuchDiryy"sl
++
++  expected = qualify(base"d"sl"f")
++  self~assertTrue(expected~endsWith(base"d"sl"f"))
++
++  self~assertSame(expected, qualify(base"d"sl".x"sl".."sl"f"))
++  self~assertSame(expected, qualify(base"d"sl"..x"sl".."sl"f"))
++  self~assertSame(expected, qualify(base"d"sl".x"sl".y"sl".."sl".."sl"f"))
++  self~assertSame(qualify(base"f"), qualify(base".x"sl".y"sl".."sl".."sl"f"))
++  self~assertSame(qualify(base"b"sl"f"), qualify(base"b"sl"c"sl".d"sl".."sl".."sl"f"))
++
++-- ... and also when more than one separator follows the name.
++::method test_dot_dot_after_separators
++  sl = .ooRexxUnit.directory.separator
++  base = sl"xxNoSuchDiryy"sl
++
++  expected = qualify(base"f")
++  self~assertTrue(expected~endsWith(base"f"))
++
++  self~assertSame(expected, qualify(base"d"sl||sl".."sl"f"))
++  self~assertSame(expected, qualify(base"d"sl||sl||sl".."sl"f"))
++  self~assertSame(expected, qualify(base"d"sl||sl".x"sl||sl".."sl||sl".."sl"f"))
++
+ ::method test_lower_dirs
+ 
+   sl = .ooRexxUnit.directory.separator
