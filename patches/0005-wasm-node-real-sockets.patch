@@ -25,7 +25,7 @@ name resolution.
  create mode 100644 wasm/node-sockets-pre.js
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 663ac2e..2433495 100644
+index cb3b45b..bbd6e42 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1265,6 +1265,8 @@ if (EMSCRIPTEN)
@@ -273,7 +273,7 @@ index fd47f6b..b459669 100644
      // set the errno information
      setErrno(context, rc >= 0);
 diff --git a/wasm/README.md b/wasm/README.md
-index 40a6843..b3cea76 100644
+index af6a5eb..95bbf5f 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -6,7 +6,8 @@ This development port compiles the ooRexx interpreter and API statically to
@@ -315,9 +315,9 @@ index 40a6843..b3cea76 100644
 +concurrent Rexx threads can run commands; ADDRESS ... WITH redirection is
 +supported).
  `bin-node/rexx` and `bin-node/rexxc` are launchers; `rexxc` is a multi-call
- entry of the same `rexx.js` (`wasm/rexxc-main.cpp`).  Error numbers seen by
- Rexx programs (RC of CD, stream `ERROR:n`, SysMkDir, ...) are the Linux ones,
-@@ -158,6 +162,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
+ entry of the same `rexx.js`
+ (`utilities/rexx/platform/hosted/rexxc-main.cpp`).  Error numbers seen by
+@@ -159,6 +163,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
  while that thread waits for a Rexx thread.
  `bin-node/rxqueue` and `bin-node/rxsubcom` are multi-call entries as well.
  
@@ -334,7 +334,7 @@ index 40a6843..b3cea76 100644
      ./wasm/build-node.sh /tmp/oorexx-wasm-build
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  
-@@ -175,11 +189,11 @@ browser; see the limits below).
+@@ -176,11 +190,11 @@ browser; see the limits below).
  
  ## Known limitations / deliberate non-claims
  
@@ -352,7 +352,7 @@ index 40a6843..b3cea76 100644
  * Maximum recursion depth is set by the JS engine's native stack (internal
    CALL / internal function calls / method calls): Node about 7,100 / 5,400 /
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 3593ad6..688f2d5 100755
+index d2de01e..33b259e 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -37,8 +37,10 @@

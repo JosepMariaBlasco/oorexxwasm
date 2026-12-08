@@ -231,10 +231,10 @@ index f8b9c8d..70bb645 100644
  #endif
      if (package == NULL)
 diff --git a/wasm/README.md b/wasm/README.md
-index ad99663..01bb46f 100644
+index 3d20de6..3cc1c7d 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -288,6 +288,236 @@ from the test suite's directory:
+@@ -289,6 +289,236 @@ from the test suite's directory:
  BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
  ```
  
@@ -471,7 +471,7 @@ index ad99663..01bb46f 100644
  ## Known limitations / deliberate non-claims
  
  * WebSocket transport (browser, and the MEMFS build under Node): listening
-@@ -296,6 +526,8 @@ BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
+@@ -297,6 +527,8 @@ BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
    endpoint/proxy; a real WebSocket server can be addressed directly.
  * UDP/datagram semantics are qualified only in the Node command-line build.
  * Browser: ADDRESS commands requiring an OS child process fail closed (RC 127).
@@ -481,7 +481,7 @@ index ad99663..01bb46f 100644
    CALL / internal function calls / method calls): Node about 7,100 / 5,400 /
    4,000; browser workers about 900 / 700 / 500 in Chromium, 1,300 / 900 / 700
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 64888ae..2c7e933 100755
+index c8cc78d..736e3b3 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -40,7 +40,8 @@

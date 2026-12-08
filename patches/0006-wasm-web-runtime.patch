@@ -180,10 +180,10 @@ index 9e40b76..64dd9cb 100644
      if (callDebugInputExit(activation, value))
      {
 diff --git a/wasm/README.md b/wasm/README.md
-index b3cea76..f91934e 100644
+index 95bbf5f..995234d 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -187,6 +187,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
+@@ -188,6 +188,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
  queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
  browser; see the limits below).
  

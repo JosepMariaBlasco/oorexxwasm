@@ -114,10 +114,10 @@ does as Unix does.
  rexxapi/server/APIServer.cpp                  |  41 +++
  rexxapi/server/APIServer.hpp                  |   3 +
  utilities/rexx/platform/hosted/RexxTools.cpp  |  67 ++++
+ utilities/rexx/platform/hosted/rexxc-main.cpp |  46 +++
+ .../rexx/platform/hosted/rxqueue-main.cpp     |  43 +++
+ .../rexx/platform/hosted/rxsubcom-main.cpp    |  43 +++
  utilities/rexx/platform/unix/rexx.cpp         |  14 +
- wasm/rexxc-main.cpp                           |  46 +++
- wasm/rxqueue-main.cpp                         |  43 +++
- wasm/rxsubcom-main.cpp                        |  43 +++
  47 files changed, 2728 insertions(+), 38 deletions(-)
  create mode 100644 common/platform/hosted/SysLibraryHosted.cpp
  create mode 100644 common/platform/hosted/SysLibraryHosted.hpp
@@ -137,12 +137,12 @@ does as Unix does.
  create mode 100644 rexxapi/common/platform/hosted/SysLoopbackConnection.cpp
  create mode 100644 rexxapi/common/platform/hosted/SysLoopbackConnection.hpp
  create mode 100644 utilities/rexx/platform/hosted/RexxTools.cpp
- create mode 100644 wasm/rexxc-main.cpp
- create mode 100644 wasm/rxqueue-main.cpp
- create mode 100644 wasm/rxsubcom-main.cpp
+ create mode 100644 utilities/rexx/platform/hosted/rexxc-main.cpp
+ create mode 100644 utilities/rexx/platform/hosted/rxqueue-main.cpp
+ create mode 100644 utilities/rexx/platform/hosted/rxsubcom-main.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f38e14..1e59f2d 100644
+index 8f38e14..5bb2a7b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -202,16 +202,37 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
@@ -340,11 +340,11 @@ index 8f38e14..1e59f2d 100644
                          ${platform_rexx_exe_sources})
 +if (ORX_WASM)
 +  # rexxc, rxqueue and rxsubcom are part of the WASM rexx executable
-+  # (multi-call, see wasm/rexxc-main.cpp)
++  # (multi-call, see utilities/rexx/platform/hosted/rexxc-main.cpp)
 +  target_sources(rexx_exe PRIVATE ${build_utilities_dir}/rexx/platform/hosted/RexxTools.cpp
-+                                  ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rexxc-main.cpp
-+                                  ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rxqueue-main.cpp
-+                                  ${CMAKE_CURRENT_SOURCE_DIR}/wasm/rxsubcom-main.cpp)
++                                  ${build_utilities_dir}/rexx/platform/hosted/rexxc-main.cpp
++                                  ${build_utilities_dir}/rexx/platform/hosted/rxqueue-main.cpp
++                                  ${build_utilities_dir}/rexx/platform/hosted/rxsubcom-main.cpp)
 +  target_include_directories(rexx_exe PRIVATE ${build_interpreter_platform_dir})
 +endif ()
  # This allows the executable to have the same name as the library.
@@ -3585,7 +3585,7 @@ index e448335..e6f1154 100644
  
 diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
 new file mode 100644
-index 0000000..67e2035
+index 0000000..77ccf6d
 --- /dev/null
 +++ b/utilities/rexx/platform/hosted/RexxTools.cpp
 @@ -0,0 +1,67 @@
@@ -3607,7 +3607,7 @@ index 0000000..67e2035
 +#include <string.h>
 +
 +// rexxc, rxqueue and rxsubcom are linked into the WASM rexx executable
-+// (multi-call, see wasm/rexxc-main.cpp)
++// (multi-call, see utilities/rexx/platform/hosted/rexxc-main.cpp)
 +int orxWasmRexxcMain(int argc, char **argv);
 +int orxWasmRxqueueMain(int argc, char **argv);
 +int orxWasmRxsubcomMain(int argc, char **argv, char **envp);
@@ -3656,43 +3656,11 @@ index 0000000..67e2035
 +    }
 +    return false;
 +}
-diff --git a/utilities/rexx/platform/unix/rexx.cpp b/utilities/rexx/platform/unix/rexx.cpp
-index 3a9a327..77b4c97 100644
---- a/utilities/rexx/platform/unix/rexx.cpp
-+++ b/utilities/rexx/platform/unix/rexx.cpp
-@@ -55,6 +55,12 @@
- 
- #include <oorexxapi.h>
- 
-+
-+#if defined(ORX_WASM)
-+// the tools linked into the executable (RexxTools.cpp, platform/hosted)
-+bool orxWasmTool(int argc, char **argv, int *rc);
-+#endif
-+
- int main (int argc, char **argv) {
-     int   i;                             /* loop counter                      */
-     int   rc = 0;                        /* actually running program RC       */
-@@ -79,6 +85,14 @@ int main (int argc, char **argv) {
-     wholenumber_t overrideCount = 0;        // +1 one time (switch -o), -1 always=global (switch -og)
-     char          overrideString[512] = ""; // "::OPTIONS" directive string
- 
-+
-+#if defined(ORX_WASM)
-+    if (orxWasmTool(argc, argv, &rc))
-+    {
-+        return rc;
-+    }
-+#endif
-+
-     for (i = 1; i < argc; i++) {         /* loop through the arguments        */
-                                          /* is this option a switch?          */
-         if (program_name == NULL && (*(cp=*(argv+i)) == '-')) {
-diff --git a/wasm/rexxc-main.cpp b/wasm/rexxc-main.cpp
+diff --git a/utilities/rexx/platform/hosted/rexxc-main.cpp b/utilities/rexx/platform/hosted/rexxc-main.cpp
 new file mode 100644
-index 0000000..6538f75
+index 0000000..29d2b34
 --- /dev/null
-+++ b/wasm/rexxc-main.cpp
++++ b/utilities/rexx/platform/hosted/rexxc-main.cpp
 @@ -0,0 +1,46 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -3739,12 +3707,12 @@ index 0000000..6538f75
 +/* --orx-wasm-rexxc (which is what the Node `rexxc` launcher passes).         */
 +/*----------------------------------------------------------------------------*/
 +#define main orxWasmRexxcMain
-+#include "../utilities/rexxc/platform/unix/RexxCompiler.cpp"
-diff --git a/wasm/rxqueue-main.cpp b/wasm/rxqueue-main.cpp
++#include "../../../rexxc/platform/unix/RexxCompiler.cpp"
+diff --git a/utilities/rexx/platform/hosted/rxqueue-main.cpp b/utilities/rexx/platform/hosted/rxqueue-main.cpp
 new file mode 100644
-index 0000000..4395521
+index 0000000..50ec9c2
 --- /dev/null
-+++ b/wasm/rxqueue-main.cpp
++++ b/utilities/rexx/platform/hosted/rxqueue-main.cpp
 @@ -0,0 +1,43 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -3788,12 +3756,12 @@ index 0000000..4395521
 +/* is what the Node `rxqueue` launcher passes.                                   */
 +/*----------------------------------------------------------------------------*/
 +#define main orxWasmRxqueueMain
-+#include "../utilities/rxqueue/platform/unix/rxqueue.cpp"
-diff --git a/wasm/rxsubcom-main.cpp b/wasm/rxsubcom-main.cpp
++#include "../../../rxqueue/platform/unix/rxqueue.cpp"
+diff --git a/utilities/rexx/platform/hosted/rxsubcom-main.cpp b/utilities/rexx/platform/hosted/rxsubcom-main.cpp
 new file mode 100644
-index 0000000..2b6bbf4
+index 0000000..929f10f
 --- /dev/null
-+++ b/wasm/rxsubcom-main.cpp
++++ b/utilities/rexx/platform/hosted/rxsubcom-main.cpp
 @@ -0,0 +1,43 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -3837,4 +3805,36 @@ index 0000000..2b6bbf4
 +/* is what the Node `rxsubcom` launcher passes.                                   */
 +/*----------------------------------------------------------------------------*/
 +#define main orxWasmRxsubcomMain
-+#include "../utilities/rxsubcom/platform/unix/rxsubcom.cpp"
++#include "../../../rxsubcom/platform/unix/rxsubcom.cpp"
+diff --git a/utilities/rexx/platform/unix/rexx.cpp b/utilities/rexx/platform/unix/rexx.cpp
+index 3a9a327..77b4c97 100644
+--- a/utilities/rexx/platform/unix/rexx.cpp
++++ b/utilities/rexx/platform/unix/rexx.cpp
+@@ -55,6 +55,12 @@
+ 
+ #include <oorexxapi.h>
+ 
++
++#if defined(ORX_WASM)
++// the tools linked into the executable (RexxTools.cpp, platform/hosted)
++bool orxWasmTool(int argc, char **argv, int *rc);
++#endif
++
+ int main (int argc, char **argv) {
+     int   i;                             /* loop counter                      */
+     int   rc = 0;                        /* actually running program RC       */
+@@ -79,6 +85,14 @@ int main (int argc, char **argv) {
+     wholenumber_t overrideCount = 0;        // +1 one time (switch -o), -1 always=global (switch -og)
+     char          overrideString[512] = ""; // "::OPTIONS" directive string
+ 
++
++#if defined(ORX_WASM)
++    if (orxWasmTool(argc, argv, &rc))
++    {
++        return rc;
++    }
++#endif
++
+     for (i = 1; i < argc; i++) {         /* loop through the arguments        */
+                                          /* is this option a switch?          */
+         if (program_name == NULL && (*(cp=*(argv+i)) == '-')) {

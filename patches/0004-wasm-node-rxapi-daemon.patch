@@ -30,7 +30,7 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f82c0a..663ac2e 100644
+index dcdadf9..cb3b45b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -235,7 +235,7 @@ if (ORX_WASM)
@@ -1112,7 +1112,7 @@ index 0000000..79186a0
 +#endif
 +#endif
 diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
-index 67e2035..e431fe9 100644
+index 77ccf6d..c97d6b9 100644
 --- a/utilities/rexx/platform/hosted/RexxTools.cpp
 +++ b/utilities/rexx/platform/hosted/RexxTools.cpp
 @@ -21,6 +21,10 @@ int orxWasmRexxcMain(int argc, char **argv);
@@ -1141,7 +1141,7 @@ index 67e2035..e431fe9 100644
          {
              return true;
 diff --git a/wasm/README.md b/wasm/README.md
-index bd8e625..40a6843 100644
+index a5177a9..af6a5eb 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -45,9 +45,11 @@ sources in the `platform/emscripten` (Node and the browsers) and
@@ -1159,7 +1159,7 @@ index bd8e625..40a6843 100644
  * user identity: Emscripten has no passwd database, so `getpwnam()` and
    `getpwuid()` are wrapped to return the user the process runs as (the host
    user under Node, the synthetic user `wasm` in the browser), for `USERID()`,
-@@ -145,6 +147,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
+@@ -146,6 +148,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
  signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
  SIGQUIT (Ctrl-\) still ends the process.
  
@@ -1178,7 +1178,7 @@ index bd8e625..40a6843 100644
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 9fca32f..3593ad6 100755
+index bed11e2..d2de01e 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -37,13 +37,14 @@
@@ -1201,7 +1201,7 @@ index 9fca32f..3593ad6 100755
 @@ -87,7 +88,7 @@ SH
  }
  launcher rexx
- # multi-call tools of the same rexx.js/rexx.wasm (see wasm/rexxc-main.cpp)
+ # multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
 -for tool in rexxc; do
 +for tool in rexxc rxqueue rxsubcom; do
    launcher $tool --orx-wasm-$tool

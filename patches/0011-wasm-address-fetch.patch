@@ -37,7 +37,7 @@ qualify-node-cli.sh and web-api.py.  Not part of the posted RFE.
  create mode 100644 wasm/web/fetch.cls
 
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index d8c35ab..2b7a796 100755
+index fe58d28..1e6b55c 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -91,7 +91,7 @@ rm -rf "$OUT/parser" && cp -R "$SRC/extensions/parser/parser" "$OUT/parser"

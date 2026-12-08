@@ -31,12 +31,12 @@ command-line ooRexx that sees the host file system and environment
  .../emscripten/SysProcessEmscripten.hpp       |  25 +++
  common/platform/node/SysProcessNode.cpp       |  33 ++++
  .../platform/node/SystemCommandsNode.cpp      | 157 ++++++++++++++++++
- wasm/README.md                                |  30 +++-
+ wasm/README.md                                |  31 +++-
  wasm/build-node.sh                            |  93 +++++++++++
  wasm/build-wasm.sh                            |   4 +-
  wasm/node-pre.js                              | 101 +++++++++++
  wasm/tests/qualify-node-cli.sh                | 133 +++++++++++++++
- 10 files changed, 608 insertions(+), 6 deletions(-)
+ 10 files changed, 609 insertions(+), 6 deletions(-)
  create mode 100644 common/platform/emscripten/SysProcessEmscripten.hpp
  create mode 100644 common/platform/node/SysProcessNode.cpp
  create mode 100644 interpreter/platform/node/SystemCommandsNode.cpp
@@ -45,7 +45,7 @@ command-line ooRexx that sees the host file system and environment
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 31480ac..8f82c0a 100644
+index 700b1a1..dcdadf9 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -235,7 +235,7 @@ if (ORX_WASM)
@@ -352,7 +352,7 @@ index 0000000..0fccc45
 +    wasmNodeCommandResultCopy(which, buf);
 +}
 diff --git a/wasm/README.md b/wasm/README.md
-index 9ca9314..bd8e625 100644
+index 9ca9314..a5177a9 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -43,7 +43,8 @@ sources in the `platform/emscripten` (Node and the browsers) and
@@ -365,7 +365,7 @@ index 9ca9314..bd8e625 100644
  * no external rxapi daemon: the API server (external data queues, function
    and subcom registration, macrospace) is linked in and reached through an
    in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-@@ -122,6 +123,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
+@@ -122,6 +123,32 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
  finite select timeout/readiness, nonblocking EINPROGRESS completion,
  connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
  
@@ -378,7 +378,8 @@ index 9ca9314..bd8e625 100644
 +(`child_process.spawnSync` on the interpreter thread, so concurrent Rexx
 +threads can run commands; ADDRESS ... WITH redirection is supported).
 +`bin-node/rexx` and `bin-node/rexxc` are launchers; `rexxc` is a multi-call
-+entry of the same `rexx.js` (`wasm/rexxc-main.cpp`).  Error numbers seen by
++entry of the same `rexx.js`
++(`utilities/rexx/platform/hosted/rexxc-main.cpp`).  Error numbers seen by
 +Rexx programs (RC of CD, stream `ERROR:n`, SysMkDir, ...) are the Linux ones,
 +not the WASI ones of the Emscripten libc (`HOST_ERRNO`).
 +Next to `rexx.js` are the portable extension classes and the Rexx Parser
@@ -397,7 +398,7 @@ index 9ca9314..bd8e625 100644
  ## Browser status
  
  The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
-@@ -141,7 +167,7 @@ browser; see the limits below).
+@@ -141,7 +168,7 @@ browser; see the limits below).
  * UDP/datagram semantics are not qualified.
  * Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
    server can be addressed directly.
@@ -408,7 +409,7 @@ index 9ca9314..bd8e625 100644
    4,000; browser workers about 900 / 700 / 500 in Chromium, 1,300 / 900 / 700
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
 new file mode 100755
-index 0000000..9fca32f
+index 0000000..bed11e2
 --- /dev/null
 +++ b/wasm/build-node.sh
 @@ -0,0 +1,93 @@
@@ -500,7 +501,7 @@ index 0000000..9fca32f
 +  chmod +x "$OUT/$1"
 +}
 +launcher rexx
-+# multi-call tools of the same rexx.js/rexx.wasm (see wasm/rexxc-main.cpp)
++# multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
 +for tool in rexxc; do
 +  launcher $tool --orx-wasm-$tool
 +done

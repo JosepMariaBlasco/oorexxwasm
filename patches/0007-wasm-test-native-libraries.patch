@@ -35,10 +35,10 @@ natively (796 tests).  The standard builds are unchanged.
  create mode 100755 wasm/build-test.sh
 
 diff --git a/wasm/README.md b/wasm/README.md
-index f91934e..ad99663 100644
+index 995234d..3d20de6 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -265,6 +265,29 @@ API in headless Chromium (Python Playwright): output, interactive and fixed
+@@ -266,6 +266,29 @@ API in headless Chromium (Python Playwright): output, interactive and fixed
  stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
  trace and error marks, debug input.
  
@@ -69,7 +69,7 @@ index f91934e..ad99663 100644
  
  * WebSocket transport (browser, and the MEMFS build under Node): listening
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 688f2d5..64888ae 100755
+index 33b259e..c8cc78d 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -45,6 +45,8 @@

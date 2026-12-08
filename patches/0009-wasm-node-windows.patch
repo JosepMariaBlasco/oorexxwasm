@@ -54,7 +54,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2433495..14fda83 100644
+index bbd6e42..6e45ab3 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1020,6 +1020,7 @@ if (EMSCRIPTEN)
@@ -448,10 +448,10 @@ index 92ff4fa..26d983e 100644
      stringToUTF8(name, buf, size);
      return 1;
 diff --git a/wasm/README.md b/wasm/README.md
-index 01bb46f..5df0b97 100644
+index 3cc1c7d..6e7571d 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -175,6 +175,22 @@ host name and interface address come from `node:os`
+@@ -176,6 +176,22 @@ host name and interface address come from `node:os`
      ./wasm/build-node.sh /tmp/oorexx-wasm-build
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  
@@ -475,7 +475,7 @@ index 01bb46f..5df0b97 100644
  
  The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 2c7e933..d8c35ab 100755
+index 736e3b3..fe58d28 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -49,7 +49,8 @@
@@ -499,7 +499,7 @@ index 2c7e933..d8c35ab 100755
 +    "$1" "${2:+$2 }" > "$OUT/$1.cmd"
  }
  launcher rexx
- # multi-call tools of the same rexx.js/rexx.wasm (see wasm/rexxc-main.cpp)
+ # multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
 diff --git a/wasm/build-test.sh b/wasm/build-test.sh
 index 6d39774..b2e7383 100755
 --- a/wasm/build-test.sh
