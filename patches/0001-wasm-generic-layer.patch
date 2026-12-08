@@ -59,19 +59,22 @@ does as Unix does.
   case-insensitive and whether a signal ends a sleep;
 - a host whose file names, command shell or RexxAPI daemon are its own
   gives an object that answers for them, through a weak function too:
-  HostFileNames (orxWasmFileNames(): the directory delimiters, the list
-  separator, the root of a name, canonical names, the roots, ...),
+  HostFileNames (orxWasmFileNames(): the directory delimiters it takes
+  and the one it gives, the list separator, the root of a name,
+  canonical names, the roots, ...; SysFileSystem::PathDelimiter is then
+  the host's, set at start),
   HostShell (orxWasmShell(): the initial ADDRESS environment and how a
   command is run in it) and HostApiDaemon (orxWasmApiDaemon(): a server
   the host's processes share, with the one linked in as the fallback);
 - what a Windows host answers (SysFileSystemWindowsHost.cpp,
   SystemCommandsWindowsHost.cpp: windowsHostFileNames(),
-  windowsHostShell()), for any host that can run on one to give.
+  windowsHostShell()), for any host that can run on one to give: file
+  names as Windows writes them, with backslashes.
 ---
  CMakeLists.txt                                | 165 +++++++--
  common/platform/hosted/SysLibraryHosted.cpp   | 119 +++++++
  common/platform/hosted/SysLibraryHosted.hpp   |  27 ++
- common/platform/hosted/SysProcessHosted.cpp   | 315 ++++++++++++++++++
+ common/platform/hosted/SysProcessHosted.cpp   | 317 ++++++++++++++++++
  common/platform/hosted/SysThreadHosted.cpp    |  92 +++++
  common/platform/hosted/SysWasmHost.hpp        | 116 +++++++
  common/platform/unix/SysFile.hpp              |  10 +-
@@ -80,19 +83,20 @@ does as Unix does.
  common/platform/unix/SysProcess.hpp           |  14 +
  common/platform/unix/SysThread.cpp            |   6 +
  common/platform/unix/SysThread.hpp            |   4 +
- interpreter/classes/RexxInfoClass.cpp         |  16 +
+ interpreter/classes/RexxInfoClass.cpp         |  23 ++
  interpreter/package/PackageManager.cpp        |  75 +++++
  interpreter/package/PackageManager.hpp        |   9 +
- .../platform/hosted/SysFileSystemHosted.cpp   |  27 ++
- .../platform/hosted/SysFileSystemHosted.hpp   |  60 ++++
- .../hosted/SysFileSystemWindowsHost.cpp       | 254 ++++++++++++++
- .../platform/hosted/SystemCommandsHosted.cpp  | 149 +++++++++
+ .../platform/hosted/SysFileSystemHosted.cpp   |  34 ++
+ .../platform/hosted/SysFileSystemHosted.hpp   |  65 ++++
+ .../hosted/SysFileSystemWindowsHost.cpp       | 272 +++++++++++++++
+ .../platform/hosted/SystemCommandsHosted.cpp  | 149 ++++++++
  .../platform/hosted/SystemCommandsHosted.hpp  |  64 ++++
  .../hosted/SystemCommandsWindowsHost.cpp      |  90 +++++
  .../hosted/SystemInterpreterHosted.cpp        | 108 ++++++
  .../hosted/SystemInterpreterHosted.hpp        |  34 ++
  interpreter/platform/unix/MiscSystem.cpp      |  15 +
- interpreter/platform/unix/SysFileSystem.cpp   | 108 +++++-
+ interpreter/platform/unix/SysFileSystem.cpp   | 118 ++++++-
+ interpreter/platform/unix/SysFileSystem.hpp   |   4 +
  interpreter/platform/unix/SystemCommands.cpp  |  61 +++-
  .../platform/unix/SystemInterpreter.cpp       |  11 +
  interpreter/platform/unix/TimeSupport.cpp     |  11 +
@@ -111,7 +115,7 @@ does as Unix does.
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 43 files changed, 2575 insertions(+), 34 deletions(-)
+ 44 files changed, 2627 insertions(+), 35 deletions(-)
  create mode 100644 common/platform/hosted/SysLibraryHosted.cpp
  create mode 100644 common/platform/hosted/SysLibraryHosted.hpp
  create mode 100644 common/platform/hosted/SysProcessHosted.cpp
@@ -570,10 +574,10 @@ index 0000000..c9cf3ed
 +#endif
 diff --git a/common/platform/hosted/SysProcessHosted.cpp b/common/platform/hosted/SysProcessHosted.cpp
 new file mode 100644
-index 0000000..4a8dcf5
+index 0000000..3ccabcc
 --- /dev/null
 +++ b/common/platform/hosted/SysProcessHosted.cpp
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,317 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -835,7 +839,7 @@ index 0000000..4a8dcf5
 +/**
 + * The directory of the Rexx libraries, as the host gives it (SysWasmHost.hpp).
 + *
-+ * @return The directory with a trailing slash (never freed), or NULL if the
++ * @return The directory with a trailing delimiter (never freed), or NULL if the
 + *         host gives none or this file system cannot see it.
 + */
 +const char *SysProcess::hostLibraryLocation()
@@ -853,9 +857,11 @@ index 0000000..4a8dcf5
 +            if (location != NULL)
 +            {
 +                memcpy(location, resolved, len);
-+                if (len == 0 || location[len - 1] != '/')
++                // the delimiter the host ended its directory with
++                char delimiter = dir[strlen(dir) - 1] == '\\' ? '\\' : '/';
++                if (len == 0 || location[len - 1] != delimiter)
 +                {
-+                    location[len++] = '/';
++                    location[len++] = delimiter;
 +                }
 +                location[len] = '\0';
 +                free(resolved);
@@ -1314,7 +1320,7 @@ index 22ebea2..4470930 100644
      {
          struct timeval now;
 diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
-index 321271a..ce87072 100644
+index 321271a..dcaa2f5 100644
 --- a/interpreter/classes/RexxInfoClass.cpp
 +++ b/interpreter/classes/RexxInfoClass.cpp
 @@ -49,6 +49,9 @@
@@ -1353,6 +1359,20 @@ index 321271a..ce87072 100644
 +    }
 +#endif
      return pathSeparator;
+ }
+ 
+@@ -405,6 +421,13 @@ RexxString *RexxInfo::getPathSeparator()
+  */
+ RexxString *RexxInfo::getDirectorySeparator()
+ {
++#if defined(ORX_WASM)
++    // (as the path separator)
++    if (hostFileNames() != NULL)
++    {
++        return new_string(SysFileSystem::getSeparator());
++    }
++#endif
+     return directorySeparator;
  }
  
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
@@ -1486,10 +1506,10 @@ index ba5d8f2..2367e81 100644
  #endif
 diff --git a/interpreter/platform/hosted/SysFileSystemHosted.cpp b/interpreter/platform/hosted/SysFileSystemHosted.cpp
 new file mode 100644
-index 0000000..61ad111
+index 0000000..2e257ec
 --- /dev/null
 +++ b/interpreter/platform/hosted/SysFileSystemHosted.cpp
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,34 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1505,7 +1525,9 @@ index 0000000..61ad111
 + * SysFileSystemHosted.hpp.
 + */
 +
++#include "RexxCore.h"
 +#include "SysFileSystemHosted.hpp"
++#include "SysFileSystem.hpp"
 +
 +/**
 + * The host's file names, if they are not Unix names: asked once.
@@ -1517,12 +1539,17 @@ index 0000000..61ad111
 +    static HostFileNames *names = orxWasmFileNames != NULL ? orxWasmFileNames() : NULL;
 +    return names;
 +}
++
++
++// The directory delimiter of the names the interpreter gives: the host's,
++// if its file names are its own.
++char SysFileSystem::PathDelimiter = hostFileNames() != NULL ? *hostFileNames()->separator() : '/';
 diff --git a/interpreter/platform/hosted/SysFileSystemHosted.hpp b/interpreter/platform/hosted/SysFileSystemHosted.hpp
 new file mode 100644
-index 0000000..d7d550f
+index 0000000..9d19599
 --- /dev/null
 +++ b/interpreter/platform/hosted/SysFileSystemHosted.hpp
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,65 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1551,6 +1578,8 @@ index 0000000..d7d550f
 + public:
 +    // is c a directory delimiter?
 +    virtual bool isDelimiter(char c) = 0;
++    // the directory delimiter of the names the interpreter gives
++    virtual const char *separator() = 0;
 +    // what separates the entries of a list of paths
 +    virtual const char *listSeparator() = 0;
 +    // the length of what a name has before its directories (a drive); 0 if
@@ -1560,8 +1589,11 @@ index 0000000..d7d550f
 +    virtual const char *pathEnd(const char *name) = 0;
 +    // the home directory when HOME is not set, or NULL
 +    virtual const char *home() = 0;
-+    // a name as the host gives it, made a name of the interpreter's
++    // a name as the host gives it, made as the interpreter gives names
 +    virtual void fromHost(FileNameBuffer &name) = 0;
++    // a name a program gives, made one the platform's code can take apart
++    // (Unix delimiters, no ~)
++    virtual void forPlatform(FileNameBuffer &name) = 0;
 +    // SysFileSystem::canonicalizeName()
 +    virtual bool canonicalize(FileNameBuffer &name) = 0;
 +    // SysFileSystem::deleteDirectory()
@@ -1585,10 +1617,10 @@ index 0000000..d7d550f
 +#endif
 diff --git a/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
 new file mode 100644
-index 0000000..196e7e9
+index 0000000..b3e53ad
 --- /dev/null
 +++ b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,272 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1603,8 +1635,8 @@ index 0000000..196e7e9
 + * File names on a Windows host, for the hosts that can run on one (Node, a
 + * JVM): they give windowsHostFileNames() as their file names
 + * (SysFileSystemHosted.hpp).  The file system is then the host's, whose
-+ * names are Windows names: the interpreter takes them with forward slashes
-+ * (C:/dir/file, //server/share/file), accepts backslashes on input, and
++ * names are Windows names: the interpreter gives them as Windows does
++ * (C:\dir\file, \\server\share\file), takes them with either slash, and
 + * separates PATH lists with ';'.
 + */
 +
@@ -1624,6 +1656,7 @@ index 0000000..196e7e9
 + public:
 +    // '/' and also a backslash
 +    bool isDelimiter(char c) override { return c == '/' || c == '\\'; }
++    const char *separator() override { return "\\"; }
 +    // PATH lists are ;-separated (C: has a colon)
 +    const char *listSeparator() override { return ";"; }
 +    size_t rootLength(const char *name) override;
@@ -1631,6 +1664,7 @@ index 0000000..196e7e9
 +    // USERPROFILE (HOME only in some shells)
 +    const char *home() override { return getenv("USERPROFILE"); }
 +    void fromHost(FileNameBuffer &name) override;
++    void forPlatform(FileNameBuffer &name) override;
 +    bool canonicalize(FileNameBuffer &name) override;
 +    int removeDirectory(const char *name) override;
 +    // NTFS names are case-insensitive (by default)
@@ -1661,18 +1695,38 @@ index 0000000..196e7e9
 +}
 +
 +
-+/**
-+ * C:\\dir -> C:/dir
-+ */
-+void WindowsFileNames::fromHost(FileNameBuffer &name)
++// write every directory delimiter of a name as one of the two
++static void setDelimiters(FileNameBuffer &name, char slash)
 +{
 +    for (size_t i = 0; name.at(i) != '\0'; i++)
 +    {
-+        if (name.at(i) == '\\')
++        if (name.at(i) == '/' || name.at(i) == '\\')
 +        {
-+            name.at(i) = '/';
++            name.at(i) = slash;
 +        }
 +    }
++}
++
++
++/**
++ * C:/dir -> C:\dir
++ */
++void WindowsFileNames::fromHost(FileNameBuffer &name)
++{
++    setDelimiters(name, '\\');
++}
++
++
++/**
++ * C:\dir -> C:/dir, and ~ replaced by the home directory.
++ */
++void WindowsFileNames::forPlatform(FileNameBuffer &name)
++{
++    if (name.startsWith('~'))
++    {
++        SysFileSystem::resolveTilde(name);
++    }
++    setDelimiters(name, '/');
 +}
 +
 +
@@ -1701,10 +1755,10 @@ index 0000000..196e7e9
 +
 +
 +/**
-+ * canonicalizeName(): backslashes become forward slashes, the name
-+ * gets the current directory, or the current drive (\\dir), and . and .. are
-+ * removed after the root part (C: with its letter in upper case, or
-+ * //server/share): C:/dir/file.
++ * canonicalizeName(): the name gets the current directory, or the current
++ * drive (\dir), and . and .. are removed after the root part (C: with its
++ * letter in upper case, or \\server\share): C:\dir\file.  The work is done
++ * with forward slashes, as the platform's normalizePathName() wants them.
 + *
 + * @param name   The current working name.
 + *
@@ -1716,13 +1770,7 @@ index 0000000..196e7e9
 +    {
 +        return false;
 +    }
-+    for (size_t i = 0; name.at(i) != '\0'; i++)
-+    {
-+        if (name.at(i) == '\\')
-+        {
-+            name.at(i) = '/';
-+        }
-+    }
++    setDelimiters(name, '/');
 +
 +    FileNameBuffer full;
 +    size_t root = windowsRootLength(name);
@@ -1733,6 +1781,7 @@ index 0000000..196e7e9
 +        {
 +            return false;
 +        }
++        setDelimiters(current, '/');
 +        size_t currentRoot = windowsRootLength(current);
 +        if (root == 0 && name.startsWith('/'))
 +        {
@@ -1782,6 +1831,7 @@ index 0000000..196e7e9
 +        name.at(0) = (char)toupper((unsigned char)name.at(0));
 +    }
 +    name += rest;
++    setDelimiters(name, '\\');
 +    return true;
 +}
 +
@@ -1797,7 +1847,7 @@ index 0000000..196e7e9
 +
 +
 +/**
-+ * The drives, "C:/" and so on, each ending with a null.
++ * The drives, "C:\" and so on, each ending with a null.
 + */
 +int WindowsFileNames::roots(FileNameBuffer &roots)
 +{
@@ -1806,7 +1856,7 @@ index 0000000..196e7e9
 +    int count = 0;
 +    for (char drive = 'A'; drive <= 'Z'; drive++)
 +    {
-+        char root[4] = { drive, ':', '/', '\0' };
++        char root[4] = { drive, ':', '\\', '\0' };
 +        if (SysFileSystem::isDirectory(root))
 +        {
 +            memcpy(list + length, root, 4);
@@ -2352,10 +2402,10 @@ index 00cf8f4..6ea7c9a 100644
  }
  
 diff --git a/interpreter/platform/unix/SysFileSystem.cpp b/interpreter/platform/unix/SysFileSystem.cpp
-index 31ccfe0..fcbd241 100644
+index 31ccfe0..7068cfb 100644
 --- a/interpreter/platform/unix/SysFileSystem.cpp
 +++ b/interpreter/platform/unix/SysFileSystem.cpp
-@@ -68,6 +68,24 @@
+@@ -68,10 +68,30 @@
  #include "Utilities.hpp"
  #include "ActivityManager.hpp"
  #include "FileNameBuffer.hpp"
@@ -2380,7 +2430,13 @@ index 31ccfe0..fcbd241 100644
  
  const char SysFileSystem::EOF_Marker = 0x1A;
  const char *SysFileSystem::EOL_Marker = "\n";
-@@ -148,7 +166,7 @@ RexxString* SysFileSystem::extractDirectory(RexxString *file)
++#if !defined(ORX_WASM)
+ const char SysFileSystem::PathDelimiter = '/';
++#endif
+ const char SysFileSystem::NewLine = '\n';
+ const char SysFileSystem::CarriageReturn = '\r';
+ 
+@@ -148,7 +168,7 @@ RexxString* SysFileSystem::extractDirectory(RexxString *file)
      while (pathName < endPtr)
      {
          // find the first directory element?
@@ -2389,7 +2445,7 @@ index 31ccfe0..fcbd241 100644
          {
              // extract the directory information, including the final delimiter
              // and return as a string object.
-@@ -180,7 +198,7 @@ RexxString* SysFileSystem::extractExtension(RexxString *file)
+@@ -180,7 +200,7 @@ RexxString* SysFileSystem::extractExtension(RexxString *file)
      while (pathName < endPtr)
      {
          // find the first directory element?
@@ -2398,7 +2454,7 @@ index 31ccfe0..fcbd241 100644
          {
              return OREF_NULL;    // found a directory portion before an extension...we're extensionless
          }
-@@ -216,7 +234,7 @@ RexxString* SysFileSystem::extractFile(RexxString *file)
+@@ -216,7 +236,7 @@ RexxString* SysFileSystem::extractFile(RexxString *file)
      while (pathName < endPtr)
      {
          // find the first directory element?
@@ -2407,7 +2463,7 @@ index 31ccfe0..fcbd241 100644
          {
              // extract the directory information, including the final delimiter
              // and return as a string object.
-@@ -245,7 +263,7 @@ bool SysFileSystem::hasExtension(const char *name)
+@@ -245,7 +265,7 @@ bool SysFileSystem::hasExtension(const char *name)
      while (name < endPtr)
      {
          // find the first directory element?
@@ -2416,7 +2472,7 @@ index 31ccfe0..fcbd241 100644
          {
              return false;        // found a directory portion before an extension...we're extensionless
          }
-@@ -276,7 +294,14 @@ bool SysFileSystem::hasDirectory(const char *name)
+@@ -276,7 +296,14 @@ bool SysFileSystem::hasDirectory(const char *name)
      // Names starting with "./" or "../" are relative: like any other relative
      // name, they are searched for in every directory of the search order, so
      // that "../name" is looked for in the parent of each of them.
@@ -2432,7 +2488,7 @@ index 31ccfe0..fcbd241 100644
  }
  
  
-@@ -418,9 +443,11 @@ bool SysFileSystem::searchPath(const char *name, const char *path, FileNameBuffe
+@@ -418,9 +445,11 @@ bool SysFileSystem::searchPath(const char *name, const char *path, FileNameBuffe
      //
      // Most allocators let that pass unnoticed. OpenBSD's does not, and the test
      // suite died there with a SIGSEGV inside strchr called from this function.
@@ -2445,7 +2501,7 @@ index 31ccfe0..fcbd241 100644
          size_t subLength = (q == NULL) ? strlen(p) : (size_t)(q - p);
  
          // skip empty entries, the "::" in a path case
-@@ -479,12 +506,19 @@ bool SysFileSystem::resolveTilde(FileNameBuffer &name)
+@@ -479,12 +508,19 @@ bool SysFileSystem::resolveTilde(FileNameBuffer &name)
      // does it start with the user home marker?
      // this is the typical case.  This is a directory based off of
      // the current users home directory.
@@ -2466,7 +2522,7 @@ index 31ccfe0..fcbd241 100644
          // without HOME the name cannot be resolved, as for an unknown user
          if (home == NULL)
          {
-@@ -557,6 +591,13 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
+@@ -557,6 +593,13 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
          return false;
      }
  
@@ -2480,7 +2536,7 @@ index 31ccfe0..fcbd241 100644
      // does it start with the user home marker?
      if (name.startsWith('~'))
      {
-@@ -735,6 +776,12 @@ int SysFileSystem::deleteFile(const char *name)
+@@ -735,6 +778,12 @@ int SysFileSystem::deleteFile(const char *name)
   */
  int SysFileSystem::deleteDirectory(const char *name)
  {
@@ -2493,7 +2549,16 @@ index 31ccfe0..fcbd241 100644
      return remove(name) == 0 ? 0 : errno;
  }
  
-@@ -1214,6 +1261,12 @@ bool SysFileSystem::isCaseSensitive()
+@@ -1056,7 +1105,7 @@ bool SysFileSystem::isHidden(const char *name)
+     size_t length = strlen(name);
+     for (size_t index = length - 1; index > 0; index--)
+     {
+-        if (name[index] == '.' && (index > 0 && name[index - 1] == '/'))
++        if (name[index] == '.' && (index > 0 && isPathDelimiter(name[index - 1])))
+         {
+             return true;
+         }
+@@ -1214,6 +1263,12 @@ bool SysFileSystem::isCaseSensitive()
   */
  bool SysFileSystem::isCaseSensitive(const char *name)
  {
@@ -2506,7 +2571,7 @@ index 31ccfe0..fcbd241 100644
  #if defined HAVE_PC_CASE_SENSITIVE || defined HAVE_FS_CASEFOLD_FL
      AutoFree tmp = strdup(name);
  
-@@ -1277,6 +1330,12 @@ bool SysFileSystem::isCaseSensitive(const char *name)
+@@ -1277,6 +1332,12 @@ bool SysFileSystem::isCaseSensitive(const char *name)
   */
  int SysFileSystem::getRoots(FileNameBuffer &roots)
  {
@@ -2519,7 +2584,20 @@ index 31ccfe0..fcbd241 100644
      // just one root to return
      roots = "/";
      return 1;
-@@ -1301,6 +1360,12 @@ const char* SysFileSystem::getSeparator()
+@@ -1290,6 +1351,12 @@ int SysFileSystem::getRoots(FileNameBuffer &roots)
+  */
+ const char* SysFileSystem::getSeparator()
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->separator();
++    }
++#endif
+     return "/";
+ }
+ 
+@@ -1301,6 +1368,12 @@ const char* SysFileSystem::getSeparator()
   */
  const char* SysFileSystem::getPathSeparator()
  {
@@ -2532,7 +2610,7 @@ index 31ccfe0..fcbd241 100644
      return ":";
  }
  
-@@ -1329,6 +1394,12 @@ bool SysFileSystem::getCurrentDirectory(FileNameBuffer &directory)
+@@ -1329,6 +1402,12 @@ bool SysFileSystem::getCurrentDirectory(FileNameBuffer &directory)
      {
          if (getcwd(directory, directory.capacity()) != NULL)
          {
@@ -2545,7 +2623,7 @@ index 31ccfe0..fcbd241 100644
              return true;
          }
          // erange indicates the buffer was too small. Anything else is a
-@@ -1368,7 +1439,7 @@ bool SysFileSystem::setCurrentDirectory(const char *directory)
+@@ -1368,7 +1447,7 @@ bool SysFileSystem::setCurrentDirectory(const char *directory)
   */
  bool samePaths(const char *path1, const char *path2)
  {
@@ -2554,7 +2632,7 @@ index 31ccfe0..fcbd241 100644
  
      // realpath() gives a NULL return if the file does not exist. For this operation
      // at least one of the file must exist. If either does not exist, they cannot be bad.
-@@ -1377,7 +1448,7 @@ bool samePaths(const char *path1, const char *path2)
+@@ -1377,7 +1456,7 @@ bool samePaths(const char *path1, const char *path2)
          return false;
      }
  
@@ -2563,7 +2641,7 @@ index 31ccfe0..fcbd241 100644
  
      if (actualPath2 == NULL)
      {
-@@ -1762,6 +1833,12 @@ int SysFileSystem::moveFile(const char *fromFile, const char *toFile)
+@@ -1762,6 +1841,12 @@ int SysFileSystem::moveFile(const char *fromFile, const char *toFile)
   */
  const char* SysFileSystem::getPathEnd(const char *name)
  {
@@ -2576,7 +2654,7 @@ index 31ccfe0..fcbd241 100644
      return strrchr(name, PathDelimiter);             // find the last backslash in name
  }
  
-@@ -1776,6 +1853,13 @@ const char* SysFileSystem::getPathEnd(const char *name)
+@@ -1776,6 +1861,13 @@ const char* SysFileSystem::getPathEnd(const char *name)
   */
  const char* SysFileSystem::getPathStart(const char *name)
  {
@@ -2590,7 +2668,7 @@ index 31ccfe0..fcbd241 100644
      // this always starts with the name
      return name;
  }
-@@ -1788,6 +1872,12 @@ const char* SysFileSystem::getPathStart(const char *name)
+@@ -1788,6 +1880,12 @@ const char* SysFileSystem::getPathStart(const char *name)
   */
  bool SysFileSystem::getTemporaryPath(FileNameBuffer &temporary)
  {
@@ -2603,6 +2681,22 @@ index 31ccfe0..fcbd241 100644
      if (!SystemInterpreter::getEnvironmentVariable("TMPDIR", temporary))
      {
          temporary = "/tmp";
+diff --git a/interpreter/platform/unix/SysFileSystem.hpp b/interpreter/platform/unix/SysFileSystem.hpp
+index d4c7091..6874d2a 100644
+--- a/interpreter/platform/unix/SysFileSystem.hpp
++++ b/interpreter/platform/unix/SysFileSystem.hpp
+@@ -96,7 +96,11 @@ class SysFileSystem
+ 
+      static const char EOF_Marker;
+      static const char *EOL_Marker;    // the end-of-line marker
++#if defined(ORX_WASM)
++     static char PathDelimiter;        // directory path delimiter: the host's (platform/hosted)
++#else
+      static const char PathDelimiter;  // directory path delimiter
++#endif
+      static const char NewLine;
+      static const char CarriageReturn;
+ 
 diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
 index 9efdeeb..d614c7b 100644
 --- a/interpreter/platform/unix/SystemCommands.cpp
@@ -2814,7 +2908,7 @@ index 6bd2051..744623c 100644
  
  
 diff --git a/interpreter/runtime/RexxUtilCommon.cpp b/interpreter/runtime/RexxUtilCommon.cpp
-index 2434cb1..d05a672 100644
+index 2434cb1..523b2a1 100644
 --- a/interpreter/runtime/RexxUtilCommon.cpp
 +++ b/interpreter/runtime/RexxUtilCommon.cpp
 @@ -54,6 +54,9 @@
@@ -2835,7 +2929,7 @@ index 2434cb1..d05a672 100644
 +    // a host whose file names are its own (SysFileSystemHosted.hpp)
 +    if (hostFileNames() != NULL)
 +    {
-+        hostFileNames()->fromHost(fileSpec);
++        hostFileNames()->forPlatform(fileSpec);
 +    }
 +#endif
      // validate the file specification

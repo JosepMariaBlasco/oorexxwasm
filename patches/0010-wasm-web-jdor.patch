@@ -92,7 +92,7 @@ index 6a363ea..4482fca 100644
  
  
 diff --git a/wasm/README.md b/wasm/README.md
-index c153986..3d4ef41 100644
+index 5df0b97..69a69af 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -279,7 +279,81 @@ off, or changes the strings.

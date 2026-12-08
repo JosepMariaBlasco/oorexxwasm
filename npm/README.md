@@ -41,8 +41,8 @@ included, and so is the Rexx Parser and Highlighter (`parser.cls`), with its
 utilities: `rexx highlight.rex`, `rexx rexxcheck.rex` and
 `rexx fencedcode.rex`.
 
-On Windows, file names are Windows names written with forward slashes
-(`C:/Users/me/data.txt`; backslashes are accepted too), `PATH`-like lists
+On Windows, file names are Windows names (`C:\Users\me\data.txt`; forward
+slashes are accepted too), `PATH`-like lists
 are separated by `;`, environment variable names are not case-sensitive,
 and commands go to `cmd.exe`: the initial `ADDRESS` environment is `CMD`,
 as with ooRexx for Windows. Windows-only parts of ooRexx (OLE, ooDialog,

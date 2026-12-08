@@ -44,7 +44,7 @@ Applied in order on top of ooRexx SVN trunk **r13856** (the minimum)
 | 0006 | The browser runtime: `wasm/web/ooRexx.js`, one Web Worker per run, interactive stdin, output streams marked as plain / trace / error |
 | 0007 | Build variants with the test suite's native libraries linked in (`wasm/build-test.sh`), so the API test groups run under Node and in the browsers |
 | 0008 | `.JSObject`: JavaScript objects from Rexx (the worker's and the page's), events, Rexx objects in JavaScript, Rexx from the page |
-| 0009 | Node on Windows: Windows file names (written `C:/dir/file`), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
+| 0009 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
 | 0010 | `ADDRESS JDOR`: Rony G. Flatscher's JDOR drawing commands on the browser's canvas (an example environment) |
 | 0011 | `ADDRESS FETCH`: HTTP from Rexx commands (an example environment) |
 | 0012 | `ADDRESS DOM`: building and driving the page from Rexx commands (an example environment) |

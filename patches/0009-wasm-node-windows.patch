@@ -9,10 +9,13 @@ host (windowsHostFileNames() and windowsHostShell(), in the common
 layer's platform/hosted) and answers its other questions as Windows
 (nodeWindowsHost(), platform/node), so that the interpreter:
 
-- takes Windows file names written with forward slashes (C:/dir/file,
-  //server/share/dir), accepting backslashes on input
-  (WindowsFileNames::canonicalize, hasDirectory, getPathStart/End,
-  File~parent of C:/name), finds rexx.img next to rexx.js
+- gives file names as Windows does, with backslashes (C:\dir\file,
+  \\server\share\dir: DIRECTORY(), QUALIFY(), PARSE SOURCE, SysFileTree,
+  the File class, .RexxInfo; a command can take them as they are), and
+  takes them with either slash (WindowsFileNames::canonicalize,
+  hasDirectory, getPathStart/End); the File and RexxInfo directory
+  separators are asked at run time, as the path separators are; finds
+  rexx.img next to rexx.js
   (SysProcess::realPath through Node), and lists the drives as roots;
 - separates PATH-like lists with ';' (searchPath, getPathSeparator; the
   File and RexxInfo path separators are asked at run time, since the image
@@ -39,7 +42,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
  common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
  common/platform/node/SysProcessNode.hpp       | 21 +++++
- interpreter/RexxClasses/StreamClasses.orx     | 10 ++-
+ interpreter/RexxClasses/StreamClasses.orx     | 13 ++-
  .../platform/node/SysFileSystemNode.cpp       | 24 ++++++
  .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
  .../platform/node/SysNodeConnection.cpp       | 18 +++-
@@ -47,7 +50,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  wasm/build-node.sh                            |  8 +-
  wasm/build-test.sh                            |  6 ++
  wasm/node-pre.js                              | 75 +++++++++++++++-
- 12 files changed, 339 insertions(+), 23 deletions(-)
+ 12 files changed, 341 insertions(+), 24 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
@@ -64,7 +67,7 @@ index 95a97d1..6aff7d6 100644
              ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
  endif ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index a66febf..ec64206 100644
+index a66febf..6a03314 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
 +++ b/common/platform/emscripten/SysProcessEmscripten.cpp
 @@ -33,13 +33,21 @@
@@ -80,11 +83,11 @@ index a66febf..ec64206 100644
 -    if (lengthBytesUTF8(scriptDirectory) >= size) return 0;
 -    stringToUTF8(scriptDirectory, buf, size);
 +    var dir = scriptDirectory;
-+    // Windows: C:\dir\ -> C:/dir/ (see nodeWindowsHost(), platform/node).  No
-+    // backslashes in EM_JS code: the preprocessor passes them on as they are
++    // Windows: C:... or a share's name, as it is.  (No backslashes in EM_JS
++    // code: the preprocessor passes them on as they are)
 +    var win = process.platform === 'win32';
-+    if (win) dir = dir.split(String.fromCharCode(92)).join('/');
-+    if (dir.charAt(0) !== '/' && !(win && /^[A-Za-z]:/.test(dir) && dir.charAt(2) === '/'))
++    var bs = String.fromCharCode(92);
++    if (dir.charAt(0) !== '/' && !(win && (/^[A-Za-z]:/.test(dir) || dir.substr(0, 2) === bs + bs)))
 +    {
 +        return 0;
 +    }
@@ -94,7 +97,7 @@ index a66febf..ec64206 100644
  });
  
 diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
-index 2561b8e..c6c6731 100644
+index 2561b8e..f728f9e 100644
 --- a/common/platform/node/SysProcessNode.cpp
 +++ b/common/platform/node/SysProcessNode.cpp
 @@ -9,10 +9,11 @@
@@ -149,11 +152,11 @@ index 2561b8e..c6c6731 100644
 +}
 +
 +
-+// the host's realpath (Node's fs.realpathSync) with forward slashes, into buf
++// the host's realpath (Node's fs.realpathSync), into buf
 +EM_JS(int, wasmRealPath, (const char *name, char *buf, int size), {
 +    try
 +    {
-+        var r = require('fs').realpathSync(UTF8ToString(name)).split(String.fromCharCode(92)).join('/');
++        var r = require('fs').realpathSync(UTF8ToString(name));
 +        if (lengthBytesUTF8(r) >= size) return 0;
 +        stringToUTF8(r, buf, size);
 +        return 1;
@@ -225,22 +228,25 @@ index 0000000..7327b7c
 +
 +#endif
 diff --git a/interpreter/RexxClasses/StreamClasses.orx b/interpreter/RexxClasses/StreamClasses.orx
-index 9d38cfe..723c561 100644
+index 9d38cfe..b45a2c5 100644
 --- a/interpreter/RexxClasses/StreamClasses.orx
 +++ b/interpreter/RexxClasses/StreamClasses.orx
-@@ -551,7 +551,10 @@ return position
+@@ -550,8 +550,12 @@ return position
+ 
  ::method getSeparator private class external "LIBRARY REXX file_separator"
  ::method getPathSeparator private class external "LIBRARY REXX file_path_separator"
- ::constant separator (.File~getSeparator)
+-::constant separator (.File~getSeparator)
 -::constant pathSeparator (.File~getPathSeparator)
-+-- not a constant: the WebAssembly build's image is the same for every host,
-+-- and under Node on Windows the separator is ';' (see SysProcess.hpp)
++-- not constants: the WebAssembly build's image is the same for every host,
++-- and under Node on Windows the separators are '\' and ';'
++::method separator class external "LIBRARY REXX file_separator"
++::method separator external "LIBRARY REXX file_separator"
 +::method pathSeparator class external "LIBRARY REXX file_path_separator"
 +::method pathSeparator external "LIBRARY REXX file_path_separator"
  
  ::METHOD isCaseSensitive CLASS EXTERNAL 'LIBRARY REXX file_case_sensitive'
  ::METHOD listRoots CLASS EXTERNAL 'LIBRARY REXX file_list_roots'
-@@ -779,8 +782,9 @@ return position
+@@ -779,8 +783,9 @@ return position
    end
    else do
      -- this is the standard Unix /dir/file or Windows NT namespace d:\dir form
@@ -474,7 +480,7 @@ index 0988502..5266f59 100644
      stringToUTF8(name, buf, size);
      return 1;
 diff --git a/wasm/README.md b/wasm/README.md
-index 01bb46f..c153986 100644
+index 01bb46f..5df0b97 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -175,6 +175,22 @@ host name and interface address come from `node:os`
@@ -483,8 +489,8 @@ index 01bb46f..c153986 100644
  
 +The same `rexx.js` runs under Node on Windows (`nodeWindowsHost()`;
 +`bin-node/rexx.cmd` ... are its launchers there).  The interpreter then
-+takes Windows names written with forward slashes (`C:/dir/file`,
-+`//server/share/dir`; backslashes are accepted on input), separates `PATH`-like
++gives file names as Windows does (`C:\dir\file`, `\\server\share\dir`;
++`.File~separator` is `\`) and takes them with either slash, separates `PATH`-like
 +lists with `;` (`.File~pathSeparator`, `.RexxInfo~pathSeparator`), reads
 +environment variable names case-insensitively, and runs commands with `cmd.exe
 +/d /s /c` in the initial environment `CMD`, as ooRexx for Windows does; a
