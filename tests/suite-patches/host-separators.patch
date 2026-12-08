@@ -1,0 +1,30 @@
+Index: framework/OOREXXUNIT.CLS
+===================================================================
+--- framework/OOREXXUNIT.CLS	(revision 13856)
++++ framework/OOREXXUNIT.CLS	(working copy)
+@@ -86,20 +86,11 @@
+   -- define end-of-line chars
+   .local~ooRexxUnit.line.separator=.endOfLine
+ 
+-  -- Set the path and directory separator characters for the current OS. A select
+-  -- is used so that if the test suite needs to be run on an OS with different
+-  -- characters, it can easily be added here.
+-  select
+-    when .ooRexxUnit.OSName == "WINDOWS" then do
+-      .local~ooRexxUnit.directory.separator = '\'
+-      .local~ooRexxUnit.path.separator=";"
+-    end
+-    otherwise do
+-      .local~ooRexxUnit.directory.separator = '/'
+-      .local~ooRexxUnit.path.separator=":"
+-    end
+-  end
+-  -- End select
++  -- Set the path and directory separator characters: the file system's, as
++  -- the interpreter gives them, not the operating system's by its name (a
++  -- port that runs inside a host, on any system, has the host's).
++  .local~ooRexxUnit.directory.separator = .File~separator
++  .local~ooRexxUnit.path.separator = .File~pathSeparator
+ 
+   -- Put the default test result class into the environment.
+   .local~ooRexxUnit.default.TestResult.Class = .TestResult
