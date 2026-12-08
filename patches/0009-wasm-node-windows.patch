@@ -42,7 +42,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
  common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
  common/platform/node/SysProcessNode.hpp       | 21 +++++
- interpreter/RexxClasses/StreamClasses.orx     | 13 ++-
+ interpreter/RexxClasses/StreamClasses.orx     |  8 +-
  .../platform/node/SysFileSystemNode.cpp       | 24 ++++++
  .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
  .../platform/node/SysNodeConnection.cpp       | 18 +++-
@@ -50,7 +50,7 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  wasm/build-node.sh                            |  8 +-
  wasm/build-test.sh                            |  6 ++
  wasm/node-pre.js                              | 75 +++++++++++++++-
- 12 files changed, 341 insertions(+), 24 deletions(-)
+ 12 files changed, 338 insertions(+), 22 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
@@ -228,7 +228,7 @@ index 0000000..7327b7c
 +
 +#endif
 diff --git a/interpreter/RexxClasses/StreamClasses.orx b/interpreter/RexxClasses/StreamClasses.orx
-index 9d38cfe..b45a2c5 100644
+index 9d38cfe..1b75910 100644
 --- a/interpreter/RexxClasses/StreamClasses.orx
 +++ b/interpreter/RexxClasses/StreamClasses.orx
 @@ -550,8 +550,12 @@ return position
@@ -246,18 +246,6 @@ index 9d38cfe..b45a2c5 100644
  
  ::METHOD isCaseSensitive CLASS EXTERNAL 'LIBRARY REXX file_case_sensitive'
  ::METHOD listRoots CLASS EXTERNAL 'LIBRARY REXX file_list_roots'
-@@ -779,8 +783,9 @@ return position
-   end
-   else do
-     -- this is the standard Unix /dir/file or Windows NT namespace d:\dir form
--    -- the root part is either 1 character (/) or 3 characters (d:\)
--    root = (separator == "/")~?(1, 3)
-+    -- the root part is either 1 character (/) or 3 characters (d:\, or d:/
-+    -- in the WebAssembly build under Node on Windows)
-+    root = (separator == "/" & \(path~matchChar(2, ":") & path~left(1)~datatype("M")))~?(1, 3)
-   end
- 
-   sep = path~lastPos(separator)
 diff --git a/interpreter/platform/node/SysFileSystemNode.cpp b/interpreter/platform/node/SysFileSystemNode.cpp
 new file mode 100644
 index 0000000..b90e697
