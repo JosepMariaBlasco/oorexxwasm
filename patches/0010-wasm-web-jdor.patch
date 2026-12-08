@@ -92,10 +92,10 @@ index 6a363ea..4482fca 100644
  
  
 diff --git a/wasm/README.md b/wasm/README.md
-index 8c26083..bf79c95 100644
+index c153986..3d4ef41 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -274,7 +274,81 @@ off, or changes the strings.
+@@ -279,7 +279,81 @@ off, or changes the strings.
  isolated (see above).  `wasm/tests/web-api.py BIN_WEB` runs assertions over the
  API in headless Chromium (Python Playwright): output, interactive and fixed
  stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
@@ -178,7 +178,7 @@ index 8c26083..bf79c95 100644
  
  ## The test suite's API groups (`wasm/build-test.sh`)
  
-@@ -536,7 +610,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
+@@ -541,7 +615,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
    with EOPNOTSUPP under Node); native TCP servers need a WebSocket-facing
    endpoint/proxy; a real WebSocket server can be addressed directly.
  * UDP/datagram semantics are qualified only in the Node command-line build.
@@ -3288,7 +3288,7 @@ index 0000000..63aa1a9
 +  };
 +})();
 diff --git a/wasm/web-js.cpp b/wasm/web-js.cpp
-index 0424db3..513da18 100644
+index fdc311d..cde4475 100644
 --- a/wasm/web-js.cpp
 +++ b/wasm/web-js.cpp
 @@ -743,6 +743,7 @@ static RexxObjectPtr toRexx(RexxThreadContext *c, const std::string &s, size_t &

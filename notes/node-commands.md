@@ -61,7 +61,8 @@ SysFileXXX, RexxInfo, rexxc).
 ## 3. `.RexxInfo~executable` / `~libraryPath`
 
 Were `node` and .nil: `/proc/self/exe` is the node binary and there is no
-`dladdr`. Now (`common/platform/unix/SysProcess.cpp`) both come from
+`dladdr`. Now (`common/platform/emscripten/SysProcessEmscripten.cpp`,
+`common/platform/node/SysProcessNode.cpp`) both come from
 Emscripten's `scriptDirectory` (directory of `rexx.js`, Node only):
 executable = `<dir>/rexx` (the launcher), libraryPath = `<dir>/`, each only if
 the WASM file system can see it (NODERAWFS yes; MEMFS and browser → .nil).

@@ -19,7 +19,7 @@ macrospace seen by another interpreter could not work.
 
 - **Daemon** = the same `rexx.js`, started as `node rexx.js --orx-wasm-rxapi`
   (dispatched in `rexx.cpp`, `orxWasmRxapiMain()` in
-  `rexxapi/common/platform/unix/SysNodeConnection.cpp`). It runs the
+  `rexxapi/common/platform/node/SysNodeConnection.cpp`). It runs the
   unchanged `APIServer` (`initServer` + `listenForConnections`, one
   `APIServerThread` per connection), exactly like native rxapi's `main`.
 - **Transport**: Unix domain socket `<dir>/.ooRexx-5.3.0-wasm-<user>.service`

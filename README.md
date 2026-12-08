@@ -55,7 +55,12 @@ Applied in order on top of ooRexx SVN trunk **r13856** (the minimum)
 and adds what is WASI's alone); its code is in directories of its own,
 `platform/hosted`, that every such build compiles whatever its platform
 directory, and the platform's files call it under a short
-`#if defined(ORX_WASM)`. 0002 onwards are Emscripten's. 0001–0009
+`#if defined(ORX_WASM)`, without telling one host from another: where
+hosts differ, that layer asks the host (weak functions, and an object each
+for the file names, the command shell and the RexxAPI daemon), and it has
+what a Windows host answers too. 0002 onwards are Emscripten's; their
+platform code is in `platform/emscripten` (what Node and the browsers
+share) and `platform/node`, and `platform/unix` has none of it. 0001–0009
 are the port and `.JSObject`, which
 [`docs/ooRexx-WASM-and-JavaScript.md`](docs/ooRexx-WASM-and-JavaScript.md)
 specifies. 0010, 0011 and 0012 are example command environments built on

@@ -13,8 +13,10 @@ The code is in directories of its own, platform/hosted (under common/,
 interpreter/, rexxapi/common/ and utilities/rexx/), which every ORX_WASM
 build compiles whatever its platform directory (ORX_PLATFORM_DIR): the
 platforms that run inside a host share it.  The platform's files
-(platform/unix today) call it under a short #if defined(ORX_WASM), and
-keep no logic of this layer.
+(platform/unix today) call it under a short #if defined(ORX_WASM), keep
+no logic of this layer, and do not tell one host from another: where a
+host may differ they ask this layer, which asks the host and otherwise
+does as Unix does.
 
 - static librexx (linked --whole-archive, so the _rexx_init() constructor
   that creates the interpreter locks is kept) and librexxapi; no IPO (with
@@ -51,31 +53,56 @@ keep no logic of this layer.
   EXPORT and the others the interpreter handles itself) and the paths of
   .RexxInfo~executable and ~libraryPath, and the platform's name for
   PARSE SOURCE and .RexxInfo~platform (orxWasmPlatformName(): a module
-  may run on several hosts, and the image is made on another).
+  may run on several hosts, and the image is made on another), a finer
+  wall clock (orxWasmRealtime()), realpath() for file names that are not
+  Unix names (orxWasmRealPath()), whether environment names are
+  case-insensitive and whether a signal ends a sleep;
+- a host whose file names, command shell or RexxAPI daemon are its own
+  gives an object that answers for them, through a weak function too:
+  HostFileNames (orxWasmFileNames(): the directory delimiters, the list
+  separator, the root of a name, canonical names, the roots, ...),
+  HostShell (orxWasmShell(): the initial ADDRESS environment and how a
+  command is run in it) and HostApiDaemon (orxWasmApiDaemon(): a server
+  the host's processes share, with the one linked in as the fallback);
+- what a Windows host answers (SysFileSystemWindowsHost.cpp,
+  SystemCommandsWindowsHost.cpp: windowsHostFileNames(),
+  windowsHostShell()), for any host that can run on one to give.
 ---
- CMakeLists.txt                                | 161 ++++++++--
+ CMakeLists.txt                                | 165 +++++++--
  common/platform/hosted/SysLibraryHosted.cpp   | 119 +++++++
  common/platform/hosted/SysLibraryHosted.hpp   |  27 ++
- common/platform/hosted/SysProcessHosted.cpp   | 292 ++++++++++++++++++
- common/platform/hosted/SysThreadHosted.cpp    |  92 ++++++
- common/platform/hosted/SysWasmHost.hpp        |  95 ++++++
+ common/platform/hosted/SysProcessHosted.cpp   | 315 ++++++++++++++++++
+ common/platform/hosted/SysThreadHosted.cpp    |  92 +++++
+ common/platform/hosted/SysWasmHost.hpp        | 116 +++++++
  common/platform/unix/SysFile.hpp              |  10 +-
  common/platform/unix/SysLibrary.cpp           |  24 ++
- common/platform/unix/SysProcess.cpp           |  20 +-
- common/platform/unix/SysProcess.hpp           |  10 +
+ common/platform/unix/SysProcess.cpp           |  21 +-
+ common/platform/unix/SysProcess.hpp           |  14 +
  common/platform/unix/SysThread.cpp            |   6 +
  common/platform/unix/SysThread.hpp            |   4 +
- interpreter/classes/RexxInfoClass.cpp         |   5 +
+ interpreter/classes/RexxInfoClass.cpp         |  16 +
  interpreter/package/PackageManager.cpp        |  75 +++++
  interpreter/package/PackageManager.hpp        |   9 +
- .../platform/hosted/SystemCommandsHosted.cpp  | 136 ++++++++
- .../platform/hosted/SystemCommandsHosted.hpp  |  24 ++
- .../hosted/SystemInterpreterHosted.cpp        |  43 +++
+ .../platform/hosted/SysFileSystemHosted.cpp   |  27 ++
+ .../platform/hosted/SysFileSystemHosted.hpp   |  60 ++++
+ .../hosted/SysFileSystemWindowsHost.cpp       | 254 ++++++++++++++
+ .../platform/hosted/SystemCommandsHosted.cpp  | 149 +++++++++
+ .../platform/hosted/SystemCommandsHosted.hpp  |  64 ++++
+ .../hosted/SystemCommandsWindowsHost.cpp      |  90 +++++
+ .../hosted/SystemInterpreterHosted.cpp        | 108 ++++++
+ .../hosted/SystemInterpreterHosted.hpp        |  34 ++
  interpreter/platform/unix/MiscSystem.cpp      |  15 +
- interpreter/platform/unix/SystemCommands.cpp  |   8 +
+ interpreter/platform/unix/SysFileSystem.cpp   | 108 +++++-
+ interpreter/platform/unix/SystemCommands.cpp  |  61 +++-
+ .../platform/unix/SystemInterpreter.cpp       |  11 +
+ interpreter/platform/unix/TimeSupport.cpp     |  11 +
+ interpreter/runtime/RexxUtilCommon.cpp        |  10 +
  rexxapi/client/LocalMacroSpaceManager.cpp     |   8 +-
- .../platform/unix/SysLocalAPIManager.cpp      |  11 +
- .../platform/hosted/SysLoopbackConnection.cpp | 138 +++++++++
+ .../hosted/SysLocalAPIManagerHosted.cpp       |  90 +++++
+ .../platform/unix/SysLocalAPIManager.cpp      |   9 +
+ .../platform/unix/SysLocalAPIManager.hpp      |   7 +
+ .../platform/hosted/SysHostApiDaemon.hpp      |  38 +++
+ .../platform/hosted/SysLoopbackConnection.cpp | 138 ++++++++
  .../platform/hosted/SysLoopbackConnection.hpp |  47 +++
  rexxapi/server/APIServer.cpp                  |  41 +++
  rexxapi/server/APIServer.hpp                  |   3 +
@@ -84,15 +111,22 @@ keep no logic of this layer.
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 31 files changed, 1613 insertions(+), 23 deletions(-)
+ 43 files changed, 2575 insertions(+), 34 deletions(-)
  create mode 100644 common/platform/hosted/SysLibraryHosted.cpp
  create mode 100644 common/platform/hosted/SysLibraryHosted.hpp
  create mode 100644 common/platform/hosted/SysProcessHosted.cpp
  create mode 100644 common/platform/hosted/SysThreadHosted.cpp
  create mode 100644 common/platform/hosted/SysWasmHost.hpp
+ create mode 100644 interpreter/platform/hosted/SysFileSystemHosted.cpp
+ create mode 100644 interpreter/platform/hosted/SysFileSystemHosted.hpp
+ create mode 100644 interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
  create mode 100644 interpreter/platform/hosted/SystemCommandsHosted.cpp
  create mode 100644 interpreter/platform/hosted/SystemCommandsHosted.hpp
+ create mode 100644 interpreter/platform/hosted/SystemCommandsWindowsHost.cpp
  create mode 100644 interpreter/platform/hosted/SystemInterpreterHosted.cpp
+ create mode 100644 interpreter/platform/hosted/SystemInterpreterHosted.hpp
+ create mode 100644 rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp
+ create mode 100644 rexxapi/common/platform/hosted/SysHostApiDaemon.hpp
  create mode 100644 rexxapi/common/platform/hosted/SysLoopbackConnection.cpp
  create mode 100644 rexxapi/common/platform/hosted/SysLoopbackConnection.hpp
  create mode 100644 utilities/rexx/platform/hosted/RexxTools.cpp
@@ -101,7 +135,7 @@ keep no logic of this layer.
  create mode 100644 wasm/rxsubcom-main.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f38e14..2e3539b 100644
+index 8f38e14..45d69bc 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -202,16 +202,34 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
@@ -183,7 +217,7 @@ index 8f38e14..2e3539b 100644
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rexxapi_sources
-@@ -703,9 +733,25 @@ else ()
+@@ -703,9 +733,26 @@ else ()
              ${build_rexxapi_common_platform_dir}/SysCSStream.cpp)
  endif ()
  # Library definition
@@ -196,6 +230,7 @@ index 8f38e14..2e3539b 100644
 +  add_library(rexxapi STATIC
 +              ${common_rexxapi_sources}
 +              ${platform_rexxapi_sources}
++              ${build_rexxapi_client_dir}/platform/hosted/SysLocalAPIManagerHosted.cpp
 +              ${build_rexxapi_common_dir}/platform/hosted/SysLoopbackConnection.cpp
 +              ${build_rexxapi_server_dir}/APIServer.cpp
 +              ${build_rexxapi_server_dir}/APIServerInstance.cpp
@@ -212,19 +247,22 @@ index 8f38e14..2e3539b 100644
  # Include file definition
  target_include_directories(rexxapi PUBLIC
              ${build_rexxapi_client_dir}
-@@ -945,6 +991,11 @@ set (common_sources ${build_common_dir}/Utilities.cpp
+@@ -945,6 +992,14 @@ set (common_sources ${build_common_dir}/Utilities.cpp
              ${build_common_platform_dir}/SysProcess.cpp
              ${build_common_platform_dir}/SysSemaphore.cpp
              ${build_common_platform_dir}/SysThread.cpp)
 +if (ORX_WASM)
 +   list (APPEND common_sources ${hosted_common_sources})
-+   list (APPEND platform_sources ${build_interpreter_dir}/platform/hosted/SystemCommandsHosted.cpp
++   list (APPEND platform_sources ${build_interpreter_dir}/platform/hosted/SysFileSystemHosted.cpp
++            ${build_interpreter_dir}/platform/hosted/SysFileSystemWindowsHost.cpp
++            ${build_interpreter_dir}/platform/hosted/SystemCommandsHosted.cpp
++            ${build_interpreter_dir}/platform/hosted/SystemCommandsWindowsHost.cpp
 +            ${build_interpreter_dir}/platform/hosted/SystemInterpreterHosted.cpp)
 +endif ()
  set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
              ${build_runtime_dir}/Interpreter.cpp
              ${build_runtime_dir}/InterpreterInstance.cpp
-@@ -982,9 +1033,36 @@ else ()
+@@ -982,9 +1037,36 @@ else ()
  endif ()
  
  # Library definition
@@ -264,7 +302,7 @@ index 8f38e14..2e3539b 100644
  
  set (core_platform_classes ${build_interpreter_platform_dir}/PlatformObjects.orx)
  # Include file definition
-@@ -1037,6 +1115,15 @@ endif ()
+@@ -1037,6 +1119,15 @@ endif ()
  # have a rexx library target
  add_executable(rexx_exe ${build_utilities_rexx_dir}/rexx.cpp
                          ${platform_rexx_exe_sources})
@@ -280,7 +318,7 @@ index 8f38e14..2e3539b 100644
  # This allows the executable to have the same name as the library.
  SET_TARGET_PROPERTIES(rexx_exe
    PROPERTIES OUTPUT_NAME rexx)
-@@ -1061,7 +1148,21 @@ target_include_directories(rexx_exe PUBLIC
+@@ -1061,7 +1152,21 @@ target_include_directories(rexx_exe PUBLIC
              ${build_api_platform_dir}
              ${build_messages_dir})
  # Extra link library definitions
@@ -303,7 +341,7 @@ index 8f38e14..2e3539b 100644
  # Merge in extra manifestinformation on Windows
  if (WIN32)
  add_custom_command(TARGET rexx_exe POST_BUILD
-@@ -1091,7 +1192,17 @@ target_include_directories(rexximage PUBLIC
+@@ -1091,7 +1196,17 @@ target_include_directories(rexximage PUBLIC
              ${build_api_dir}
              ${build_api_platform_dir})
  # Extra link library definitions
@@ -322,7 +360,7 @@ index 8f38e14..2e3539b 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1138,10 +1249,17 @@ if (WIN32)
+@@ -1138,10 +1253,17 @@ if (WIN32)
  endif ()
  
  # Build the rexx.img file
@@ -344,7 +382,7 @@ index 8f38e14..2e3539b 100644
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
  install(PROGRAMS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img COMPONENT Core DESTINATION ${INSTALL_LIB_DIR} PERMISSIONS OWNER_EXECUTE GROUP_EXECUTE WORLD_EXECUTE OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
-@@ -1343,6 +1461,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
+@@ -1343,6 +1465,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(rxmath)
  
  #################### librxsock.so ################
@@ -355,7 +393,7 @@ index 8f38e14..2e3539b 100644
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rxsock_sources ${build_platform_dir}/verinfo.rc)
-@@ -1384,6 +1506,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
+@@ -1384,6 +1510,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
                            LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core)
  set_target_properties(oosockets PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(oosockets)
@@ -363,7 +401,7 @@ index 8f38e14..2e3539b 100644
  
  #################### librxregexp.so ################
  # additional source files required by specific platforms
-@@ -1449,7 +1572,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
+@@ -1449,7 +1576,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
  endif ()
  
  #################### liborxncurses.so ################
@@ -532,10 +570,10 @@ index 0000000..c9cf3ed
 +#endif
 diff --git a/common/platform/hosted/SysProcessHosted.cpp b/common/platform/hosted/SysProcessHosted.cpp
 new file mode 100644
-index 0000000..1f9a617
+index 0000000..4a8dcf5
 --- /dev/null
 +++ b/common/platform/hosted/SysProcessHosted.cpp
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,315 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -807,7 +845,7 @@ index 0000000..1f9a617
 +    char dir[PATH_MAX];
 +    if (orxWasmLibraryDirectory != NULL && orxWasmLibraryDirectory(dir, sizeof(dir)) && access(dir, F_OK) == 0)
 +    {
-+        char *resolved = realpath(dir, NULL);
++        char *resolved = realPath(dir);
 +        if (resolved != NULL)
 +        {
 +            size_t len = strlen(resolved);
@@ -827,6 +865,29 @@ index 0000000..1f9a617
 +        }
 +    }
 +    return NULL;
++}
++
++
++/**
++ * realpath() for the platform's code: the host's (SysWasmHost.hpp), if its
++ * file names are not what the C library's realpath() takes.
++ *
++ * @param name   The name to resolve.
++ *
++ * @return The resolved name (to be freed), or NULL if it does not exist.
++ */
++char *SysProcess::realPath(const char *name)
++{
++    if (orxWasmRealPath != NULL)
++    {
++        char buf[PATH_MAX];
++        int found = orxWasmRealPath(name, buf, sizeof(buf));
++        if (found >= 0)
++        {
++            return found ? strdup(buf) : NULL;
++        }
++    }
++    return realpath(name, NULL);
 +}
 diff --git a/common/platform/hosted/SysThreadHosted.cpp b/common/platform/hosted/SysThreadHosted.cpp
 new file mode 100644
@@ -928,10 +989,10 @@ index 0000000..fef7ba2
 +}
 diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
 new file mode 100644
-index 0000000..5b33342
+index 0000000..b1ffb84
 --- /dev/null
 +++ b/common/platform/hosted/SysWasmHost.hpp
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,116 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -971,6 +1032,7 @@ index 0000000..5b33342
 +#define WASM_CMD_OUTPUT     2      // collect the output (orxWasmCommandResultCopy(0))
 +#define WASM_CMD_ERROR      4      // collect the error output (orxWasmCommandResultCopy(1))
 +#define WASM_CMD_SAME       8      // OUTPUT and ERROR to the same target, interleaved
++#define WASM_CMD_VERBATIM  16      // Windows host: argv as it is (cmd.exe /s /c "...")
 +
 +// orxWasmCommandRun(): the host has no processes
 +#define WASM_CMD_NO_PROCESSES  (-100000)
@@ -1018,7 +1080,27 @@ index 0000000..5b33342
 + * at run time; NULL, or no function, is the name of the build's target.
 + */
 +const char *orxWasmPlatformName() __attribute__((weak));
++/**
++ * The wall clock, when the host has a finer one than the C library's: the
++ * seconds since the epoch and the nanoseconds of the current second.
++ */
++void orxWasmRealtime(long long *seconds, long long *nanoseconds) __attribute__((weak));
++/**
++ * realpath(), when the host's file names are not what the C library's takes:
++ * 1 and the resolved name in buf, 0 if the name does not exist or the result
++ * does not fit, -1 if the C library's realpath() is the one to use.
++ */
++int orxWasmRealPath(const char *name, char *buf, int size) __attribute__((weak));
++// 1 if the names of the host's environment variables are case-insensitive
++// (the environment then has them in upper case)
++int orxWasmEnvironmentCaseless() __attribute__((weak));
++// 0 if a signal of the host (orxWasmSignal(), below) does not end a sleep
++int orxWasmSignalEndsSleeps() __attribute__((weak));
 +}
++
++// A host whose file names, command shell or RexxAPI daemon are its own says
++// so through objects: HostFileNames (SysFileSystemHosted.hpp), HostShell
++// (SystemCommandsHosted.hpp), HostApiDaemon (SysHostApiDaemon.hpp).
 +
 +// The interpreter gives the host (SystemInterpreter.cpp):
 +//   int orxWasmSignal(int sig): what a native signal handler does for SIGINT,
@@ -1113,21 +1195,20 @@ index 78c6bee..a815887 100644
      {
          dlclose(libraryHandle);
 diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 69b1869..1cad356 100644
+index 69b1869..7fc2124 100644
 --- a/common/platform/unix/SysProcess.cpp
 +++ b/common/platform/unix/SysProcess.cpp
-@@ -75,6 +75,10 @@ const char *SysProcess::executableFullPath = NULL;
+@@ -75,6 +75,9 @@ const char *SysProcess::executableFullPath = NULL;
  // directory of our Rexx shared libraries
  const char *SysProcess::libraryLocation = NULL;
  
 +#if defined(ORX_WASM)
 +#include "SysWasmHost.hpp"
 +#endif
-+
  
  #ifdef HAVE_KERN_PROC_ARGV
  /**
-@@ -196,6 +200,15 @@ const char* SysProcess::getExecutableFullPath()
+@@ -196,6 +199,15 @@ const char* SysProcess::getExecutableFullPath()
      char path[PATH_MAX] = ""; // we have no valid path yet
      const char *path_p = path;
  
@@ -1143,15 +1224,19 @@ index 69b1869..1cad356 100644
      // run Darwin/Solaris/BSD-specific functions to retrieve the path
      // in some cases they may fail to retrieve a valid path (e. g. on
      // NetBSD where HAVE_KERN_PROC_PATHNAME is defined, sysctl succeeds,
-@@ -293,6 +306,7 @@ const char* SysProcess::getExecutableFullPath()
+@@ -293,9 +305,10 @@ const char* SysProcess::getExecutableFullPath()
          }
          path[bytes] = '\0'; // we must always add a trailing NUL
      }
 +#endif // ORX_WASM
  
      // this is the file location with any symbolic links resolved.
-     char *modulePath = realpath(path_p, NULL);
-@@ -320,7 +334,11 @@ const char* SysProcess::getLibraryLocation()
+-    char *modulePath = realpath(path_p, NULL);
++    char *modulePath = realPath(path_p);
+     if (modulePath == NULL)
+     {
+         return NULL;
+@@ -320,7 +333,11 @@ const char* SysProcess::getLibraryLocation()
          return libraryLocation;
      }
  
@@ -1165,10 +1250,18 @@ index 69b1869..1cad356 100644
      if (dladdr((void *)RexxCreateQueue, &dlInfo) == 0)
      {
 diff --git a/common/platform/unix/SysProcess.hpp b/common/platform/unix/SysProcess.hpp
-index d683ad9..0babde4 100644
+index d683ad9..ec80b5a 100644
 --- a/common/platform/unix/SysProcess.hpp
 +++ b/common/platform/unix/SysProcess.hpp
-@@ -62,6 +62,16 @@ class SysProcess
+@@ -47,6 +47,7 @@
+ 
+ #include <sys/types.h>
+ #include <unistd.h>
++#include <stdlib.h>
+ 
+ enum
+ {
+@@ -62,6 +63,19 @@ class SysProcess
           return (int)getpid();
       }
       static const char* getExecutableFullPath();
@@ -1178,9 +1271,12 @@ index d683ad9..0babde4 100644
 +     static int hostErrno(int e);    // (SysProcessHosted.cpp, platform/hosted)
 +     static int localErrno(int e);   // the reverse, e.g. for strerror()
 +     static const char* hostLibraryLocation();
++     // realpath() as the host does it (malloc'ed, NULL on failure)
++     static char *realPath(const char *name);
 +#else
 +     static inline int hostErrno(int e) { return e; }
 +     static inline int localErrno(int e) { return e; }
++     static inline char *realPath(const char *name) { return realpath(name, NULL); }
 +#endif
       static const char* getLibraryLocation();
       static void beep(int frequency, int duration);
@@ -1218,10 +1314,20 @@ index 22ebea2..4470930 100644
      {
          struct timeval now;
 diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
-index 321271a..3ea8aff 100644
+index 321271a..ce87072 100644
 --- a/interpreter/classes/RexxInfoClass.cpp
 +++ b/interpreter/classes/RexxInfoClass.cpp
-@@ -361,7 +361,12 @@ RexxString *RexxInfo::getInterpreterDate()
+@@ -49,6 +49,9 @@
+ #include "Interpreter.hpp"
+ #include "SystemInterpreter.hpp"
+ #include "SysProcess.hpp"
++#if defined(ORX_WASM)
++#include "SysFileSystemHosted.hpp"
++#endif
+ #include "ArrayClass.hpp"
+ #include "PackageClass.hpp"
+ 
+@@ -361,7 +364,12 @@ RexxString *RexxInfo::getInterpreterDate()
   */
  RexxString *RexxInfo::getPlatform()
  {
@@ -1233,6 +1339,21 @@ index 321271a..3ea8aff 100644
 +#endif
  }
  
+ 
+@@ -394,6 +402,14 @@ RexxString *RexxInfo::getFileEndOfLine()
+  */
+ RexxString *RexxInfo::getPathSeparator()
+ {
++#if defined(ORX_WASM)
++    // the image is made on the build host: a host whose file names are its
++    // own (SysFileSystemHosted.hpp) may separate lists with something else
++    if (hostFileNames() != NULL)
++    {
++        return new_string(SysFileSystem::getPathSeparator());
++    }
++#endif
+     return pathSeparator;
+ }
  
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
 index f74f858..182670f 100644
@@ -1363,12 +1484,371 @@ index ba5d8f2..2367e81 100644
  };
  
  #endif
+diff --git a/interpreter/platform/hosted/SysFileSystemHosted.cpp b/interpreter/platform/hosted/SysFileSystemHosted.cpp
+new file mode 100644
+index 0000000..61ad111
+--- /dev/null
++++ b/interpreter/platform/hosted/SysFileSystemHosted.cpp
+@@ -0,0 +1,27 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * File names on the platforms that run inside a host; see
++ * SysFileSystemHosted.hpp.
++ */
++
++#include "SysFileSystemHosted.hpp"
++
++/**
++ * The host's file names, if they are not Unix names: asked once.
++ *
++ * @return The names, or NULL.
++ */
++HostFileNames *hostFileNames()
++{
++    static HostFileNames *names = orxWasmFileNames != NULL ? orxWasmFileNames() : NULL;
++    return names;
++}
+diff --git a/interpreter/platform/hosted/SysFileSystemHosted.hpp b/interpreter/platform/hosted/SysFileSystemHosted.hpp
+new file mode 100644
+index 0000000..d7d550f
+--- /dev/null
++++ b/interpreter/platform/hosted/SysFileSystemHosted.hpp
+@@ -0,0 +1,60 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * File names on the platforms that run inside a host.  The platform's code
++ * (SysFileSystem) takes Unix names; a host whose file names are its own
++ * (Windows: drives, backslashes, ;-separated lists) answers for them here.
++ */
++
++#ifndef SysFileSystemHosted_Included
++#define SysFileSystemHosted_Included
++
++#include <stddef.h>
++
++class FileNameBuffer;
++
++class HostFileNames
++{
++ public:
++    // is c a directory delimiter?
++    virtual bool isDelimiter(char c) = 0;
++    // what separates the entries of a list of paths
++    virtual const char *listSeparator() = 0;
++    // the length of what a name has before its directories (a drive); 0 if
++    // it has nothing
++    virtual size_t rootLength(const char *name) = 0;
++    // the last directory delimiter of a name, or NULL
++    virtual const char *pathEnd(const char *name) = 0;
++    // the home directory when HOME is not set, or NULL
++    virtual const char *home() = 0;
++    // a name as the host gives it, made a name of the interpreter's
++    virtual void fromHost(FileNameBuffer &name) = 0;
++    // SysFileSystem::canonicalizeName()
++    virtual bool canonicalize(FileNameBuffer &name) = 0;
++    // SysFileSystem::deleteDirectory()
++    virtual int removeDirectory(const char *name) = 0;
++    // SysFileSystem::isCaseSensitive()
++    virtual bool isCaseSensitive(const char *name) = 0;
++    // SysFileSystem::getRoots()
++    virtual int roots(FileNameBuffer &roots) = 0;
++    // SysFileSystem::getTemporaryPath(); false: as the platform does it
++    virtual bool temporaryPath(FileNameBuffer &temporary) = 0;
++};
++
++// a host that has such names defines this (weak), and gives them or NULL
++HostFileNames *orxWasmFileNames() __attribute__((weak));
++// the host's file names, or NULL: Unix names
++HostFileNames *hostFileNames();
++// the file names of a Windows host, for the hosts that can run on one
++// (SysFileSystemWindowsHost.cpp)
++HostFileNames *windowsHostFileNames();
++
++#endif
+diff --git a/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
+new file mode 100644
+index 0000000..196e7e9
+--- /dev/null
++++ b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
+@@ -0,0 +1,254 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * File names on a Windows host, for the hosts that can run on one (Node, a
++ * JVM): they give windowsHostFileNames() as their file names
++ * (SysFileSystemHosted.hpp).  The file system is then the host's, whose
++ * names are Windows names: the interpreter takes them with forward slashes
++ * (C:/dir/file, //server/share/file), accepts backslashes on input, and
++ * separates PATH lists with ';'.
++ */
++
++#include "RexxCore.h"
++#include "SysFileSystemHosted.hpp"
++#include "SysFileSystem.hpp"
++#include "SystemInterpreter.hpp"
++#include "FileNameBuffer.hpp"
++#include <ctype.h>
++#include <errno.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++class WindowsFileNames : public HostFileNames
++{
++ public:
++    // '/' and also a backslash
++    bool isDelimiter(char c) override { return c == '/' || c == '\\'; }
++    // PATH lists are ;-separated (C: has a colon)
++    const char *listSeparator() override { return ";"; }
++    size_t rootLength(const char *name) override;
++    const char *pathEnd(const char *name) override;
++    // USERPROFILE (HOME only in some shells)
++    const char *home() override { return getenv("USERPROFILE"); }
++    void fromHost(FileNameBuffer &name) override;
++    bool canonicalize(FileNameBuffer &name) override;
++    int removeDirectory(const char *name) override;
++    // NTFS names are case-insensitive (by default)
++    bool isCaseSensitive(const char *name) override { return false; }
++    int roots(FileNameBuffer &roots) override;
++    bool temporaryPath(FileNameBuffer &temporary) override;
++};
++
++
++/**
++ * A drive letter: what FILESPEC('Drive') gives, "C:"; a name that has one is
++ * not searched for (C:file is relative to that drive's directory).
++ */
++size_t WindowsFileNames::rootLength(const char *name)
++{
++    return (isalpha((unsigned char)name[0]) && name[1] == ':') ? 2 : 0;
++}
++
++
++/**
++ * The last '/' or backslash.
++ */
++const char *WindowsFileNames::pathEnd(const char *name)
++{
++    const char *slash = strrchr(name, '/');
++    const char *backslash = strrchr(name, '\\');
++    return (backslash != NULL && (slash == NULL || backslash > slash)) ? backslash : slash;
++}
++
++
++/**
++ * C:\\dir -> C:/dir
++ */
++void WindowsFileNames::fromHost(FileNameBuffer &name)
++{
++    for (size_t i = 0; name.at(i) != '\0'; i++)
++    {
++        if (name.at(i) == '\\')
++        {
++            name.at(i) = '/';
++        }
++    }
++}
++
++
++/**
++ * The length of the root part of a name with forward slashes,
++ * "C:" or "//server/share"; 0 if it has none.
++ */
++static size_t windowsRootLength(const char *name)
++{
++    if (isalpha((unsigned char)name[0]) && name[1] == ':')
++    {
++        return 2;
++    }
++    if (name[0] == '/' && name[1] == '/' && name[2] != '/' && name[2] != '\0')
++    {
++        const char *server = strchr(name + 2, '/');
++        if (server == NULL)
++        {
++            return strlen(name);
++        }
++        const char *share = strchr(server + 1, '/');
++        return share == NULL ? strlen(name) : (size_t)(share - name);
++    }
++    return 0;
++}
++
++
++/**
++ * canonicalizeName(): backslashes become forward slashes, the name
++ * gets the current directory, or the current drive (\\dir), and . and .. are
++ * removed after the root part (C: with its letter in upper case, or
++ * //server/share): C:/dir/file.
++ *
++ * @param name   The current working name.
++ *
++ * @return true if this was valid enough to normalize.
++ */
++bool WindowsFileNames::canonicalize(FileNameBuffer &name)
++{
++    if (name.startsWith('~') && !SysFileSystem::resolveTilde(name))
++    {
++        return false;
++    }
++    for (size_t i = 0; name.at(i) != '\0'; i++)
++    {
++        if (name.at(i) == '\\')
++        {
++            name.at(i) = '/';
++        }
++    }
++
++    FileNameBuffer full;
++    size_t root = windowsRootLength(name);
++    if (root == 0 || (root == 2 && name.at(2) != '/'))
++    {
++        FileNameBuffer current;
++        if (!SysFileSystem::getCurrentDirectory(current))
++        {
++            return false;
++        }
++        size_t currentRoot = windowsRootLength(current);
++        if (root == 0 && name.startsWith('/'))
++        {
++            // \\dir: the root of the current drive
++            full.set(current, currentRoot);
++            full += name;
++        }
++        else if (root == 0)
++        {
++            full = current;
++            full += '/';
++            full += name;
++        }
++        // C:file: relative to the current directory if that is on drive C:,
++        // otherwise to C:'s root (Node keeps no directory per drive)
++        else if (currentRoot == 2 && toupper((unsigned char)current.at(0)) == toupper((unsigned char)name.at(0)))
++        {
++            full = current;
++            full += '/';
++            full += ((const char *)name) + 2;
++        }
++        else
++        {
++            full.set(name, 2);
++            full += '/';
++            full += ((const char *)name) + 2;
++        }
++    }
++    else
++    {
++        full = name;
++    }
++
++    root = windowsRootLength(full);
++    FileNameBuffer rest;
++    if (full.at(root) == '\0')
++    {
++        rest = "/";
++    }
++    else if (!SysFileSystem::normalizePathName(((const char *)full) + root, rest))
++    {
++        return false;
++    }
++    name.set(full, root);
++    if (root == 2)
++    {
++        name.at(0) = (char)toupper((unsigned char)name.at(0));
++    }
++    name += rest;
++    return true;
++}
++
++
++/**
++ * remove() tries unlink() first, which fails here with EPERM (not EISDIR)
++ * for a directory, and stops.
++ */
++int WindowsFileNames::removeDirectory(const char *name)
++{
++    return rmdir(name) == 0 ? 0 : errno;
++}
++
++
++/**
++ * The drives, "C:/" and so on, each ending with a null.
++ */
++int WindowsFileNames::roots(FileNameBuffer &roots)
++{
++    char list[26 * 4];
++    size_t length = 0;
++    int count = 0;
++    for (char drive = 'A'; drive <= 'Z'; drive++)
++    {
++        char root[4] = { drive, ':', '/', '\0' };
++        if (SysFileSystem::isDirectory(root))
++        {
++            memcpy(list + length, root, 4);
++            length += 4;
++            count++;
++        }
++    }
++    roots.set(list, length);
++    return count;
++}
++
++
++/**
++ * TMPDIR, else TEMP or TMP, as Windows programs do.
++ */
++bool WindowsFileNames::temporaryPath(FileNameBuffer &temporary)
++{
++    if (SystemInterpreter::getEnvironmentVariable("TMPDIR", temporary) ||
++        SystemInterpreter::getEnvironmentVariable("TEMP", temporary) ||
++        SystemInterpreter::getEnvironmentVariable("TMP", temporary))
++    {
++        SysFileSystem::canonicalizeName(temporary);
++        return true;
++    }
++    return false;
++}
++
++
++/**
++ * The file names of a Windows host.
++ */
++HostFileNames *windowsHostFileNames()
++{
++    static WindowsFileNames windowsFileNames;
++    return &windowsFileNames;
++}
 diff --git a/interpreter/platform/hosted/SystemCommandsHosted.cpp b/interpreter/platform/hosted/SystemCommandsHosted.cpp
 new file mode 100644
-index 0000000..f7f630a
+index 0000000..183793c
 --- /dev/null
 +++ b/interpreter/platform/hosted/SystemCommandsHosted.cpp
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,149 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1433,9 +1913,10 @@ index 0000000..f7f630a
 + * command runs as a process of the host (SysWasmHost.hpp), if it has any.
 + */
 +RexxObjectPtr hostCommandHandler(RexxExitContext *context, CSTRING commandString,
-+                                 char **argv, RexxIORedirectorContext *ioContext)
++                                 char **argv, RexxIORedirectorContext *ioContext,
++                                 bool verbatim)
 +{
-+    int flags = 0;
++    int flags = verbatim ? WASM_CMD_VERBATIM : 0;
 +    CSTRING inputBuffer = NULL;
 +    size_t inputLength = 0;
 +
@@ -1505,12 +1986,24 @@ index 0000000..f7f630a
 +    }
 +    return context->False();
 +}
++
++
++/**
++ * The host's shell, if it is not a Unix shell: asked once.
++ *
++ * @return The shell, or NULL.
++ */
++HostShell *hostShell()
++{
++    static HostShell *shell = orxWasmShell != NULL ? orxWasmShell() : NULL;
++    return shell;
++}
 diff --git a/interpreter/platform/hosted/SystemCommandsHosted.hpp b/interpreter/platform/hosted/SystemCommandsHosted.hpp
 new file mode 100644
-index 0000000..6818335
+index 0000000..7ecfa95
 --- /dev/null
 +++ b/interpreter/platform/hosted/SystemCommandsHosted.hpp
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,64 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1523,24 +2016,160 @@ index 0000000..6818335
 +/*----------------------------------------------------------------------------*/
 +/**
 + * External commands on the platforms that run inside a host: they run as
-+ * processes of the host, if it has any.
++ * processes of the host, if it has any, and through the host's shell.
 + */
 +
 +#ifndef SystemCommandsHosted_Included
 +#define SystemCommandsHosted_Included
 +
 +#include "oorexxapi.h"
++#include "Utilities.hpp"
 +
 +RexxObjectPtr hostCommandHandler(RexxExitContext *context, CSTRING commandString,
-+                                 char **argv, RexxIORedirectorContext *ioContext);
++                                 char **argv, RexxIORedirectorContext *ioContext,
++                                 bool verbatim);
++
++/**
++ * A host whose command shell is not a Unix shell (Windows: cmd.exe): what the
++ * platform's code asks about it.
++ */
++class HostShell
++{
++ public:
++    // the name of its address environment, the one a program starts in
++    virtual const char *name() = 0;
++    // is c the character that escapes the next one in a command's arguments?
++    virtual bool isEscape(char c) = 0;
++    // is a CD without a directory the shell's to run?
++    virtual bool runsBareCd() = 0;
++    /**
++     * How a command is run in one of the ioCommandHandler environments.
++     *
++     * @param environment The environment name ("", COMMAND, SYSTEM, a shell).
++     * @param command  The command.
++     * @param argv     The program and its arguments, filled in here.
++     * @param shell    Storage for a shell's name.
++     * @param shellSize Its size.
++     * @param line     Storage for a command line, allocated here.
++     * @param verbatim Set to true if argv goes to the host as it is.
++     *
++     * @return false if it cannot be run (no memory).
++     */
++    virtual bool command(const char *environment, const char *command, char **argv,
++                         char *shell, size_t shellSize, AutoFree &line, bool &verbatim) = 0;
++};
++
++// a host that has such a shell defines this (weak), and gives it or NULL
++HostShell *orxWasmShell() __attribute__((weak));
++// the host's shell, or NULL: a Unix shell
++HostShell *hostShell();
++// the shell of a Windows host, for the hosts that can run on one
++// (SystemCommandsWindowsHost.cpp)
++HostShell *windowsHostShell();
 +
 +#endif
+diff --git a/interpreter/platform/hosted/SystemCommandsWindowsHost.cpp b/interpreter/platform/hosted/SystemCommandsWindowsHost.cpp
+new file mode 100644
+index 0000000..46f87b3
+--- /dev/null
++++ b/interpreter/platform/hosted/SystemCommandsWindowsHost.cpp
+@@ -0,0 +1,90 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * The command shell of a Windows host, for the hosts that can run on one
++ * (Node, a JVM): they give windowsHostShell() as their shell
++ * (SystemCommandsHosted.hpp).
++ */
++
++#include "RexxCore.h"
++#include "SystemCommandsHosted.hpp"
++#include "Utilities.hpp"
++#include <stdlib.h>
++#include <string.h>
++
++/**
++ * The shell is cmd.exe, and commands go to it as with ooRexx for Windows,
++ * whose initial environment is CMD.
++ */
++class WindowsShell : public HostShell
++{
++ public:
++    const char *name() override { return "CMD"; }
++    // a backslash separates directories
++    bool isEscape(char c) override { return false; }
++    // a bare CD shows the directory, as cmd.exe does: cmd.exe runs it
++    bool runsBareCd() override { return true; }
++    bool command(const char *environment, const char *command, char **argv,
++                 char *shell, size_t shellSize, AutoFree &line, bool &verbatim) override;
++};
++
++
++/**
++ * CMD (and "", COMMAND, SYSTEM) is cmd.exe, called as Node and ooRexx for
++ * Windows call it, /d /s /c "command", with the command line passed on as
++ * it is; other shells (BASH from Git for Windows, ...) are looked for in
++ * PATH.
++ */
++bool WindowsShell::command(const char *environment, const char *command, char **argv,
++                           char *shell, size_t shellSize, AutoFree &line, bool &verbatim)
++{
++    if (strlen(environment) == 0 ||
++        Utilities::strCaselessCompare("cmd", environment) == 0 ||
++        Utilities::strCaselessCompare("command", environment) == 0 ||
++        Utilities::strCaselessCompare("system", environment) == 0)
++    {
++        const char *comspec = getenv("COMSPEC");
++        line = (char *)malloc(strlen(command) + 3);
++        if (line == NULL)
++        {
++            return false;
++        }
++        strcpy(line, "\"");
++        strcat(line, command);
++        strcat(line, "\"");
++        argv[0] = (char *)(comspec != NULL ? comspec : "cmd.exe");
++        argv[1] = (char *)"/d";
++        argv[2] = (char *)"/s";
++        argv[3] = (char *)"/c";
++        argv[4] = line;
++        argv[5] = NULL;
++        verbatim = true;
++        return true;
++    }
++    strncpy(shell, environment, shellSize - 1);
++    shell[shellSize - 1] = '\0';
++    Utilities::strlower(shell);
++    argv[0] = (char *)shell;
++    argv[1] = (char *)"-c";
++    argv[2] = (char *)command;
++    argv[3] = NULL;
++    return true;
++}
++
++
++/**
++ * The shell of a Windows host.
++ */
++HostShell *windowsHostShell()
++{
++    static WindowsShell windowsShell;
++    return &windowsShell;
++}
 diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.cpp b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
 new file mode 100644
-index 0000000..9a32cd2
+index 0000000..639c207
 --- /dev/null
 +++ b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,108 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1553,17 +2182,21 @@ index 0000000..9a32cd2
 +/*----------------------------------------------------------------------------*/
 +/**
 + * SystemInterpreter for the platforms that run inside a host: what the host
-+ * calls.
++ * calls, and what the platform's code asks of it.
 + */
 +
 +#include "RexxCore.h"
 +#include "SystemInterpreter.hpp"
++#include "SystemInterpreterHosted.hpp"
 +#include "Interpreter.hpp"
 +#include "GlobalNames.hpp"
++#include "FileNameBuffer.hpp"
++#include "Utilities.hpp"
 +#include "SysProcess.hpp"
 +#include "SysThread.hpp"
 +#include "SysWasmHost.hpp"
 +#include <signal.h>
++#include <time.h>
 +
 +/**
 + * WebAssembly has no signals.  The host catches SIGINT, SIGTERM and SIGHUP
@@ -1581,9 +2214,110 @@ index 0000000..9a32cd2
 +    RexxString *name = sig == SIGTERM ? GlobalNames::SIGTERM_STRING :
 +                       sig == SIGHUP ? GlobalNames::SIGHUP_STRING : GlobalNames::SIGINT_STRING;
 +    bool posted = Interpreter::haltAllActivities(name);
-+    SysThread::interruptSleeps();
++    // (on some hosts a signal does not end a sleep: Ctrl-C on Windows)
++    if (orxWasmSignalEndsSleeps == NULL || orxWasmSignalEndsSleeps())
++    {
++        SysThread::interruptSleeps();
++    }
 +    return posted ? 1 : 0;
 +}
++
++
++/**
++ * gettimeofday() for the platform's code: the host's clock (SysWasmHost.hpp)
++ * if it has a finer one than the C library's.
++ */
++void hostTimeOfDay(struct timeval *tv)
++{
++    if (orxWasmRealtime != NULL)
++    {
++        long long seconds;
++        long long nanoseconds;
++        orxWasmRealtime(&seconds, &nanoseconds);
++        tv->tv_sec = (time_t)seconds;
++        tv->tv_usec = (suseconds_t)(nanoseconds / 1000);
++        return;
++    }
++    gettimeofday(tv, NULL);
++}
++
++
++/**
++ * The nanoseconds since the epoch, from the same clock.
++ */
++int64_t hostNanosecondTicks()
++{
++    if (orxWasmRealtime != NULL)
++    {
++        long long seconds;
++        long long nanoseconds;
++        orxWasmRealtime(&seconds, &nanoseconds);
++        return (int64_t)seconds * 1000000000 + nanoseconds;
++    }
++    struct timespec time;
++    clock_gettime(CLOCK_REALTIME, &time);
++    return (int64_t)time.tv_sec * 1000000000 + time.tv_nsec;
++}
++
++
++/**
++ * The name of an environment variable as the host's environment has it.
++ *
++ * @param name   The name a program gives.
++ * @param upper  A buffer for the name in upper case.
++ *
++ * @return name, or upper if the host's names are case-insensitive.
++ */
++const char *hostEnvironmentName(const char *name, FileNameBuffer &upper)
++{
++    if (orxWasmEnvironmentCaseless == NULL || !orxWasmEnvironmentCaseless())
++    {
++        return name;
++    }
++    upper = name;
++    Utilities::strupper(upper);
++    return upper;
++}
+diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.hpp b/interpreter/platform/hosted/SystemInterpreterHosted.hpp
+new file mode 100644
+index 0000000..c4579a8
+--- /dev/null
++++ b/interpreter/platform/hosted/SystemInterpreterHosted.hpp
+@@ -0,0 +1,34 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SystemInterpreter for the platforms that run inside a host: what the
++ * platform's code asks, answered by the host (SysWasmHost.hpp) when it has
++ * an answer of its own.
++ */
++
++#ifndef SystemInterpreterHosted_Included
++#define SystemInterpreterHosted_Included
++
++#include <stdint.h>
++#include <sys/time.h>
++
++class FileNameBuffer;
++
++// gettimeofday(), from the host's clock if it has a finer one
++void hostTimeOfDay(struct timeval *tv);
++// the nanoseconds since the epoch, likewise
++int64_t hostNanosecondTicks();
++// the name of an environment variable as the host's environment has it:
++// name itself, or its copy in upper (in upper case) if the host's names are
++// case-insensitive
++const char *hostEnvironmentName(const char *name, FileNameBuffer &upper);
++
++#endif
 diff --git a/interpreter/platform/unix/MiscSystem.cpp b/interpreter/platform/unix/MiscSystem.cpp
 index 00cf8f4..6ea7c9a 100644
 --- a/interpreter/platform/unix/MiscSystem.cpp
@@ -1617,8 +2351,260 @@ index 00cf8f4..6ea7c9a 100644
      return ORX_SYS_STR;
  }
  
+diff --git a/interpreter/platform/unix/SysFileSystem.cpp b/interpreter/platform/unix/SysFileSystem.cpp
+index 31ccfe0..fcbd241 100644
+--- a/interpreter/platform/unix/SysFileSystem.cpp
++++ b/interpreter/platform/unix/SysFileSystem.cpp
+@@ -68,6 +68,24 @@
+ #include "Utilities.hpp"
+ #include "ActivityManager.hpp"
+ #include "FileNameBuffer.hpp"
++#include "SysProcess.hpp"
++#if defined(ORX_WASM)
++#include "SysFileSystemHosted.hpp"    // a host whose file names are its own (platform/hosted)
++#endif
++
++/**
++ * Is this a directory delimiter?
++ */
++static inline bool isPathDelimiter(char c)
++{
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->isDelimiter(c);
++    }
++#endif
++    return c == '/';
++}
+ 
+ const char SysFileSystem::EOF_Marker = 0x1A;
+ const char *SysFileSystem::EOL_Marker = "\n";
+@@ -148,7 +166,7 @@ RexxString* SysFileSystem::extractDirectory(RexxString *file)
+     while (pathName < endPtr)
+     {
+         // find the first directory element?
+-        if (*endPtr == '/')
++        if (isPathDelimiter(*endPtr))
+         {
+             // extract the directory information, including the final delimiter
+             // and return as a string object.
+@@ -180,7 +198,7 @@ RexxString* SysFileSystem::extractExtension(RexxString *file)
+     while (pathName < endPtr)
+     {
+         // find the first directory element?
+-        if (*endPtr == '/')
++        if (isPathDelimiter(*endPtr))
+         {
+             return OREF_NULL;    // found a directory portion before an extension...we're extensionless
+         }
+@@ -216,7 +234,7 @@ RexxString* SysFileSystem::extractFile(RexxString *file)
+     while (pathName < endPtr)
+     {
+         // find the first directory element?
+-        if (*endPtr == '/')
++        if (isPathDelimiter(*endPtr))
+         {
+             // extract the directory information, including the final delimiter
+             // and return as a string object.
+@@ -245,7 +263,7 @@ bool SysFileSystem::hasExtension(const char *name)
+     while (name < endPtr)
+     {
+         // find the first directory element?
+-        if (*endPtr == '/')
++        if (isPathDelimiter(*endPtr))
+         {
+             return false;        // found a directory portion before an extension...we're extensionless
+         }
+@@ -276,7 +294,14 @@ bool SysFileSystem::hasDirectory(const char *name)
+     // Names starting with "./" or "../" are relative: like any other relative
+     // name, they are searched for in every directory of the search order, so
+     // that "../name" is looked for in the parent of each of them.
+-    return name[0] == '~' || name[0] == '/';
++#if defined(ORX_WASM)
++    // a name with a root of the host's (a drive) is not searched for either
++    if (hostFileNames() != NULL && hostFileNames()->rootLength(name) > 0)
++    {
++        return true;
++    }
++#endif
++    return name[0] == '~' || isPathDelimiter(name[0]);
+ }
+ 
+ 
+@@ -418,9 +443,11 @@ bool SysFileSystem::searchPath(const char *name, const char *path, FileNameBuffe
+     //
+     // Most allocators let that pass unnoticed. OpenBSD's does not, and the test
+     // suite died there with a SIGSEGV inside strchr called from this function.
++    // (':', or what the host separates lists with)
++    const char listSeparator = *getPathSeparator();
+     for (const char *p = path; *p != '\0'; )
+     {
+-        const char *q = strchr(p, ':');
++        const char *q = strchr(p, listSeparator);
+         size_t subLength = (q == NULL) ? strlen(p) : (size_t)(q - p);
+ 
+         // skip empty entries, the "::" in a path case
+@@ -479,12 +506,19 @@ bool SysFileSystem::resolveTilde(FileNameBuffer &name)
+     // does it start with the user home marker?
+     // this is the typical case.  This is a directory based off of
+     // the current users home directory.
+-    if (name.at(1) == '\0' || name.at(1) == '/')
++    if (name.at(1) == '\0' || isPathDelimiter(name.at(1)))
+     {
+         // save everything after the first character
+         tempName = ((const char *)name) + 1;
+         // start with the home directory
+         const char *home = getenv("HOME");
++#if defined(ORX_WASM)
++        // a host may have the home directory elsewhere
++        if (home == NULL && hostFileNames() != NULL)
++        {
++            home = hostFileNames()->home();
++        }
++#endif
+         // without HOME the name cannot be resolved, as for an unknown user
+         if (home == NULL)
+         {
+@@ -557,6 +591,13 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
+         return false;
+     }
+ 
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->canonicalize(name);
++    }
++#endif
++
+     // does it start with the user home marker?
+     if (name.startsWith('~'))
+     {
+@@ -735,6 +776,12 @@ int SysFileSystem::deleteFile(const char *name)
+  */
+ int SysFileSystem::deleteDirectory(const char *name)
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->removeDirectory(name);
++    }
++#endif
+     return remove(name) == 0 ? 0 : errno;
+ }
+ 
+@@ -1214,6 +1261,12 @@ bool SysFileSystem::isCaseSensitive()
+  */
+ bool SysFileSystem::isCaseSensitive(const char *name)
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->isCaseSensitive(name);
++    }
++#endif
+ #if defined HAVE_PC_CASE_SENSITIVE || defined HAVE_FS_CASEFOLD_FL
+     AutoFree tmp = strdup(name);
+ 
+@@ -1277,6 +1330,12 @@ bool SysFileSystem::isCaseSensitive(const char *name)
+  */
+ int SysFileSystem::getRoots(FileNameBuffer &roots)
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->roots(roots);
++    }
++#endif
+     // just one root to return
+     roots = "/";
+     return 1;
+@@ -1301,6 +1360,12 @@ const char* SysFileSystem::getSeparator()
+  */
+ const char* SysFileSystem::getPathSeparator()
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->listSeparator();
++    }
++#endif
+     return ":";
+ }
+ 
+@@ -1329,6 +1394,12 @@ bool SysFileSystem::getCurrentDirectory(FileNameBuffer &directory)
+     {
+         if (getcwd(directory, directory.capacity()) != NULL)
+         {
++#if defined(ORX_WASM)
++            if (hostFileNames() != NULL)
++            {
++                hostFileNames()->fromHost(directory);
++            }
++#endif
+             return true;
+         }
+         // erange indicates the buffer was too small. Anything else is a
+@@ -1368,7 +1439,7 @@ bool SysFileSystem::setCurrentDirectory(const char *directory)
+  */
+ bool samePaths(const char *path1, const char *path2)
+ {
+-    AutoFree actualPath1 = realpath(path1, NULL);
++    AutoFree actualPath1 = SysProcess::realPath(path1);
+ 
+     // realpath() gives a NULL return if the file does not exist. For this operation
+     // at least one of the file must exist. If either does not exist, they cannot be bad.
+@@ -1377,7 +1448,7 @@ bool samePaths(const char *path1, const char *path2)
+         return false;
+     }
+ 
+-    AutoFree actualPath2 = realpath(path2, NULL);
++    AutoFree actualPath2 = SysProcess::realPath(path2);
+ 
+     if (actualPath2 == NULL)
+     {
+@@ -1762,6 +1833,12 @@ int SysFileSystem::moveFile(const char *fromFile, const char *toFile)
+  */
+ const char* SysFileSystem::getPathEnd(const char *name)
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->pathEnd(name);
++    }
++#endif
+     return strrchr(name, PathDelimiter);             // find the last backslash in name
+ }
+ 
+@@ -1776,6 +1853,13 @@ const char* SysFileSystem::getPathEnd(const char *name)
+  */
+ const char* SysFileSystem::getPathStart(const char *name)
+ {
++#if defined(ORX_WASM)
++    // after a root of the host's (a drive)
++    if (hostFileNames() != NULL)
++    {
++        return name + hostFileNames()->rootLength(name);
++    }
++#endif
+     // this always starts with the name
+     return name;
+ }
+@@ -1788,6 +1872,12 @@ const char* SysFileSystem::getPathStart(const char *name)
+  */
+ bool SysFileSystem::getTemporaryPath(FileNameBuffer &temporary)
+ {
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL && hostFileNames()->temporaryPath(temporary))
++    {
++        return true;
++    }
++#endif
+     if (!SystemInterpreter::getEnvironmentVariable("TMPDIR", temporary))
+     {
+         temporary = "/tmp";
 diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index 9efdeeb..e3c1e91 100644
+index 9efdeeb..d614c7b 100644
 --- a/interpreter/platform/unix/SystemCommands.cpp
 +++ b/interpreter/platform/unix/SystemCommands.cpp
 @@ -59,6 +59,10 @@
@@ -1632,17 +2618,105 @@ index 9efdeeb..e3c1e91 100644
  
  #include "RexxInternalApis.h"
  #include <sys/types.h>
-@@ -888,6 +892,9 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+@@ -196,6 +200,13 @@ public:
+  */
+ RexxString *SystemInterpreter::getDefaultAddressName()
+ {
++#if defined(ORX_WASM)
++    // a host whose shell is not a Unix shell: its environment
++    if (hostShell() != NULL)
++    {
++        return new_string(hostShell()->name());
++    }
++#endif
+     return GlobalNames::INITIALADDRESS;
+ }
+ 
+@@ -300,6 +311,22 @@ char *expandExportValue(const char *value)
+ }
+ 
+ 
++/**
++ * Is this the character that escapes the next one in a command's arguments?
++ */
++static inline bool isEscape(char c)
++{
++#if defined(ORX_WASM)
++    // a host whose shell is not a Unix shell says (platform/hosted)
++    if (hostShell() != NULL)
++    {
++        return hostShell()->isEscape(c);
++    }
++#endif
++    return c == '\\';
++}
++
++
+ /* Handle "export" command in same process */
+ bool sys_process_export(RexxExitContext *context, const char * cmd, RexxObjectPtr &rc, int flag)
+ {
+@@ -480,7 +507,7 @@ char *unquote(const char *s)
+             *u++ = *s;
+             escape = false;
+         }
+-        else if ( c == '\\' )
++        else if ( isEscape(c) )
+         {
+             escape = true;
+         }
+@@ -512,6 +539,13 @@ bool sys_process_cd(RexxExitContext *context, const char * cmd, RexxObjectPtr rc
+     }
+     if ((!*st) || (strlen(cmd) == 2))
+     {
++#if defined(ORX_WASM)
++        // a host whose shell is not a Unix shell may give a bare CD a meaning
++        if (hostShell() != NULL && hostShell()->runsBareCd())
++        {
++            return false;
++        }
++#endif
+         home_dir = getenv("HOME");
+         if (!home_dir)
+         {
+@@ -847,6 +881,10 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+ 
+     CSTRING environment = context->CString(address);
+     CSTRING commandString = context->CString(command);
++#if defined(ORX_WASM)
++    AutoFree hostLine;                 // what a host's shell is given
++    bool verbatim = false;             // and whether as it is
++#endif
+ 
+     if (Utilities::strCaselessCompare("path", environment) == 0)
+     {   // For the no-shell "direct" environment we need to break the command
+@@ -863,6 +901,16 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+             argv[1] = NULL;
+         }
+     }
++#if defined(ORX_WASM)
++    // a host whose shell is not a Unix shell says how the command is run
++    else if (hostShell() != NULL)
++    {
++        if (!hostShell()->command(environment, commandString, argv, shell, sizeof(shell), hostLine, verbatim))
++        {
++            return ErrorFailure(context, commandString);
++        }
++    }
++#endif
+     else
+     {   // Set up the full path to the requested shell.
+         strcpy(shell, SYSSHELLPATH);
+@@ -888,6 +936,9 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
          argv[3] = NULL;
      }
  
 +#if defined(ORX_WASM)
-+    return hostCommandHandler(context, commandString, argv, ioContext);
++    return hostCommandHandler(context, commandString, argv, ioContext, verbatim);
 +#else
      if (ioContext->IsRedirectionRequested())
      {
          InputWriterThread inputThread; // separate thread if we need to write INPUT
-@@ -1083,6 +1090,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
+@@ -1083,6 +1134,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
          return NULLOBJECT;
      }
      return context->False(); // zero return code
@@ -1650,6 +2724,123 @@ index 9efdeeb..e3c1e91 100644
  }
  
  
+@@ -1100,6 +1152,13 @@ void SysInterpreterInstance::registerCommandHandlers(InterpreterInstance *_insta
+     _instance->addCommandHandler("",        (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
+     _instance->addCommandHandler("COMMAND", (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
+     _instance->addCommandHandler("SYSTEM",  (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
++#if defined(ORX_WASM)
++    // a host whose shell is not a Unix shell: its environment
++    if (hostShell() != NULL)
++    {
++        _instance->addCommandHandler(hostShell()->name(), (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
++    }
++#endif
+ 
+     // The command handlers for shells other than "sh" will only work
+     // if a shell with this named is installed on the system
+diff --git a/interpreter/platform/unix/SystemInterpreter.cpp b/interpreter/platform/unix/SystemInterpreter.cpp
+index cf4bffa..a59f677 100644
+--- a/interpreter/platform/unix/SystemInterpreter.cpp
++++ b/interpreter/platform/unix/SystemInterpreter.cpp
+@@ -43,6 +43,9 @@
+ #include "Interpreter.hpp"
+ #include "GlobalNames.hpp"
+ #include "FileNameBuffer.hpp"
++#if defined(ORX_WASM)
++#include "SystemInterpreterHosted.hpp"   // the host's names (platform/hosted)
++#endif
+ 
+ sigset_t SystemInterpreter::oldmask;
+ sigset_t SystemInterpreter::newmask;
+@@ -177,6 +180,10 @@ void SystemInterpreter::liveGeneral(MarkReason reason)
+  */
+ bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuffer &buffer)
+ {
++#if defined(ORX_WASM)
++    FileNameBuffer upper;
++    variable = hostEnvironmentName(variable, upper);
++#endif
+     const char *value = getenv(variable);
+     if (value != NULL)
+     {
+@@ -198,6 +205,10 @@ bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuf
+  */
+ void SystemInterpreter::setEnvironmentVariable(const char *variableName, const char *value)
+ {
++#if defined(ORX_WASM)
++    FileNameBuffer upper;
++    variableName = hostEnvironmentName(variableName, upper);
++#endif
+     // A NULL value is an unset operation
+     if (value == NULL)
+     {
+diff --git a/interpreter/platform/unix/TimeSupport.cpp b/interpreter/platform/unix/TimeSupport.cpp
+index 6bd2051..744623c 100644
+--- a/interpreter/platform/unix/TimeSupport.cpp
++++ b/interpreter/platform/unix/TimeSupport.cpp
+@@ -44,13 +44,20 @@
+ #include "IntegerClass.hpp"
+ #include "RexxDateTime.hpp"
+ #include "SystemInterpreter.hpp"
++#if defined(ORX_WASM)
++#include "SystemInterpreterHosted.hpp"   // the host's clock (platform/hosted)
++#endif
+ 
+ 
+ void SystemInterpreter::getCurrentTime(RexxDateTime *Date )
+ {
+     struct tm *SystemDate;               /* system date structure ptr  */
+     struct timeval tv;
++#if defined(ORX_WASM)
++    hostTimeOfDay(&tv);
++#else
+     gettimeofday(&tv, NULL);
++#endif
+ 
+ #ifdef AIX
+     struct tm SD;                        /* system date area           */
+@@ -103,9 +110,13 @@ void SystemInterpreter::getCurrentTime(RexxDateTime *Date )
+  */
+ int64_t SystemInterpreter::getNanosecondTicks()
+ {
++#if defined(ORX_WASM)
++    return hostNanosecondTicks();
++#else
+     struct timespec time;
+     clock_gettime(CLOCK_REALTIME, &time);
+     return (int64_t)time.tv_sec * 1000000000 + time.tv_nsec;
++#endif
+ }
+ 
+ 
+diff --git a/interpreter/runtime/RexxUtilCommon.cpp b/interpreter/runtime/RexxUtilCommon.cpp
+index 2434cb1..d05a672 100644
+--- a/interpreter/runtime/RexxUtilCommon.cpp
++++ b/interpreter/runtime/RexxUtilCommon.cpp
+@@ -54,6 +54,9 @@
+ #include "ExternalFileBuffer.hpp"
+ #include "SysFile.hpp"
+ #include "SysFileSystem.hpp"
++#if defined(ORX_WASM)
++#include "SysFileSystemHosted.hpp"
++#endif
+ #include "SystemInterpreter.hpp"
+ #include "Utilities.hpp"
+ #include "Numerics.hpp"
+@@ -314,6 +317,13 @@ TreeFinder::TreeFinder(RexxCallContext *c, const char *f, RexxObjectPtr sa, cons
+ {
+     // save the initial file spec
+     fileSpec = f;
++#if defined(ORX_WASM)
++    // a host whose file names are its own (SysFileSystemHosted.hpp)
++    if (hostFileNames() != NULL)
++    {
++        hostFileNames()->fromHost(fileSpec);
++    }
++#endif
+     // validate the file specification
+     validateFileSpec();
+     // process the SysFileTreeOptions
 diff --git a/rexxapi/client/LocalMacroSpaceManager.cpp b/rexxapi/client/LocalMacroSpaceManager.cpp
 index 6a5a342..75847b9 100644
 --- a/rexxapi/client/LocalMacroSpaceManager.cpp
@@ -1677,31 +2868,118 @@ index 6a5a342..75847b9 100644
  
          ManagedRxstring sourceData;
          readRxstringFromFile(fileInst, sourceData, (size_t)fsize);
+diff --git a/rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp b/rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp
+new file mode 100644
+index 0000000..2be37f5
+--- /dev/null
++++ b/rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp
+@@ -0,0 +1,90 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SysLocalAPIManager for the platforms that run inside a host: the server is
++ * the host's daemon (SysHostApiDaemon.hpp), if it has one and it can be
++ * reached, or else the one linked in (SysLoopbackConnection.hpp).
++ */
++
++#include "LocalAPIManager.hpp"
++#include "SysLocalAPIManager.hpp"
++#include "SysLoopbackConnection.hpp"
++#include "SysHostApiDaemon.hpp"
++
++// use the server linked in instead of the host's daemon (there is none,
++// ORX_WASM_RXAPI=inprocess, or the daemon could not be started or reached)
++bool SysLocalAPIManager::useInProcessServer = false;
++
++// the host's daemon, or NULL
++static HostApiDaemon *hostDaemon()
++{
++    static HostApiDaemon *daemon = orxWasmApiDaemon != NULL ? orxWasmApiDaemon() : NULL;
++    return daemon;
++}
++
++
++/**
++ * Give up on the daemon and switch to the server linked in.
++ *
++ * @return true if this is a change (the caller can retry the connection).
++ */
++bool SysLocalAPIManager::fallBackToInProcessServer()
++{
++    if (useInProcessServer)
++    {
++        return false;
++    }
++    if (hostDaemon() != NULL)
++    {
++        hostDaemon()->trace("fallback to the in-process server");
++    }
++    useInProcessServer = true;
++    return true;
++}
++
++
++/**
++ * startServerProcess() here: launch the host's daemon (under Node, `rexx.js
++ * --orx-wasm-rxapi` detached); where there cannot be one, or if that fails,
++ * use the server linked in.
++ */
++void SysLocalAPIManager::hostStartServer()
++{
++    if (hostDaemon() == NULL)
++    {
++        throw new ServiceException(API_FAILURE, "rxapi service is unavailable in the WASM profile");
++    }
++    if (useInProcessServer || !hostDaemon()->available() || !hostDaemon()->start())
++    {
++        useInProcessServer = true;
++    }
++}
++
++
++/**
++ * newClientConnection() here.
++ *
++ * @return A connection to the host's daemon or to the server linked in.
++ */
++ApiConnection *SysLocalAPIManager::hostNewClientConnection()
++{
++    if (hostDaemon() == NULL || useInProcessServer || !hostDaemon()->available())
++    {
++        // no daemon (a browser, or the fallback): the server linked in
++        return new SysLoopbackConnection();
++    }
++    ApiConnection *connection = hostDaemon()->connect();
++    if (connection == NULL)
++    {
++        throw new ServiceException(CONNECTION_FAILURE, "Failure connecting to rxapi server");
++    }
++    return connection;
++}
 diff --git a/rexxapi/client/platform/unix/SysLocalAPIManager.cpp b/rexxapi/client/platform/unix/SysLocalAPIManager.cpp
-index d7f16d3..21402b3 100644
+index d7f16d3..f461c06 100644
 --- a/rexxapi/client/platform/unix/SysLocalAPIManager.cpp
 +++ b/rexxapi/client/platform/unix/SysLocalAPIManager.cpp
-@@ -49,6 +49,9 @@
- #include <signal.h>
- #include <sys/types.h>
- #include "SysProcess.hpp"
-+#if defined(ORX_WASM)
-+#include "SysLoopbackConnection.hpp"
-+#endif
- 
- #ifdef AIX
- extern "C"
-@@ -73,6 +76,9 @@ int _rexxapi_fini()
+@@ -73,6 +73,10 @@ int _rexxapi_fini()
   */
  void SysLocalAPIManager::startServerProcess()
  {
 +#if defined(ORX_WASM)
-+    throw new ServiceException(API_FAILURE, "rxapi service is unavailable in the WASM profile");
++    // the host's daemon, or the server linked in (platform/hosted)
++    hostStartServer();
 +#else
  #define RXAPI "rxapi"
  #define DOTDOT_BIN_RXAPI "../bin/" RXAPI
  #define DOT_RXAPI "./" RXAPI
-@@ -140,6 +146,7 @@ void SysLocalAPIManager::startServerProcess()
+@@ -140,6 +144,7 @@ void SysLocalAPIManager::startServerProcess()
      // still no luck? This is a launch failure. Because we are the forked process,
      // we need to exit immediately.
      exit(1);
@@ -1709,17 +2987,79 @@ index d7f16d3..21402b3 100644
  }
  
  
-@@ -188,6 +195,10 @@ void SysLocalAPIManager::setActiveSessionQueue(QueueHandle sessionQueue)
+@@ -188,6 +193,10 @@ void SysLocalAPIManager::setActiveSessionQueue(QueueHandle sessionQueue)
   */
  ApiConnection *SysLocalAPIManager::newClientConnection()
  {
 +#if defined(ORX_WASM)
-+    // no rxapi daemon in a WASM process: talk to the server linked in-process
-+    return new SysLoopbackConnection();
++    // the host's daemon, or the server linked in (platform/hosted)
++    return hostNewClientConnection();
 +#endif
      SysLocalSocketConnection *connection = new SysLocalSocketConnection();
  
      // open the pipe to the server
+diff --git a/rexxapi/client/platform/unix/SysLocalAPIManager.hpp b/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
+index 339f053..a251caf 100644
+--- a/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
++++ b/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
+@@ -48,6 +48,13 @@ public:
+     static bool getActiveSessionQueue(QueueHandle &sessionQueue);
+     static void setActiveSessionQueue(QueueHandle sessionQueue);
+     static ApiConnection *newClientConnection();
++#if defined(ORX_WASM)
++    // (SysLocalAPIManagerHosted.cpp, platform/hosted)
++    static void hostStartServer();
++    static ApiConnection *hostNewClientConnection();
++    static bool fallBackToInProcessServer();
++    static bool useInProcessServer;
++#endif
+ };
+ 
+ #endif
+diff --git a/rexxapi/common/platform/hosted/SysHostApiDaemon.hpp b/rexxapi/common/platform/hosted/SysHostApiDaemon.hpp
+new file mode 100644
+index 0000000..d57fedd
+--- /dev/null
++++ b/rexxapi/common/platform/hosted/SysHostApiDaemon.hpp
+@@ -0,0 +1,38 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * The RexxAPI server (queues, registrations, macrospace) on the platforms
++ * that run inside a host is linked in.  A host on which it can also run as a
++ * daemon that the host's processes share answers for it here.
++ */
++
++#ifndef SysHostApiDaemon_Included
++#define SysHostApiDaemon_Included
++
++#include "CSStream.hpp"
++
++class HostApiDaemon
++{
++ public:
++    // can a daemon run here?
++    virtual bool available() = 0;
++    // launch it; false if it cannot be launched
++    virtual bool start() = 0;
++    // a connection to it, or NULL if it cannot be reached
++    virtual ApiConnection *connect() = 0;
++    // note an event in the daemon's trace, if it has one
++    virtual void trace(const char *what) = 0;
++};
++
++// a host that may have such a daemon defines this (weak)
++HostApiDaemon *orxWasmApiDaemon() __attribute__((weak));
++
++#endif
 diff --git a/rexxapi/common/platform/hosted/SysLoopbackConnection.cpp b/rexxapi/common/platform/hosted/SysLoopbackConnection.cpp
 new file mode 100644
 index 0000000..a905676

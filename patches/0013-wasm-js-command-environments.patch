@@ -46,10 +46,10 @@ Not part of the posted RFE.
  create mode 100644 wasm/tests/js-commands.rex
 
 diff --git a/wasm/README.md b/wasm/README.md
-index bf79c95..7b1dfd7 100644
+index 3d4ef41..6f875a7 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -585,6 +585,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
+@@ -590,6 +590,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
    `prepare`, `attach`, `instrument`; see `web/ooRexx.js`).  Tests:
    `tests/web-api.py` (session eval, session page, rexx scripts with
    `tests/web-scripts.html`, the debugger hook with `tests/web-debugger.js`).
@@ -546,11 +546,11 @@ index af6a8aa..60e0bbf 100755
      const s = await rexxLib.start({ js: { page: true } });
      await s.eval('d = .js~page~document; b = d~createElement("button"); b~id = "rx"; d~body~appendChild(b)\\n' +
 diff --git a/wasm/web-js.cpp b/wasm/web-js.cpp
-index 513da18..2bee862 100644
+index cde4475..a9c075a 100644
 --- a/wasm/web-js.cpp
 +++ b/wasm/web-js.cpp
 @@ -344,10 +344,28 @@ static void answered(SyncCall *sc)
- // the RexxAPI's I/O thread (rexxapi/common/platform/unix/SysNodeConnection.cpp)
+ // the RexxAPI's I/O thread (rexxapi/common/platform/node/SysNodeConnection.cpp)
  extern "C" int orxNetIoStart();
  
 +// how deep this thread is in jsCall (a request waiting for its reply runs

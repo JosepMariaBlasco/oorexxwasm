@@ -10,8 +10,8 @@ command-line ooRexx that sees the host file system and environment
 
 - ADDRESS commands under Node run as host processes (child_process.spawnSync
   on the interpreter thread), with ADDRESS ... WITH redirection: the host
-  functions orxWasmCommandRun() and friends (SysWasmHost.hpp); in the
-  browser they still fail closed;
+  functions orxWasmCommandRun() and friends (SysWasmHost.hpp), in
+  interpreter/platform/node; in the browser they still fail closed;
 - .RexxInfo~executable and ~libraryPath from the location of rexx.js (the
   host functions orxWasmExecutablePath() and orxWasmLibraryDirectory());
 - the class files installed in the build;
@@ -26,33 +26,72 @@ command-line ooRexx that sees the host file system and environment
 - wasm/tests/qualify-node-cli.sh: qualification of the Node command-line
   build, with assertions.
 ---
- common/platform/unix/SysProcess.cpp          |  41 ++++++
- interpreter/platform/unix/SystemCommands.cpp | 143 +++++++++++++++++++
- wasm/README.md                               |  30 +++-
- wasm/build-node.sh                           |  93 ++++++++++++
- wasm/build-wasm.sh                           |   4 +-
- wasm/node-pre.js                             | 101 +++++++++++++
- wasm/tests/qualify-node-cli.sh               | 133 +++++++++++++++++
- 7 files changed, 542 insertions(+), 3 deletions(-)
+ CMakeLists.txt                                |   8 +-
+ .../emscripten/SysProcessEmscripten.cpp       |  30 ++++
+ .../emscripten/SysProcessEmscripten.hpp       |  25 +++
+ common/platform/node/SysProcessNode.cpp       |  33 ++++
+ .../platform/node/SystemCommandsNode.cpp      | 157 ++++++++++++++++++
+ wasm/README.md                                |  30 +++-
+ wasm/build-node.sh                            |  93 +++++++++++
+ wasm/build-wasm.sh                            |   4 +-
+ wasm/node-pre.js                              | 101 +++++++++++
+ wasm/tests/qualify-node-cli.sh                | 133 +++++++++++++++
+ 10 files changed, 608 insertions(+), 6 deletions(-)
+ create mode 100644 common/platform/emscripten/SysProcessEmscripten.hpp
+ create mode 100644 common/platform/node/SysProcessNode.cpp
+ create mode 100644 interpreter/platform/node/SystemCommandsNode.cpp
  create mode 100755 wasm/build-node.sh
  create mode 100644 wasm/node-pre.js
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
-diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index aa42f96..9053dc5 100644
---- a/common/platform/unix/SysProcess.cpp
-+++ b/common/platform/unix/SysProcess.cpp
-@@ -82,6 +82,47 @@ const char *SysProcess::libraryLocation = NULL;
- #include "SysWasmHost.hpp"
- #endif
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d2424ab..8b96ed1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -232,7 +232,7 @@ if (ORX_WASM)
+ endif ()
+ if (EMSCRIPTEN)
+    # what the Emscripten runtime gives its hosts, and what Node gives
+-   include_directories(common/platform/emscripten)
++   include_directories(common/platform/emscripten common/platform/node)
+ endif ()
  
-+#if defined(__EMSCRIPTEN__)
-+
+ 
+@@ -1008,8 +1008,10 @@ if (EMSCRIPTEN)
+    # The Emscripten runtime and its hosts: what they answer the hosted layer
+    # (weak symbols there, so these objects must be linked in whole: the
+    # executables take librexx with WHOLE_ARCHIVE)
+-   list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp)
+-   list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp)
++   list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
++            ${build_common_dir}/platform/node/SysProcessNode.cpp)
++   list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
++            ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp)
+ endif ()
+ set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
+             ${build_runtime_dir}/Interpreter.cpp
+diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
+index f30e4f2..fea076b 100644
+--- a/common/platform/emscripten/SysProcessEmscripten.cpp
++++ b/common/platform/emscripten/SysProcessEmscripten.cpp
+@@ -14,6 +14,7 @@
+  * platform name, the process ids and the user.
+  */
+ 
++#include "SysProcessEmscripten.hpp"
+ #include "SysWasmHost.hpp"
+ #include <emscripten.h>
+ #include <errno.h>
+@@ -23,6 +24,35 @@
+ #include <string.h>
+ #include <unistd.h>
+ 
 +/**
 + * WASM: the directory of the loaded rexx.js under Node (with a trailing
 + * slash) into buf; returns 0 if there is none (browser) or it does not fit.
 + * /proc/self/exe would name the node binary, and there is no dladdr().  The
 + * Node command-line build puts its `rexx` launcher and rexx.img there.
++ * (SysProcessEmscripten.hpp)
 + */
 +EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
 +    if (typeof process !== 'object' || !process.versions || !process.versions.node ||
@@ -66,10 +105,79 @@ index aa42f96..9053dc5 100644
 +    return 1;
 +});
 +
++
 +/**
-+ * The host functions for .RexxInfo~executable and ~libraryPath
-+ * (SysWasmHost.hpp): under Node, the `rexx` launcher next to rexx.js and the
-+ * directory of rexx.js, if this file system can see them (NODERAWFS).
++ * The host function for .RexxInfo~libraryPath (SysWasmHost.hpp): under Node
++ * the directory of rexx.js, if this file system can see it (NODERAWFS).
++ */
++extern "C" int orxWasmLibraryDirectory(char *buf, int size)
++{
++    return wasmScriptDirectory(buf, size);
++}
++
+ 
+ /**
+  * What runs this module: 1 Node (anything that says it is Node, as Deno and
+diff --git a/common/platform/emscripten/SysProcessEmscripten.hpp b/common/platform/emscripten/SysProcessEmscripten.hpp
+new file mode 100644
+index 0000000..a695c06
+--- /dev/null
++++ b/common/platform/emscripten/SysProcessEmscripten.hpp
+@@ -0,0 +1,25 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * What the Emscripten runtime gives its platforms (Node and the browsers).
++ */
++
++#ifndef SysProcessEmscripten_Included
++#define SysProcessEmscripten_Included
++
++extern "C"
++{
++// the directory of the loaded rexx.js under Node (with a trailing slash) into
++// buf; 0 if there is none (a browser) or it does not fit
++int wasmScriptDirectory(char *buf, int size);
++}
++
++#endif
+diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
+new file mode 100644
+index 0000000..2561b8e
+--- /dev/null
++++ b/common/platform/node/SysProcessNode.cpp
+@@ -0,0 +1,33 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SysProcess under Node: the host function (SysWasmHost.hpp) for the
++ * executable.
++ */
++
++#include "SysProcessEmscripten.hpp"
++#include "SysWasmHost.hpp"
++#include <emscripten.h>
++#include <string.h>
++
++/**
++ * The host function for .RexxInfo~executable (SysWasmHost.hpp): the `rexx`
++ * launcher next to rexx.js, if this file system can see it (NODERAWFS).
 + */
 +extern "C" int orxWasmExecutablePath(char *buf, int size)
 +{
@@ -80,30 +188,35 @@ index aa42f96..9053dc5 100644
 +    strcat(buf, "rexx");
 +    return 1;
 +}
+diff --git a/interpreter/platform/node/SystemCommandsNode.cpp b/interpreter/platform/node/SystemCommandsNode.cpp
+new file mode 100644
+index 0000000..0fccc45
+--- /dev/null
++++ b/interpreter/platform/node/SystemCommandsNode.cpp
+@@ -0,0 +1,157 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * External commands under Node: they run as processes of the host.
++ */
 +
-+extern "C" int orxWasmLibraryDirectory(char *buf, int size)
-+{
-+    return wasmScriptDirectory(buf, size);
-+}
-+#endif
-+
- 
- #ifdef HAVE_KERN_PROC_ARGV
- /**
-diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index e3c1e91..63ddadc 100644
---- a/interpreter/platform/unix/SystemCommands.cpp
-+++ b/interpreter/platform/unix/SystemCommands.cpp
-@@ -832,6 +832,149 @@ RexxObjectPtr ErrorFailure(RexxExitContext *context, CSTRING commandString)
- }
- 
- 
-+#if defined(__EMSCRIPTEN__)
++#include "RexxCore.h"
++#include "SysWasmHost.hpp"
++#include "Utilities.hpp"
 +#include <emscripten.h>
++#include <stdlib.h>
++#include <string.h>
 +
 +/*
-+ * External commands in the Emscripten build: the host functions of
-+ * SysWasmHost.hpp.
++ * External commands under Node: the host functions of SysWasmHost.hpp.
 + *
 + * Under Node a command runs as a real host process through
 + * child_process.spawnSync().  The interpreter runs on a pthread
@@ -238,17 +351,11 @@ index e3c1e91..63ddadc 100644
 +{
 +    wasmNodeCommandResultCopy(which, buf);
 +}
-+#endif
-+
-+
- /**
-  * A redirecting test command handler.
-  *
 diff --git a/wasm/README.md b/wasm/README.md
-index 337eefe..c9465d4 100644
+index 9ca9314..bd8e625 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -38,7 +38,8 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -43,7 +43,8 @@ sources in the `platform/emscripten` (Node and the browsers) and
    is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
    name and version;
  * no curses / orxncurses;
@@ -258,7 +365,7 @@ index 337eefe..c9465d4 100644
  * no external rxapi daemon: the API server (external data queues, function
    and subcom registration, macrospace) is linked in and reached through an
    in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-@@ -117,6 +118,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
+@@ -122,6 +123,31 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
  finite select timeout/readiness, nonblocking EINPROGRESS completion,
  connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
  
@@ -290,7 +397,7 @@ index 337eefe..c9465d4 100644
  ## Browser status
  
  The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
-@@ -136,7 +162,7 @@ browser; see the limits below).
+@@ -141,7 +167,7 @@ browser; see the limits below).
  * UDP/datagram semantics are not qualified.
  * Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
    server can be addressed directly.

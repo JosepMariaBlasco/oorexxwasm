@@ -25,10 +25,10 @@ name resolution.
  create mode 100644 wasm/node-sockets-pre.js
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 5b97acf..a07db5e 100644
+index 23176b2..95a97d1 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1227,6 +1227,8 @@ if (EMSCRIPTEN)
+@@ -1246,6 +1246,8 @@ if (EMSCRIPTEN)
        -sNODERAWFS=1
        # passwd entry of the current user (see SysProcess.cpp)
        -Wl,--wrap=getpwnam,--wrap=getpwuid
@@ -37,7 +37,7 @@ index 5b97acf..a07db5e 100644
        -sEXIT_RUNTIME=1
        -sSTACK_SIZE=8388608
        -sINITIAL_MEMORY=67108864
-@@ -1308,6 +1310,8 @@ if (EMSCRIPTEN)
+@@ -1327,6 +1329,8 @@ if (EMSCRIPTEN)
        # (each new worker loads the whole module); timing-sensitive tests
        # (GUARD, TRACE of REPLY) depend on it
        -sPTHREAD_POOL_SIZE=4
@@ -273,7 +273,7 @@ index fd47f6b..b459669 100644
      // set the errno information
      setErrno(context, rc >= 0);
 diff --git a/wasm/README.md b/wasm/README.md
-index a69e064..8591ff8 100644
+index 40a6843..b3cea76 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -6,7 +6,8 @@ This development port compiles the ooRexx interpreter and API statically to
@@ -286,7 +286,7 @@ index a69e064..8591ff8 100644
  
  ## Two layers
  
-@@ -76,9 +77,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -81,9 +82,11 @@ sources in the `platform/emscripten` (Node and the browsers) and
  * `rexx.img`, `socket.cls`, `streamsocket.cls` and `rxregexp.cls` preloaded
    into MEMFS.
  
@@ -301,7 +301,7 @@ index a69e064..8591ff8 100644
  Nonblocking sockets preserve `EINPROGRESS` and readiness/SO_ERROR completion
  semantics. Emscripten's fake-DNS lookup (`gethostbyname`) also runs on the
  main thread (proxied since Emscripten 6.0.12), so host names resolve
-@@ -124,10 +127,11 @@ connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
+@@ -129,10 +132,11 @@ connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
  
  `wasm/build-node.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
  `BUILD_DIR/bin-node` as a Node-only command-line ooRexx (`-sNODERAWFS=1
@@ -317,7 +317,7 @@ index a69e064..8591ff8 100644
  `bin-node/rexx` and `bin-node/rexxc` are launchers; `rexxc` is a multi-call
  entry of the same `rexx.js` (`wasm/rexxc-main.cpp`).  Error numbers seen by
  Rexx programs (RC of CD, stream `ERROR:n`, SysMkDir, ...) are the Linux ones,
-@@ -153,6 +157,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
+@@ -158,6 +162,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
  while that thread waits for a Rexx thread.
  `bin-node/rxqueue` and `bin-node/rxsubcom` are multi-call entries as well.
  
@@ -334,7 +334,7 @@ index a69e064..8591ff8 100644
      ./wasm/build-node.sh /tmp/oorexx-wasm-build
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  
-@@ -170,11 +184,11 @@ browser; see the limits below).
+@@ -175,11 +189,11 @@ browser; see the limits below).
  
  ## Known limitations / deliberate non-claims
  

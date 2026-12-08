@@ -129,7 +129,7 @@ dropped with the move to 6.0.12.
 No rxapi daemon can run in a WASM process. The server code
 (`rexxapi/server/*`: queues, registrations, macrospace) is linked into
 `librexxapi`, and the client reaches it through `SysLoopbackConnection`
-(`rexxapi/common/platform/unix/`): `ClientMessage` writes the request as
+(`rexxapi/common/platform/hosted/`): `ClientMessage` writes the request as
 usual; on the first read the request is decoded and handed to
 `APIServer::processMessage()` (new, WASM-only: the per-message part of
 `processMessages()`) on the calling thread, and the reply is read back. The

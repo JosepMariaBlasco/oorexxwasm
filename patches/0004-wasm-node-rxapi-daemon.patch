@@ -6,7 +6,8 @@ Subject: [PATCH 04/13] WebAssembly port, Node: RexxAPI shared between
 
 Under Node the API server runs as a daemon (rexx.js --orx-wasm-rxapi,
 started on first use like rxapi, outlives the session) reached over a Unix
-domain socket (rexxapi/common/platform/unix/SysNodeConnection), so external
+domain socket (rexxapi/common/platform/node/SysNodeConnection, which is
+also the common layer's HostApiDaemon), so external
 data queues, registrations and the macrospace are shared between WASM
 processes, as natively.  The data path writes to the socket fd directly
 and reads through a receive ring, without round trips to the JS main
@@ -16,26 +17,33 @@ multi-call tools of the rexx executable (launchers from wasm/build-node.sh);
 getpid()/getppid() return the real process ids under Node (the daemon keys
 sessions by pid).  qualify-node-cli.sh checks queues across processes.
 ---
- CMakeLists.txt                                |   7 +-
- common/platform/unix/SysProcess.cpp           |  31 +
+ CMakeLists.txt                                |  13 +-
+ .../emscripten/SysProcessEmscripten.cpp       |  30 +
  rexxapi/client/LocalAPIManager.cpp            |  14 +
- .../platform/unix/SysLocalAPIManager.cpp      |  49 +-
- .../platform/unix/SysLocalAPIManager.hpp      |   4 +
- .../platform/unix/SysNodeConnection.cpp       | 860 ++++++++++++++++++
- .../platform/unix/SysNodeConnection.hpp       |  89 ++
+ .../platform/node/SysNodeConnection.cpp       | 893 ++++++++++++++++++
+ .../platform/node/SysNodeConnection.hpp       |  89 ++
  utilities/rexx/platform/hosted/RexxTools.cpp  |  11 +
  wasm/README.md                                |  19 +-
  wasm/build-node.sh                            |   7 +-
  wasm/tests/qualify-node-cli.sh                |  13 +
- 11 files changed, 1093 insertions(+), 11 deletions(-)
- create mode 100644 rexxapi/common/platform/unix/SysNodeConnection.cpp
- create mode 100644 rexxapi/common/platform/unix/SysNodeConnection.hpp
+ 9 files changed, 1079 insertions(+), 10 deletions(-)
+ create mode 100644 rexxapi/common/platform/node/SysNodeConnection.cpp
+ create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index c88610d..5b97acf 100644
+index 8b96ed1..23176b2 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -734,12 +734,15 @@ else ()
+@@ -232,7 +232,7 @@ if (ORX_WASM)
+ endif ()
+ if (EMSCRIPTEN)
+    # what the Emscripten runtime gives its hosts, and what Node gives
+-   include_directories(common/platform/emscripten common/platform/node)
++   include_directories(common/platform/emscripten common/platform/node rexxapi/common/platform/node)
+ endif ()
+ 
+ 
+@@ -738,8 +738,10 @@ else ()
  endif ()
  # Library definition
  if (ORX_WASM)
@@ -48,20 +56,33 @@ index c88610d..5b97acf 100644
    add_library(rexxapi STATIC
                ${common_rexxapi_sources}
                ${platform_rexxapi_sources}
-               ${build_rexxapi_common_dir}/platform/hosted/SysLoopbackConnection.cpp
-+              ${build_rexxapi_common_platform_dir}/SysNodeConnection.cpp
-               ${build_rexxapi_server_dir}/APIServer.cpp
-               ${build_rexxapi_server_dir}/APIServerInstance.cpp
-               ${build_rexxapi_server_dir}/APIServerThread.cpp
-diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 9053dc5..e527a8a 100644
---- a/common/platform/unix/SysProcess.cpp
-+++ b/common/platform/unix/SysProcess.cpp
-@@ -123,6 +123,37 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
+@@ -1011,7 +1013,8 @@ if (EMSCRIPTEN)
+    list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
+             ${build_common_dir}/platform/node/SysProcessNode.cpp)
+    list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
+-            ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp)
++            ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
++            ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
+ endif ()
+ set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
+             ${build_runtime_dir}/Interpreter.cpp
+@@ -1130,6 +1133,8 @@ if (EMSCRIPTEN)
+   # compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
+   set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
+   target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})
++  # SysNodeConnection.cpp (platform/node) is also the daemon: the server
++  target_include_directories(rexx PRIVATE ${build_rexxapi_server_dir})
+   target_compile_options(rexxapi PRIVATE -pthread ${ORX_WASM_EH})
+ endif ()
+ install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
+diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
+index fea076b..c473f65 100644
+--- a/common/platform/emscripten/SysProcessEmscripten.cpp
++++ b/common/platform/emscripten/SysProcessEmscripten.cpp
+@@ -54,6 +54,36 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
  }
- #endif
  
-+#if defined(__EMSCRIPTEN__)
+ 
 +/*
 + * WASM: getpid()/getppid() return Emscripten's constants (42/41).  Under
 + * Node use the real process ids: the rxapi daemon keys sessions by pid, so
@@ -90,11 +111,11 @@ index 9053dc5..e527a8a 100644
 +{
 +    return (pid_t)wasmProcessId(1);
 +}
-+#endif
 +
- 
- #ifdef HAVE_KERN_PROC_ARGV
++
  /**
+  * What runs this module: 1 Node (anything that says it is Node, as Deno and
+  * Bun do), 2 a browser (a page or a worker), 0 something else.
 diff --git a/rexxapi/client/LocalAPIManager.cpp b/rexxapi/client/LocalAPIManager.cpp
 index 6c987a8..dbba146 100644
 --- a/rexxapi/client/LocalAPIManager.cpp
@@ -128,101 +149,12 @@ index 6c987a8..dbba146 100644
          throw new ServiceException(API_FAILURE, "Object REXX API Manager could not be started.  This could be due to a version conflict!");
      }
  }
-diff --git a/rexxapi/client/platform/unix/SysLocalAPIManager.cpp b/rexxapi/client/platform/unix/SysLocalAPIManager.cpp
-index 21402b3..8b16ee0 100644
---- a/rexxapi/client/platform/unix/SysLocalAPIManager.cpp
-+++ b/rexxapi/client/platform/unix/SysLocalAPIManager.cpp
-@@ -52,6 +52,29 @@
- #if defined(ORX_WASM)
- #include "SysLoopbackConnection.hpp"
- #endif
-+#if defined(__EMSCRIPTEN__)
-+#include "SysNodeConnection.hpp"
-+
-+// WASM: use the in-process server instead of the Node rxapi daemon (browser,
-+// ORX_WASM_RXAPI=inprocess, or the daemon could not be started/reached)
-+bool SysLocalAPIManager::useInProcessServer = false;
-+
-+/**
-+ * WASM: give up on the daemon and switch to the in-process server.
-+ *
-+ * @return true if this is a change (the caller can retry the connection).
-+ */
-+bool SysLocalAPIManager::fallBackToInProcessServer()
-+{
-+    if (useInProcessServer)
-+    {
-+        return false;
-+    }
-+    SysNodeConnection::trace("fallback to the in-process server");
-+    useInProcessServer = true;
-+    return true;
-+}
-+#endif
- 
- #ifdef AIX
- extern "C"
-@@ -76,7 +99,14 @@ int _rexxapi_fini()
-  */
- void SysLocalAPIManager::startServerProcess()
- {
--#if defined(ORX_WASM)
-+#if defined(__EMSCRIPTEN__)
-+    // Node: launch `rexx.js --orx-wasm-rxapi` detached (see SysNodeConnection);
-+    // anywhere else, or if that fails, use the in-process server
-+    if (useInProcessServer || !SysNodeConnection::available() || !SysNodeConnection::startDaemon())
-+    {
-+        useInProcessServer = true;
-+    }
-+#elif defined(ORX_WASM)
-     throw new ServiceException(API_FAILURE, "rxapi service is unavailable in the WASM profile");
- #else
- #define RXAPI "rxapi"
-@@ -195,8 +225,21 @@ void SysLocalAPIManager::setActiveSessionQueue(QueueHandle sessionQueue)
-  */
- ApiConnection *SysLocalAPIManager::newClientConnection()
- {
--#if defined(ORX_WASM)
--    // no rxapi daemon in a WASM process: talk to the server linked in-process
-+#if defined(__EMSCRIPTEN__)
-+    if (useInProcessServer || !SysNodeConnection::available())
-+    {
-+        // browser (or fallback): the server linked in-process
-+        return new SysLoopbackConnection();
-+    }
-+    SysNodeSocketConnection *nodeConnection = new SysNodeSocketConnection();
-+    if (!nodeConnection->connect(SysNodeConnection::serviceName()))
-+    {
-+        delete nodeConnection;
-+        throw new ServiceException(CONNECTION_FAILURE, "Failure connecting to rxapi server");
-+    }
-+    return nodeConnection;
-+#elif defined(ORX_WASM)
-+    // no rxapi daemon: talk to the server linked in-process
-     return new SysLoopbackConnection();
- #endif
-     SysLocalSocketConnection *connection = new SysLocalSocketConnection();
-diff --git a/rexxapi/client/platform/unix/SysLocalAPIManager.hpp b/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
-index 339f053..87ca6c7 100644
---- a/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
-+++ b/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
-@@ -48,6 +48,10 @@ public:
-     static bool getActiveSessionQueue(QueueHandle &sessionQueue);
-     static void setActiveSessionQueue(QueueHandle sessionQueue);
-     static ApiConnection *newClientConnection();
-+#if defined(__EMSCRIPTEN__)
-+    static bool fallBackToInProcessServer();
-+    static bool useInProcessServer;
-+#endif
- };
- 
- #endif
-diff --git a/rexxapi/common/platform/unix/SysNodeConnection.cpp b/rexxapi/common/platform/unix/SysNodeConnection.cpp
+diff --git a/rexxapi/common/platform/node/SysNodeConnection.cpp b/rexxapi/common/platform/node/SysNodeConnection.cpp
 new file mode 100644
-index 0000000..08ad6c6
+index 0000000..0988502
 --- /dev/null
-+++ b/rexxapi/common/platform/unix/SysNodeConnection.cpp
-@@ -0,0 +1,860 @@
++++ b/rexxapi/common/platform/node/SysNodeConnection.cpp
+@@ -0,0 +1,893 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -274,6 +206,7 @@ index 0000000..08ad6c6
 +#if defined(__EMSCRIPTEN__)
 +
 +#include "SysNodeConnection.hpp"
++#include "SysHostApiDaemon.hpp"
 +#include "APIServer.hpp"
 +#include "ServiceException.hpp"
 +#include "rexx.h"
@@ -1082,12 +1015,44 @@ index 0000000..08ad6c6
 +    return 0;
 +}
 +
++
++/**
++ * The daemon as the platform's code sees it (SysHostApiDaemon.hpp).
++ */
++class NodeApiDaemon : public HostApiDaemon
++{
++ public:
++    bool available() override { return SysNodeConnection::available(); }
++    bool start() override { return SysNodeConnection::startDaemon(); }
++    ApiConnection *connect() override;
++    void trace(const char *what) override { SysNodeConnection::trace(what); }
++};
++
++
++ApiConnection *NodeApiDaemon::connect()
++{
++    SysNodeSocketConnection *connection = new SysNodeSocketConnection();
++    if (!connection->connect(SysNodeConnection::serviceName()))
++    {
++        delete connection;
++        return NULL;
++    }
++    return connection;
++}
++
++
++HostApiDaemon *orxWasmApiDaemon()
++{
++    static NodeApiDaemon daemon;
++    return &daemon;
++}
++
 +#endif
-diff --git a/rexxapi/common/platform/unix/SysNodeConnection.hpp b/rexxapi/common/platform/unix/SysNodeConnection.hpp
+diff --git a/rexxapi/common/platform/node/SysNodeConnection.hpp b/rexxapi/common/platform/node/SysNodeConnection.hpp
 new file mode 100644
 index 0000000..79186a0
 --- /dev/null
-+++ b/rexxapi/common/platform/unix/SysNodeConnection.hpp
++++ b/rexxapi/common/platform/node/SysNodeConnection.hpp
 @@ -0,0 +1,89 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -1179,7 +1144,7 @@ index 0000000..79186a0
 +#endif
 +#endif
 diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
-index 67e2035..bd95da9 100644
+index 67e2035..e431fe9 100644
 --- a/utilities/rexx/platform/hosted/RexxTools.cpp
 +++ b/utilities/rexx/platform/hosted/RexxTools.cpp
 @@ -21,6 +21,10 @@ int orxWasmRexxcMain(int argc, char **argv);
@@ -1187,7 +1152,7 @@ index 67e2035..bd95da9 100644
  int orxWasmRxsubcomMain(int argc, char **argv, char **envp);
  extern char **environ;
 +#if defined(__EMSCRIPTEN__)
-+// the WASM rxapi daemon under Node (rexxapi/common/platform/unix/SysNodeConnection.cpp)
++// the WASM rxapi daemon under Node (rexxapi/common/platform/node/SysNodeConnection.cpp)
 +int orxWasmRxapiMain();
 +#endif
  // more tools a particular build links in (wasm/build-test.sh: the test
@@ -1208,10 +1173,10 @@ index 67e2035..bd95da9 100644
          {
              return true;
 diff --git a/wasm/README.md b/wasm/README.md
-index c9465d4..a69e064 100644
+index bd8e625..40a6843 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -40,9 +40,11 @@ Emscripten's: this directory's build, the browser and Node runtimes, and the
+@@ -45,9 +45,11 @@ sources in the `platform/emscripten` (Node and the browsers) and
  * no curses / orxncurses;
  * external commands: under Node run as host processes (`child_process`); in
    the browser they fail closed (RC 127);
@@ -1226,7 +1191,7 @@ index c9465d4..a69e064 100644
  * user identity: Emscripten has no passwd database, so `getpwnam()` and
    `getpwuid()` are wrapped to return the user the process runs as (the host
    user under Node, the synthetic user `wasm` in the browser), for `USERID()`,
-@@ -140,6 +142,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
+@@ -145,6 +147,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
  signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
  SIGQUIT (Ctrl-\) still ends the process.
  

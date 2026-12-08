@@ -20,6 +20,11 @@ cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
 - getpwnam()/getpwuid() wrapped to return the user the process runs as
   (Emscripten has no passwd database): the host user under Node, the
   synthetic user "wasm" in the browser;
+- the code that answers the common layer's host functions is in
+  directories of its own, platform/emscripten (what Node and the
+  browsers share) and, from the next patch, platform/node; platform/unix
+  has none of it.  It is compiled into librexx, which the executables
+  link whole: a weak reference would not take it out of a library;
 - PARSE SOURCE and .RexxInfo~platform say what runs the interpreter:
   NODE, BROWSER, or EMSCRIPTEN for anything else (the host function
   orxWasmPlatformName());
@@ -30,9 +35,9 @@ cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
 Based on Tom Dyer's (Alchemy) dev1 WebAssembly port, contributed under the
 Common Public License 1.0.
 ---
- CMakeLists.txt                                |  54 +++++++
+ CMakeLists.txt                                |  65 ++++++++
  cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 ++++++++++
- common/platform/unix/SysProcess.cpp           | 109 +++++++++++++
+ .../emscripten/SysProcessEmscripten.cpp       | 127 +++++++++++++++
  extensions/rxsock/rxsockfn.cpp                | 108 +++++++++++++
  interpreter/concurrency/Activity.cpp          |  93 +++++++++++
  interpreter/concurrency/Activity.hpp          |   6 +
@@ -40,16 +45,18 @@ Common Public License 1.0.
  interpreter/expression/ExpressionOperator.cpp |   5 +
  interpreter/parser/LanguageParser.cpp         |  15 ++
  interpreter/parser/LanguageParser.hpp         |   3 +
- interpreter/platform/unix/TimeSupport.cpp     |  38 +++++
- wasm/README.md                                | 145 ++++++++++++++++++
- wasm/build-wasm.sh                            |  79 ++++++++++
+ .../emscripten/TimeSupportEmscripten.cpp      |  40 +++++
+ wasm/README.md                                | 150 ++++++++++++++++++
+ wasm/build-wasm.sh                            |  79 +++++++++
  wasm/node-ws-compat/index.js                  |  73 +++++++++
  wasm/tests/browser-index.html                 |  76 +++++++++
  wasm/tests/http_isolated.py                   |  48 ++++++
- wasm/tests/qualify-node.sh                    | 114 ++++++++++++++
+ wasm/tests/qualify-node.sh                    | 114 +++++++++++++
  wasm/tests/ws_echo.py                         |  46 ++++++
- 18 files changed, 1101 insertions(+)
+ 18 files changed, 1137 insertions(+)
  create mode 100644 cmake/wasm-emscripten-6.0.12-cache.cmake
+ create mode 100644 common/platform/emscripten/SysProcessEmscripten.cpp
+ create mode 100644 interpreter/platform/emscripten/TimeSupportEmscripten.cpp
  create mode 100644 wasm/README.md
  create mode 100755 wasm/build-wasm.sh
  create mode 100644 wasm/node-ws-compat/index.js
@@ -59,10 +66,35 @@ Common Public License 1.0.
  create mode 100755 wasm/tests/ws_echo.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2e3539b..c88610d 100644
+index 45d69bc..d2424ab 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1101,6 +1101,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+@@ -230,6 +230,10 @@ if (ORX_WASM)
+    include_directories(common/platform/hosted interpreter/platform/hosted
+                        rexxapi/common/platform/hosted)
+ endif ()
++if (EMSCRIPTEN)
++   # what the Emscripten runtime gives its hosts, and what Node gives
++   include_directories(common/platform/emscripten)
++endif ()
+ 
+ 
+ # defining ORX_REXXPATH will set a default for the REXX_PATH environment variable
+@@ -1000,6 +1004,13 @@ if (ORX_WASM)
+             ${build_interpreter_dir}/platform/hosted/SystemCommandsWindowsHost.cpp
+             ${build_interpreter_dir}/platform/hosted/SystemInterpreterHosted.cpp)
+ endif ()
++if (EMSCRIPTEN)
++   # The Emscripten runtime and its hosts: what they answer the hosted layer
++   # (weak symbols there, so these objects must be linked in whole: the
++   # executables take librexx with WHOLE_ARCHIVE)
++   list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp)
++   list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp)
++endif ()
+ set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
+             ${build_runtime_dir}/Interpreter.cpp
+             ${build_runtime_dir}/InterpreterInstance.cpp
+@@ -1105,6 +1116,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
          endif ()
      endif ()
  endif ()
@@ -83,7 +115,7 @@ index 2e3539b..c88610d 100644
  install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       ARCHIVE DESTINATION ${INSTALL_INCLUDE_DIR} COMPONENT DevLib)
-@@ -1203,6 +1217,18 @@ if (ORX_WASM)
+@@ -1207,6 +1232,18 @@ if (ORX_WASM)
  else ()
    target_link_libraries(rexximage rexx rexxapi ${CMAKE_REQUIRED_LIBRARIES})
  endif ()
@@ -102,7 +134,7 @@ index 2e3539b..c88610d 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1262,6 +1288,34 @@ else ()
+@@ -1266,6 +1303,34 @@ else ()
  endif ()
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
@@ -227,26 +259,37 @@ index 0000000..4c24522
 +set(HAVE_STAT_ST_MTIM 1 CACHE INTERNAL "")
 +set(HAVE_STAT_ST_MTIMESPEC 0 CACHE INTERNAL "")
 +set(HAVE_PRAGMA_GCC_STRINGOPOVERFLOW 0 CACHE INTERNAL "")
-diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 1cad356..aa42f96 100644
---- a/common/platform/unix/SysProcess.cpp
-+++ b/common/platform/unix/SysProcess.cpp
-@@ -75,6 +75,9 @@ const char *SysProcess::executableFullPath = NULL;
- // directory of our Rexx shared libraries
- const char *SysProcess::libraryLocation = NULL;
- 
-+#if defined(__EMSCRIPTEN__)
+diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
+new file mode 100644
+index 0000000..f30e4f2
+--- /dev/null
++++ b/common/platform/emscripten/SysProcessEmscripten.cpp
+@@ -0,0 +1,127 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * SysProcess for the Emscripten runtime, under Node and in a browser: the
++ * host functions (SysWasmHost.hpp) for the interpreter's directory and the
++ * platform name, the process ids and the user.
++ */
++
++#include "SysWasmHost.hpp"
 +#include <emscripten.h>
-+#endif
- #if defined(ORX_WASM)
- #include "SysWasmHost.hpp"
- #endif
-@@ -183,6 +186,112 @@ void SysProcess::getUserID(char *buffer)
-     buffer[MAX_USERID_LENGTH-1] = '\0';
- }
- 
-+#if defined(__EMSCRIPTEN__)
-+#include <emscripten.h>
++#include <errno.h>
++#include <pwd.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
 +
 +/**
 + * What runs this module: 1 Node (anything that says it is Node, as Deno and
@@ -349,11 +392,6 @@ index 1cad356..aa42f96 100644
 +    }
 +    return entry;
 +}
-+#endif
-+
- 
- /**
-  * Determine the location of the running program. This returns the path
 diff --git a/extensions/rxsock/rxsockfn.cpp b/extensions/rxsock/rxsockfn.cpp
 index f2539df..fd47f6b 100644
 --- a/extensions/rxsock/rxsockfn.cpp
@@ -725,16 +763,29 @@ index 71d9543..7ab637c 100644
      size_t           maxStack;           // maximum stack depth
      size_t           variableIndex;      // current variable index slot
      size_t           constantMaxStack;           // maximum stack depth for the evaluated constants
-diff --git a/interpreter/platform/unix/TimeSupport.cpp b/interpreter/platform/unix/TimeSupport.cpp
-index 6bd2051..a029bb7 100644
---- a/interpreter/platform/unix/TimeSupport.cpp
-+++ b/interpreter/platform/unix/TimeSupport.cpp
-@@ -45,12 +45,43 @@
- #include "RexxDateTime.hpp"
- #include "SystemInterpreter.hpp"
- 
-+#ifdef __EMSCRIPTEN__
+diff --git a/interpreter/platform/emscripten/TimeSupportEmscripten.cpp b/interpreter/platform/emscripten/TimeSupportEmscripten.cpp
+new file mode 100644
+index 0000000..b50e9f4
+--- /dev/null
++++ b/interpreter/platform/emscripten/TimeSupportEmscripten.cpp
+@@ -0,0 +1,40 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * The clock of the Emscripten runtime, under Node and in a browser.
++ */
++
++#include "SysWasmHost.hpp"
 +#include <emscripten.h>
++#include <stdint.h>
 +
 +// Emscripten's wall clock (gettimeofday(), CLOCK_REALTIME) is Date.now(): whole
 +// milliseconds, so the microseconds of TIME('L') were always 000 and anything
@@ -746,56 +797,24 @@ index 6bd2051..a029bb7 100644
 +    return performance.timeOrigin + performance.now();
 +});
 +
-+static void wasmRealtime(time_t *seconds, int64_t *nanoseconds)
++
++/**
++ * The host function for the wall clock (SysWasmHost.hpp).
++ */
++extern "C" void orxWasmRealtime(long long *seconds, long long *nanoseconds)
 +{
 +    double ms = wasmRealtimeMs();
 +    double s = ms / 1000;
-+    *seconds = (time_t)s;
++    *seconds = (long long)s;
 +    int64_t ns = (int64_t)((ms - (double)*seconds * 1000) * 1000000);
 +    *nanoseconds = ns < 0 ? 0 : (ns > 999999999 ? 999999999 : ns);
 +}
-+#endif
-+
- 
- void SystemInterpreter::getCurrentTime(RexxDateTime *Date )
- {
-     struct tm *SystemDate;               /* system date structure ptr  */
-     struct timeval tv;
-+#ifdef __EMSCRIPTEN__
-+    time_t seconds;
-+    int64_t nanoseconds;
-+    wasmRealtime(&seconds, &nanoseconds);
-+    tv.tv_sec = seconds;
-+    tv.tv_usec = (suseconds_t)(nanoseconds / 1000);
-+#else
-     gettimeofday(&tv, NULL);
-+#endif
- 
- #ifdef AIX
-     struct tm SD;                        /* system date area           */
-@@ -103,9 +134,16 @@ void SystemInterpreter::getCurrentTime(RexxDateTime *Date )
-  */
- int64_t SystemInterpreter::getNanosecondTicks()
- {
-+#ifdef __EMSCRIPTEN__
-+    time_t seconds;
-+    int64_t nanoseconds;
-+    wasmRealtime(&seconds, &nanoseconds);
-+    return (int64_t)seconds * 1000000000 + nanoseconds;
-+#else
-     struct timespec time;
-     clock_gettime(CLOCK_REALTIME, &time);
-     return (int64_t)time.tv_sec * 1000000000 + time.tv_nsec;
-+#endif
- }
- 
- 
 diff --git a/wasm/README.md b/wasm/README.md
 new file mode 100644
-index 0000000..337eefe
+index 0000000..9ca9314
 --- /dev/null
 +++ b/wasm/README.md
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,150 @@
 +# ooRexx 5.3 WebAssembly / RxSock development port
 +
 +Baseline: ooRexx 5.3.0, trunk r13254.  Toolchain qualification: Emscripten 6.0.12.
@@ -823,9 +842,14 @@ index 0000000..337eefe
 +`platform/hosted` directories (`common/`, `interpreter/`, `rexxapi/common/`,
 +`utilities/rexx/`), in sources of its own that every `ORX_WASM` build
 +compiles, whatever its platform directory; the platform's files call them
-+under a short `#if defined(ORX_WASM)`.  The second layer is
++under a short `#if defined(ORX_WASM)`, and nothing else in `platform/unix`
++tells one host from another.  A host whose file names, command shell or
++RexxAPI daemon are its own gives an object that answers for them
++(`HostFileNames`, `HostShell`, `HostApiDaemon`); what a Windows host answers
++is there too, for any host that can run on one.  The second layer is
 +Emscripten's: this directory's build, the browser and Node runtimes, and the
-+`__EMSCRIPTEN__` code below.
++sources in the `platform/emscripten` (Node and the browsers) and
++`platform/node` directories, which answer the first layer's questions.
 +
 +## WASM platform policy
 +

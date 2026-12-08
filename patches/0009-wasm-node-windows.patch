@@ -4,11 +4,14 @@ Date: Tue, 13 Oct 2026 07:45:36 +0200
 Subject: [PATCH 09/13] WebAssembly port, Node: Windows hosts
 
 The Node command-line build's rexx.js also runs under Node on Windows.
-SysProcess::isWindowsHost() tells the Unix platform code, which then:
+Node then gives the interpreter the file names and the shell of a Windows
+host (windowsHostFileNames() and windowsHostShell(), in the common
+layer's platform/hosted) and answers its other questions as Windows
+(nodeWindowsHost(), platform/node), so that the interpreter:
 
 - takes Windows file names written with forward slashes (C:/dir/file,
   //server/share/dir), accepting backslashes on input
-  (SysFileSystem::canonicalizeWindowsName, hasDirectory, getPathStart/End,
+  (WindowsFileNames::canonicalize, hasDirectory, getPathStart/End,
   File~parent of C:/name), finds rexx.img next to rexx.js
   (SysProcess::realPath through Node), and lists the drives as roots;
 - separates PATH-like lists with ';' (searchPath, getPathSeparator; the
@@ -32,57 +35,39 @@ SysProcess::isWindowsHost() tells the Unix platform code, which then:
 build-node.sh and build-test.sh also write rexx.cmd ... launchers (classes
 through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
 ---
- common/platform/hosted/SysProcessHosted.cpp   |   2 +-
- common/platform/hosted/SysWasmHost.hpp        |   1 +
- common/platform/unix/SysProcess.cpp           |  77 +++++-
- common/platform/unix/SysProcess.hpp           |  11 +
- interpreter/RexxClasses/StreamClasses.orx     |  10 +-
- interpreter/classes/RexxInfoClass.cpp         |   7 +
- .../platform/hosted/SystemCommandsHosted.cpp  |   5 +-
- .../platform/hosted/SystemCommandsHosted.hpp  |   3 +-
- .../hosted/SystemInterpreterHosted.cpp        |   6 +-
- interpreter/platform/unix/SysFileSystem.cpp   | 225 +++++++++++++++++-
- interpreter/platform/unix/SysFileSystem.hpp   |   1 +
- interpreter/platform/unix/SystemCommands.cpp  | 136 ++++++++++-
- .../platform/unix/SystemInterpreter.cpp       |  25 ++
- interpreter/runtime/RexxUtilCommon.cpp        |  14 ++
- .../platform/unix/SysNodeConnection.cpp       |  18 +-
- wasm/README.md                                |  16 ++
- wasm/build-node.sh                            |   8 +-
- wasm/build-test.sh                            |   6 +
- wasm/node-pre.js                              |  75 +++++-
- 19 files changed, 609 insertions(+), 37 deletions(-)
+ CMakeLists.txt                                |  1 +
+ .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
+ common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
+ common/platform/node/SysProcessNode.hpp       | 21 +++++
+ interpreter/RexxClasses/StreamClasses.orx     | 10 ++-
+ .../platform/node/SysFileSystemNode.cpp       | 24 ++++++
+ .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
+ .../platform/node/SysNodeConnection.cpp       | 18 +++-
+ wasm/README.md                                | 16 ++++
+ wasm/build-node.sh                            |  8 +-
+ wasm/build-test.sh                            |  6 ++
+ wasm/node-pre.js                              | 75 +++++++++++++++-
+ 12 files changed, 339 insertions(+), 23 deletions(-)
+ create mode 100644 common/platform/node/SysProcessNode.hpp
+ create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
-diff --git a/common/platform/hosted/SysProcessHosted.cpp b/common/platform/hosted/SysProcessHosted.cpp
-index 1f9a617..788886e 100644
---- a/common/platform/hosted/SysProcessHosted.cpp
-+++ b/common/platform/hosted/SysProcessHosted.cpp
-@@ -269,7 +269,7 @@ const char *SysProcess::hostLibraryLocation()
-     char dir[PATH_MAX];
-     if (orxWasmLibraryDirectory != NULL && orxWasmLibraryDirectory(dir, sizeof(dir)) && access(dir, F_OK) == 0)
-     {
--        char *resolved = realpath(dir, NULL);
-+        char *resolved = realPath(dir);
-         if (resolved != NULL)
-         {
-             size_t len = strlen(resolved);
-diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
-index 5b33342..9a9166c 100644
---- a/common/platform/hosted/SysWasmHost.hpp
-+++ b/common/platform/hosted/SysWasmHost.hpp
-@@ -37,6 +37,7 @@
- #define WASM_CMD_OUTPUT     2      // collect the output (orxWasmCommandResultCopy(0))
- #define WASM_CMD_ERROR      4      // collect the error output (orxWasmCommandResultCopy(1))
- #define WASM_CMD_SAME       8      // OUTPUT and ERROR to the same target, interleaved
-+#define WASM_CMD_VERBATIM  16      // Windows host: argv as it is (cmd.exe /s /c "...")
- 
- // orxWasmCommandRun(): the host has no processes
- #define WASM_CMD_NO_PROCESSES  (-100000)
-diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index 42f2e9c..5c82045 100644
---- a/common/platform/unix/SysProcess.cpp
-+++ b/common/platform/unix/SysProcess.cpp
-@@ -92,13 +92,21 @@ const char *SysProcess::libraryLocation = NULL;
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 95a97d1..6aff7d6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1013,6 +1013,7 @@ if (EMSCRIPTEN)
+    list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
+             ${build_common_dir}/platform/node/SysProcessNode.cpp)
+    list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
++            ${build_interpreter_dir}/platform/node/SysFileSystemNode.cpp
+             ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
+             ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
+ endif ()
+diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
+index a66febf..ec64206 100644
+--- a/common/platform/emscripten/SysProcessEmscripten.cpp
++++ b/common/platform/emscripten/SysProcessEmscripten.cpp
+@@ -33,13 +33,21 @@
   */
  EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
      if (typeof process !== 'object' || !process.versions || !process.versions.node ||
@@ -95,7 +80,7 @@ index 42f2e9c..5c82045 100644
 -    if (lengthBytesUTF8(scriptDirectory) >= size) return 0;
 -    stringToUTF8(scriptDirectory, buf, size);
 +    var dir = scriptDirectory;
-+    // Windows: C:\dir\ -> C:/dir/ (see SysProcess::isWindowsHost()).  No
++    // Windows: C:\dir\ -> C:/dir/ (see nodeWindowsHost(), platform/node).  No
 +    // backslashes in EM_JS code: the preprocessor passes them on as they are
 +    var win = process.platform === 'win32';
 +    if (win) dir = dir.split(String.fromCharCode(92)).join('/');
@@ -108,7 +93,25 @@ index 42f2e9c..5c82045 100644
      return 1;
  });
  
-@@ -109,11 +117,12 @@ EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
+diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
+index 2561b8e..c6c6731 100644
+--- a/common/platform/node/SysProcessNode.cpp
++++ b/common/platform/node/SysProcessNode.cpp
+@@ -9,10 +9,11 @@
+ /*                                                                            */
+ /*----------------------------------------------------------------------------*/
+ /**
+- * SysProcess under Node: the host function (SysWasmHost.hpp) for the
+- * executable.
++ * SysProcess under Node: the host functions (SysWasmHost.hpp) for the
++ * executable, and what Node answers when it runs on Windows.
+  */
+ 
++#include "SysProcessNode.hpp"
+ #include "SysProcessEmscripten.hpp"
+ #include "SysWasmHost.hpp"
+ #include <emscripten.h>
+@@ -24,10 +25,83 @@
   */
  extern "C" int orxWasmExecutablePath(char *buf, int size)
  {
@@ -119,14 +122,10 @@ index 42f2e9c..5c82045 100644
          return 0;
      }
 -    strcat(buf, "rexx");
-+    strcat(buf, SysProcess::isWindowsHost() ? "rexx.cmd" : "rexx");
++    strcat(buf, nodeWindowsHost() ? "rexx.cmd" : "rexx");
      return 1;
  }
- 
-@@ -136,6 +145,60 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
-     }
-     return 0;
- }
++
 +
 +EM_JS(int, wasmWindowsHost, (void), {
 +    return (typeof process === 'object' && process.versions && process.versions.node &&
@@ -134,12 +133,12 @@ index 42f2e9c..5c82045 100644
 +});
 +
 +/**
-+ * WASM: true when running under Node on Windows.  The file system is then the
-+ * host's (NODERAWFS), whose names are Windows names: the Unix platform code
-+ * takes them with forward slashes (C:/dir/file, //server/share/file), accepts
-+ * backslashes on input, and separates PATH lists with ';'.
++ * True when running under Node on Windows.  The file system is then the
++ * host's (NODERAWFS), whose names are Windows names; what a Windows host
++ * answers the interpreter is in platform/hosted (SysFileSystemWindowsHost.cpp,
++ * SystemCommandsWindowsHost.cpp).
 + */
-+bool SysProcess::isWindowsHost()
++bool nodeWindowsHost()
 +{
 +    static int windows = -1;
 +    if (windows < 0)
@@ -148,6 +147,7 @@ index 42f2e9c..5c82045 100644
 +    }
 +    return windows != 0;
 +}
++
 +
 +// the host's realpath (Node's fs.realpathSync) with forward slashes, into buf
 +EM_JS(int, wasmRealPath, (const char *name, char *buf, int size), {
@@ -163,65 +163,67 @@ index 42f2e9c..5c82045 100644
 +        return 0;
 +    }
 +});
++/**
++ * The host function for realpath() (SysWasmHost.hpp).  On a Windows host
++ * musl's realpath() cannot work (it takes C:/dir as a relative name), so
++ * Node is asked; anywhere else the C library's is the one to use.
++ */
++extern "C" int orxWasmRealPath(const char *name, char *buf, int size)
++{
++    if (!nodeWindowsHost())
++    {
++        return -1;
++    }
++    return wasmRealPath(name, buf, size) ? 1 : 0;
++}
++
 +
 +/**
-+ * realpath() for the Unix platform code.  On a Windows host musl's realpath()
-+ * cannot work (it takes C:/dir as a relative name), so ask the host.
-+ *
-+ * @param name   The name to resolve.
-+ *
-+ * @return The resolved name (to be freed), or NULL if it does not exist.
++ * The host function for the names of environment variables (SysWasmHost.hpp):
++ * on Windows they are case-insensitive; wasm/node-pre.js gives the runtime
++ * the host's in upper case.
 + */
-+char *SysProcess::realPath(const char *name)
++extern "C" int orxWasmEnvironmentCaseless()
 +{
-+    if (!isWindowsHost())
-+    {
-+        return realpath(name, NULL);
-+    }
-+    char buf[PATH_MAX];
-+    return wasmRealPath(name, buf, sizeof(buf)) ? strdup(buf) : NULL;
++    return nodeWindowsHost() ? 1 : 0;
 +}
- #endif
- 
- #if defined(__EMSCRIPTEN__)
-@@ -505,7 +568,7 @@ const char* SysProcess::getExecutableFullPath()
- #endif // ORX_WASM
- 
-     // this is the file location with any symbolic links resolved.
--    char *modulePath = realpath(path_p, NULL);
-+    char *modulePath = realPath(path_p);
-     if (modulePath == NULL)
-     {
-         return NULL;
-diff --git a/common/platform/unix/SysProcess.hpp b/common/platform/unix/SysProcess.hpp
-index 0babde4..386e810 100644
---- a/common/platform/unix/SysProcess.hpp
-+++ b/common/platform/unix/SysProcess.hpp
-@@ -47,6 +47,7 @@
- 
- #include <sys/types.h>
- #include <unistd.h>
-+#include <stdlib.h>
- 
- enum
- {
-@@ -73,6 +74,16 @@ class SysProcess
-      static inline int localErrno(int e) { return e; }
- #endif
-      static const char* getLibraryLocation();
-+#if defined(__EMSCRIPTEN__)
-+     // WASM under Node on Windows: file names are Windows names written
-+     // with forward slashes (C:/dir/file), PATH lists are ;-separated
-+     static bool isWindowsHost();
-+     // realpath(), also for such names (malloc'ed, NULL on failure)
-+     static char *realPath(const char *name);
-+#else
-+     static inline bool isWindowsHost() { return false; }
-+     static inline char *realPath(const char *name) { return realpath(name, NULL); }
++
++
++/**
++ * The host function for what a signal does to a sleep (SysWasmHost.hpp): on
++ * Windows a Ctrl-C does not end a SysSleep.
++ */
++extern "C" int orxWasmSignalEndsSleeps()
++{
++    return nodeWindowsHost() ? 0 : 1;
++}
+diff --git a/common/platform/node/SysProcessNode.hpp b/common/platform/node/SysProcessNode.hpp
+new file mode 100644
+index 0000000..7327b7c
+--- /dev/null
++++ b/common/platform/node/SysProcessNode.hpp
+@@ -0,0 +1,21 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * Node as the host of the Emscripten runtime: what its platform code shares.
++ */
++
++#ifndef SysProcessNode_Included
++#define SysProcessNode_Included
++
++// true when running under Node on Windows (SysProcessNode.cpp)
++bool nodeWindowsHost();
++
 +#endif
-      static void beep(int frequency, int duration);
- 
-  protected:
 diff --git a/interpreter/RexxClasses/StreamClasses.orx b/interpreter/RexxClasses/StreamClasses.orx
 index 9d38cfe..723c561 100644
 --- a/interpreter/RexxClasses/StreamClasses.orx
@@ -250,509 +252,56 @@ index 9d38cfe..723c561 100644
    end
  
    sep = path~lastPos(separator)
-diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
-index 3ea8aff..2559069 100644
---- a/interpreter/classes/RexxInfoClass.cpp
-+++ b/interpreter/classes/RexxInfoClass.cpp
-@@ -399,6 +399,13 @@ RexxString *RexxInfo::getFileEndOfLine()
-  */
- RexxString *RexxInfo::getPathSeparator()
- {
-+#if defined(__EMSCRIPTEN__)
-+    // the image is made on the build host; under Node on Windows it is ';'
-+    if (SysProcess::isWindowsHost())
-+    {
-+        return new_string(SysFileSystem::getPathSeparator());
-+    }
-+#endif
-     return pathSeparator;
- }
- 
-diff --git a/interpreter/platform/hosted/SystemCommandsHosted.cpp b/interpreter/platform/hosted/SystemCommandsHosted.cpp
-index f7f630a..517cf41 100644
---- a/interpreter/platform/hosted/SystemCommandsHosted.cpp
-+++ b/interpreter/platform/hosted/SystemCommandsHosted.cpp
-@@ -62,9 +62,10 @@ static void wasmCommandDeliver(RexxIORedirectorContext *ioContext, int which)
-  * command runs as a process of the host (SysWasmHost.hpp), if it has any.
-  */
- RexxObjectPtr hostCommandHandler(RexxExitContext *context, CSTRING commandString,
--                                 char **argv, RexxIORedirectorContext *ioContext)
-+                                 char **argv, RexxIORedirectorContext *ioContext,
-+                                 bool verbatim)
- {
--    int flags = 0;
-+    int flags = verbatim ? WASM_CMD_VERBATIM : 0;
-     CSTRING inputBuffer = NULL;
-     size_t inputLength = 0;
- 
-diff --git a/interpreter/platform/hosted/SystemCommandsHosted.hpp b/interpreter/platform/hosted/SystemCommandsHosted.hpp
-index 6818335..1f4f116 100644
---- a/interpreter/platform/hosted/SystemCommandsHosted.hpp
-+++ b/interpreter/platform/hosted/SystemCommandsHosted.hpp
-@@ -19,6 +19,7 @@
- #include "oorexxapi.h"
- 
- RexxObjectPtr hostCommandHandler(RexxExitContext *context, CSTRING commandString,
--                                 char **argv, RexxIORedirectorContext *ioContext);
-+                                 char **argv, RexxIORedirectorContext *ioContext,
-+                                 bool verbatim);
- 
- #endif
-diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.cpp b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
-index 9a32cd2..77b5bc6 100644
---- a/interpreter/platform/hosted/SystemInterpreterHosted.cpp
-+++ b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
-@@ -38,6 +38,10 @@ extern "C" ORX_WASM_EXPORT(orxWasmSignal) int orxWasmSignal(int sig)
-     RexxString *name = sig == SIGTERM ? GlobalNames::SIGTERM_STRING :
-                        sig == SIGHUP ? GlobalNames::SIGHUP_STRING : GlobalNames::SIGINT_STRING;
-     bool posted = Interpreter::haltAllActivities(name);
--    SysThread::interruptSleeps();
-+    // a Windows host: Ctrl-C does not end a SysSleep there
-+    if (!SysProcess::isWindowsHost())
-+    {
-+        SysThread::interruptSleeps();
-+    }
-     return posted ? 1 : 0;
- }
-diff --git a/interpreter/platform/unix/SysFileSystem.cpp b/interpreter/platform/unix/SysFileSystem.cpp
-index 31ccfe0..677d845 100644
---- a/interpreter/platform/unix/SysFileSystem.cpp
-+++ b/interpreter/platform/unix/SysFileSystem.cpp
-@@ -68,6 +68,18 @@
- #include "Utilities.hpp"
- #include "ActivityManager.hpp"
- #include "FileNameBuffer.hpp"
-+#include "SysProcess.hpp"
-+#include "SystemInterpreter.hpp"
-+#include <ctype.h>
+diff --git a/interpreter/platform/node/SysFileSystemNode.cpp b/interpreter/platform/node/SysFileSystemNode.cpp
+new file mode 100644
+index 0000000..b90e697
+--- /dev/null
++++ b/interpreter/platform/node/SysFileSystemNode.cpp
+@@ -0,0 +1,24 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * File names under Node: on Windows, a Windows host's.
++ */
++
++#include "SysFileSystemHosted.hpp"
++#include "SysProcessNode.hpp"
 +
 +/**
-+ * A directory delimiter: '/', and on a Windows host (WASM under Node, see
-+ * SysProcess::isWindowsHost()) also '\\'.
++ * The host's file names (SysFileSystemHosted.hpp).
 + */
-+static inline bool isPathDelimiter(char c)
++HostFileNames *orxWasmFileNames()
 +{
-+    return c == '/' || (c == '\\' && SysProcess::isWindowsHost());
++    return nodeWindowsHost() ? windowsHostFileNames() : NULL;
 +}
- 
- const char SysFileSystem::EOF_Marker = 0x1A;
- const char *SysFileSystem::EOL_Marker = "\n";
-@@ -148,7 +160,7 @@ RexxString* SysFileSystem::extractDirectory(RexxString *file)
-     while (pathName < endPtr)
-     {
-         // find the first directory element?
--        if (*endPtr == '/')
-+        if (isPathDelimiter(*endPtr))
-         {
-             // extract the directory information, including the final delimiter
-             // and return as a string object.
-@@ -180,7 +192,7 @@ RexxString* SysFileSystem::extractExtension(RexxString *file)
-     while (pathName < endPtr)
-     {
-         // find the first directory element?
--        if (*endPtr == '/')
-+        if (isPathDelimiter(*endPtr))
-         {
-             return OREF_NULL;    // found a directory portion before an extension...we're extensionless
-         }
-@@ -216,7 +228,7 @@ RexxString* SysFileSystem::extractFile(RexxString *file)
-     while (pathName < endPtr)
-     {
-         // find the first directory element?
--        if (*endPtr == '/')
-+        if (isPathDelimiter(*endPtr))
-         {
-             // extract the directory information, including the final delimiter
-             // and return as a string object.
-@@ -245,7 +257,7 @@ bool SysFileSystem::hasExtension(const char *name)
-     while (name < endPtr)
-     {
-         // find the first directory element?
--        if (*endPtr == '/')
-+        if (isPathDelimiter(*endPtr))
-         {
-             return false;        // found a directory portion before an extension...we're extensionless
-         }
-@@ -276,6 +288,13 @@ bool SysFileSystem::hasDirectory(const char *name)
-     // Names starting with "./" or "../" are relative: like any other relative
-     // name, they are searched for in every directory of the search order, so
-     // that "../name" is looked for in the parent of each of them.
-+    if (SysProcess::isWindowsHost())
-+    {
-+        // also C:... and \\... (a drive letter is enough: C:file is relative
-+        // to that drive's directory, not to be searched for)
-+        return name[0] == '~' || isPathDelimiter(name[0]) ||
-+              (isalpha((unsigned char)name[0]) && name[1] == ':');
-+    }
-     return name[0] == '~' || name[0] == '/';
- }
- 
-@@ -418,9 +437,11 @@ bool SysFileSystem::searchPath(const char *name, const char *path, FileNameBuffe
-     //
-     // Most allocators let that pass unnoticed. OpenBSD's does not, and the test
-     // suite died there with a SIGSEGV inside strchr called from this function.
-+    // ':', or ';' on a Windows host (getPathSeparator())
-+    const char listSeparator = *getPathSeparator();
-     for (const char *p = path; *p != '\0'; )
-     {
--        const char *q = strchr(p, ':');
-+        const char *q = strchr(p, listSeparator);
-         size_t subLength = (q == NULL) ? strlen(p) : (size_t)(q - p);
- 
-         // skip empty entries, the "::" in a path case
-@@ -479,12 +500,17 @@ bool SysFileSystem::resolveTilde(FileNameBuffer &name)
-     // does it start with the user home marker?
-     // this is the typical case.  This is a directory based off of
-     // the current users home directory.
--    if (name.at(1) == '\0' || name.at(1) == '/')
-+    if (name.at(1) == '\0' || isPathDelimiter(name.at(1)))
-     {
-         // save everything after the first character
-         tempName = ((const char *)name) + 1;
-         // start with the home directory
-         const char *home = getenv("HOME");
-+        // Windows hosts have USERPROFILE (HOME only in some shells)
-+        if (home == NULL && SysProcess::isWindowsHost())
-+        {
-+            home = getenv("USERPROFILE");
-+        }
-         // without HOME the name cannot be resolved, as for an unknown user
-         if (home == NULL)
-         {
-@@ -557,6 +583,11 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
-         return false;
-     }
- 
-+    if (SysProcess::isWindowsHost())
-+    {
-+        return canonicalizeWindowsName(name);
-+    }
-+
-     // does it start with the user home marker?
-     if (name.startsWith('~'))
-     {
-@@ -596,6 +627,117 @@ bool SysFileSystem::canonicalizeName(FileNameBuffer &name)
- }
- 
- 
-+/**
-+ * Windows host: the length of the root part of a name with forward slashes,
-+ * "C:" or "//server/share"; 0 if it has none.
-+ */
-+static size_t windowsRootLength(const char *name)
-+{
-+    if (isalpha((unsigned char)name[0]) && name[1] == ':')
-+    {
-+        return 2;
-+    }
-+    if (name[0] == '/' && name[1] == '/' && name[2] != '/' && name[2] != '\0')
-+    {
-+        const char *server = strchr(name + 2, '/');
-+        if (server == NULL)
-+        {
-+            return strlen(name);
-+        }
-+        const char *share = strchr(server + 1, '/');
-+        return share == NULL ? strlen(name) : (size_t)(share - name);
-+    }
-+    return 0;
-+}
-+
-+
-+/**
-+ * canonicalizeName() on a Windows host (WASM under Node, see
-+ * SysProcess::isWindowsHost()): backslashes become forward slashes, the name
-+ * gets the current directory, or the current drive (\\dir), and . and .. are
-+ * removed after the root part (C: with its letter in upper case, or
-+ * //server/share): C:/dir/file.
-+ *
-+ * @param name   The current working name.
-+ *
-+ * @return true if this was valid enough to normalize.
-+ */
-+bool SysFileSystem::canonicalizeWindowsName(FileNameBuffer &name)
-+{
-+    if (name.startsWith('~') && !resolveTilde(name))
-+    {
-+        return false;
-+    }
-+    for (size_t i = 0; name.at(i) != '\0'; i++)
-+    {
-+        if (name.at(i) == '\\')
-+        {
-+            name.at(i) = '/';
-+        }
-+    }
-+
-+    FileNameBuffer full;
-+    size_t root = windowsRootLength(name);
-+    if (root == 0 || (root == 2 && name.at(2) != '/'))
-+    {
-+        FileNameBuffer current;
-+        if (!getCurrentDirectory(current))
-+        {
-+            return false;
-+        }
-+        size_t currentRoot = windowsRootLength(current);
-+        if (root == 0 && name.startsWith('/'))
-+        {
-+            // \\dir: the root of the current drive
-+            full.set(current, currentRoot);
-+            full += name;
-+        }
-+        else if (root == 0)
-+        {
-+            full = current;
-+            full += '/';
-+            full += name;
-+        }
-+        // C:file: relative to the current directory if that is on drive C:,
-+        // otherwise to C:'s root (Node keeps no directory per drive)
-+        else if (currentRoot == 2 && toupper((unsigned char)current.at(0)) == toupper((unsigned char)name.at(0)))
-+        {
-+            full = current;
-+            full += '/';
-+            full += ((const char *)name) + 2;
-+        }
-+        else
-+        {
-+            full.set(name, 2);
-+            full += '/';
-+            full += ((const char *)name) + 2;
-+        }
-+    }
-+    else
-+    {
-+        full = name;
-+    }
-+
-+    root = windowsRootLength(full);
-+    FileNameBuffer rest;
-+    if (full.at(root) == '\0')
-+    {
-+        rest = "/";
-+    }
-+    else if (!normalizePathName(((const char *)full) + root, rest))
-+    {
-+        return false;
-+    }
-+    name.set(full, root);
-+    if (root == 2)
-+    {
-+        name.at(0) = (char)toupper((unsigned char)name.at(0));
-+    }
-+    name += rest;
-+    return true;
-+}
-+
-+
+diff --git a/interpreter/platform/node/SystemCommandsNode.cpp b/interpreter/platform/node/SystemCommandsNode.cpp
+index 0fccc45..c96e4cb 100644
+--- a/interpreter/platform/node/SystemCommandsNode.cpp
++++ b/interpreter/platform/node/SystemCommandsNode.cpp
+@@ -9,10 +9,13 @@
+ /*                                                                            */
+ /*----------------------------------------------------------------------------*/
  /**
-  * Normalize an absolute Unix path name.  Removes duplicate slashes, resolves
-  * and removes ./ or ../  A trailing slash is kept only if the name ended with
-@@ -735,6 +877,12 @@ int SysFileSystem::deleteFile(const char *name)
+- * External commands under Node: they run as processes of the host.
++ * External commands under Node: they run as processes of the host; on
++ * Windows, through cmd.exe.
   */
- int SysFileSystem::deleteDirectory(const char *name)
- {
-+    // Windows host: remove() tries unlink() first, which fails there with
-+    // EPERM (not EISDIR) for a directory, and stops
-+    if (SysProcess::isWindowsHost())
-+    {
-+        return rmdir(name) == 0 ? 0 : errno;
-+    }
-     return remove(name) == 0 ? 0 : errno;
- }
  
-@@ -1214,6 +1362,11 @@ bool SysFileSystem::isCaseSensitive()
-  */
- bool SysFileSystem::isCaseSensitive(const char *name)
- {
-+    // Windows host: NTFS names are case-insensitive (by default)
-+    if (SysProcess::isWindowsHost())
-+    {
-+        return false;
-+    }
- #if defined HAVE_PC_CASE_SENSITIVE || defined HAVE_FS_CASEFOLD_FL
-     AutoFree tmp = strdup(name);
- 
-@@ -1277,6 +1430,25 @@ bool SysFileSystem::isCaseSensitive(const char *name)
-  */
- int SysFileSystem::getRoots(FileNameBuffer &roots)
- {
-+    // Windows host: the drives, "C:/" and so on, each ending with a null
-+    if (SysProcess::isWindowsHost())
-+    {
-+        char list[26 * 4];
-+        size_t length = 0;
-+        int count = 0;
-+        for (char drive = 'A'; drive <= 'Z'; drive++)
-+        {
-+            char root[4] = { drive, ':', '/', '\0' };
-+            if (isDirectory(root))
-+            {
-+                memcpy(list + length, root, 4);
-+                length += 4;
-+                count++;
-+            }
-+        }
-+        roots.set(list, length);
-+        return count;
-+    }
-     // just one root to return
-     roots = "/";
-     return 1;
-@@ -1301,7 +1473,8 @@ const char* SysFileSystem::getSeparator()
-  */
- const char* SysFileSystem::getPathSeparator()
- {
--    return ":";
-+    // Windows host: PATH lists are ;-separated (C: has a colon)
-+    return SysProcess::isWindowsHost() ? ";" : ":";
- }
- 
- 
-@@ -1329,6 +1502,17 @@ bool SysFileSystem::getCurrentDirectory(FileNameBuffer &directory)
-     {
-         if (getcwd(directory, directory.capacity()) != NULL)
-         {
-+            // Windows host: C:\\dir -> C:/dir
-+            if (SysProcess::isWindowsHost())
-+            {
-+                for (size_t i = 0; directory.at(i) != '\0'; i++)
-+                {
-+                    if (directory.at(i) == '\\')
-+                    {
-+                        directory.at(i) = '/';
-+                    }
-+                }
-+            }
-             return true;
-         }
-         // erange indicates the buffer was too small. Anything else is a
-@@ -1368,7 +1552,7 @@ bool SysFileSystem::setCurrentDirectory(const char *directory)
-  */
- bool samePaths(const char *path1, const char *path2)
- {
--    AutoFree actualPath1 = realpath(path1, NULL);
-+    AutoFree actualPath1 = SysProcess::realPath(path1);
- 
-     // realpath() gives a NULL return if the file does not exist. For this operation
-     // at least one of the file must exist. If either does not exist, they cannot be bad.
-@@ -1377,7 +1561,7 @@ bool samePaths(const char *path1, const char *path2)
-         return false;
-     }
- 
--    AutoFree actualPath2 = realpath(path2, NULL);
-+    AutoFree actualPath2 = SysProcess::realPath(path2);
- 
-     if (actualPath2 == NULL)
-     {
-@@ -1762,6 +1946,13 @@ int SysFileSystem::moveFile(const char *fromFile, const char *toFile)
-  */
- const char* SysFileSystem::getPathEnd(const char *name)
- {
-+    // Windows host: the last '/' or '\\'
-+    if (SysProcess::isWindowsHost())
-+    {
-+        const char *slash = strrchr(name, '/');
-+        const char *backslash = strrchr(name, '\\');
-+        return (backslash != NULL && (slash == NULL || backslash > slash)) ? backslash : slash;
-+    }
-     return strrchr(name, PathDelimiter);             // find the last backslash in name
- }
- 
-@@ -1776,6 +1967,11 @@ const char* SysFileSystem::getPathEnd(const char *name)
-  */
- const char* SysFileSystem::getPathStart(const char *name)
- {
-+    // Windows host: after a drive letter (FILESPEC('Drive') is "C:")
-+    if (SysProcess::isWindowsHost() && isalpha((unsigned char)name[0]) && name[1] == ':')
-+    {
-+        return name + 2;
-+    }
-     // this always starts with the name
-     return name;
- }
-@@ -1788,6 +1984,17 @@ const char* SysFileSystem::getPathStart(const char *name)
-  */
- bool SysFileSystem::getTemporaryPath(FileNameBuffer &temporary)
- {
-+    // Windows host: TMPDIR, else TEMP or TMP, as Windows programs do
-+    if (SysProcess::isWindowsHost())
-+    {
-+        if (SystemInterpreter::getEnvironmentVariable("TMPDIR", temporary) ||
-+            SystemInterpreter::getEnvironmentVariable("TEMP", temporary) ||
-+            SystemInterpreter::getEnvironmentVariable("TMP", temporary))
-+        {
-+            canonicalizeName(temporary);
-+            return true;
-+        }
-+    }
-     if (!SystemInterpreter::getEnvironmentVariable("TMPDIR", temporary))
-     {
-         temporary = "/tmp";
-diff --git a/interpreter/platform/unix/SysFileSystem.hpp b/interpreter/platform/unix/SysFileSystem.hpp
-index d4c7091..e002660 100644
---- a/interpreter/platform/unix/SysFileSystem.hpp
-+++ b/interpreter/platform/unix/SysFileSystem.hpp
-@@ -109,6 +109,7 @@ class SysFileSystem
-      static bool  hasExtension(const char *name);
-      static bool  hasDirectory(const char *name);
-      static bool  canonicalizeName(FileNameBuffer &resolvedName);
-+     static bool  canonicalizeWindowsName(FileNameBuffer &resolvedName);
-      static bool  normalizePathName(const char *name, FileNameBuffer &resolvedName);
-      static RexxString* extractDirectory(RexxString *file);
-      static RexxString* extractExtension(RexxString *file);
-diff --git a/interpreter/platform/unix/SystemCommands.cpp b/interpreter/platform/unix/SystemCommands.cpp
-index 63ddadc..8dede92 100644
---- a/interpreter/platform/unix/SystemCommands.cpp
-+++ b/interpreter/platform/unix/SystemCommands.cpp
-@@ -63,6 +63,7 @@
+ #include "RexxCore.h"
++#include "SystemCommandsHosted.hpp"
++#include "SysProcessNode.hpp"
  #include "SysWasmHost.hpp"
- #include "SystemCommandsHosted.hpp"   // commands as processes of the host (platform/hosted)
- #endif
-+#include "SysProcess.hpp"
- 
- #include "RexxInternalApis.h"
- #include <sys/types.h>
-@@ -200,6 +201,14 @@ public:
-  */
- RexxString *SystemInterpreter::getDefaultAddressName()
- {
-+#if defined(__EMSCRIPTEN__)
-+    // WASM under Node on Windows: commands go to cmd.exe, as with ooRexx for
-+    // Windows, whose initial environment is CMD
-+    if (SysProcess::isWindowsHost())
-+    {
-+        return new_string("CMD");
-+    }
-+#endif
-     return GlobalNames::INITIALADDRESS;
- }
- 
-@@ -484,7 +493,8 @@ char *unquote(const char *s)
-             *u++ = *s;
-             escape = false;
-         }
--        else if ( c == '\\' )
-+        // (Windows host: a backslash separates directories, see SysProcess.hpp)
-+        else if ( c == '\\' && !SysProcess::isWindowsHost() )
-         {
-             escape = true;
-         }
-@@ -516,6 +526,12 @@ bool sys_process_cd(RexxExitContext *context, const char * cmd, RexxObjectPtr rc
-     }
-     if ((!*st) || (strlen(cmd) == 2))
-     {
-+        // Windows host: a bare CD shows the directory, as cmd.exe does: let
-+        // cmd.exe run it
-+        if (SysProcess::isWindowsHost())
-+        {
-+            return false;
-+        }
-         home_dir = getenv("HOME");
-         if (!home_dir)
-         {
-@@ -899,17 +915,73 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
+ #include "Utilities.hpp"
+ #include <emscripten.h>
+@@ -82,17 +85,73 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
  
      var file = args[0];
      var rest = args.slice(1);
@@ -829,7 +378,7 @@ index 63ddadc..8dede92 100644
      };
      if (flags & 1)
      {
-@@ -927,8 +999,17 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
+@@ -110,8 +169,17 @@ EM_JS(int, wasmNodeCommandRun, (char **argv, char **envp, const char *cwd,
      }
      catch (e)
      {
@@ -847,161 +396,24 @@ index 63ddadc..8dede92 100644
      globalThis.__orxCmd = [r.stdout || null, r.stderr || null];
      if (r.error)
      {
-@@ -1010,6 +1091,44 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
-             argv[1] = NULL;
-         }
-     }
-+#if defined(__EMSCRIPTEN__)
-+    // WASM under Node on Windows: CMD (and "", COMMAND, SYSTEM) is cmd.exe,
-+    // called as Node and ooRexx for Windows call it, /d /s /c "command", with
-+    // the command line passed on as it is; other shells (BASH from Git for
-+    // Windows, ...) are looked for in PATH
-+    else if (SysProcess::isWindowsHost())
-+    {
-+        if (strlen(environment) == 0 ||
-+            Utilities::strCaselessCompare("cmd", environment) == 0 ||
-+            Utilities::strCaselessCompare("command", environment) == 0 ||
-+            Utilities::strCaselessCompare("system", environment) == 0)
-+        {
-+            const char *comspec = getenv("COMSPEC");
-+            AutoFree line = (char *)malloc(strlen(commandString) + 3);
-+            if (line == NULL)
-+            {
-+                return ErrorFailure(context, commandString);
-+            }
-+            strcpy(line, "\"");
-+            strcat(line, commandString);
-+            strcat(line, "\"");
-+            argv[0] = (char *)(comspec != NULL ? comspec : "cmd.exe");
-+            argv[1] = (char *)"/d";
-+            argv[2] = (char *)"/s";
-+            argv[3] = (char *)"/c";
-+            argv[4] = line;
-+            argv[5] = NULL;
-+            return hostCommandHandler(context, commandString, argv, ioContext, true);
-+        }
-+        strncpy(shell, environment, sizeof(shell) - 1);
-+        shell[sizeof(shell) - 1] = '\0';
-+        Utilities::strlower(shell);
-+        argv[0] = (char *)shell;
-+        argv[1] = (char *)"-c";
-+        argv[2] = (char *)commandString;
-+        argv[3] = NULL;
-+    }
-+#endif
-     else
-     {   // Set up the full path to the requested shell.
-         strcpy(shell, SYSSHELLPATH);
-@@ -1036,7 +1155,7 @@ RexxObjectPtr RexxEntry ioCommandHandler(RexxExitContext *context, RexxStringObj
-     }
- 
- #if defined(ORX_WASM)
--    return hostCommandHandler(context, commandString, argv, ioContext);
-+    return hostCommandHandler(context, commandString, argv, ioContext, false);
- #else
-     if (ioContext->IsRedirectionRequested())
-     {
-@@ -1251,6 +1370,13 @@ void SysInterpreterInstance::registerCommandHandlers(InterpreterInstance *_insta
-     _instance->addCommandHandler("",        (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
-     _instance->addCommandHandler("COMMAND", (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
-     _instance->addCommandHandler("SYSTEM",  (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
-+#if defined(__EMSCRIPTEN__)
-+    // WASM under Node on Windows: CMD, the initial environment there
-+    if (SysProcess::isWindowsHost())
-+    {
-+        _instance->addCommandHandler("CMD", (REXXPFN)ioCommandHandler, HandlerType::REDIRECTING);
-+    }
-+#endif
- 
-     // The command handlers for shells other than "sh" will only work
-     // if a shell with this named is installed on the system
-diff --git a/interpreter/platform/unix/SystemInterpreter.cpp b/interpreter/platform/unix/SystemInterpreter.cpp
-index cf4bffa..5ea03bc 100644
---- a/interpreter/platform/unix/SystemInterpreter.cpp
-+++ b/interpreter/platform/unix/SystemInterpreter.cpp
-@@ -43,6 +43,8 @@
- #include "Interpreter.hpp"
- #include "GlobalNames.hpp"
- #include "FileNameBuffer.hpp"
-+#include "SysProcess.hpp"
-+#include "Utilities.hpp"
- 
- sigset_t SystemInterpreter::oldmask;
- sigset_t SystemInterpreter::newmask;
-@@ -177,6 +179,19 @@ void SystemInterpreter::liveGeneral(MarkReason reason)
-  */
- bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuffer &buffer)
+@@ -155,3 +223,12 @@ extern "C" void orxWasmCommandResultCopy(int which, char *buf)
  {
-+#if defined(__EMSCRIPTEN__)
-+    // Windows host: names are case-insensitive; wasm/node-pre.js gives the
-+    // runtime the host's in upper case
-+    if (SysProcess::isWindowsHost())
-+    {
-+        FileNameBuffer upper;
-+        upper = variable;
-+        Utilities::strupper(upper);
-+        const char *value = getenv(upper);
-+        buffer = value != NULL ? value : "";
-+        return value != NULL;
-+    }
-+#endif
-     const char *value = getenv(variable);
-     if (value != NULL)
-     {
-@@ -198,6 +213,16 @@ bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuf
-  */
- void SystemInterpreter::setEnvironmentVariable(const char *variableName, const char *value)
- {
-+#if defined(__EMSCRIPTEN__)
-+    // Windows host: names are case-insensitive (see getEnvironmentVariable)
-+    FileNameBuffer upper;
-+    if (SysProcess::isWindowsHost())
-+    {
-+        upper = variableName;
-+        Utilities::strupper(upper);
-+        variableName = upper;
-+    }
-+#endif
-     // A NULL value is an unset operation
-     if (value == NULL)
-     {
-diff --git a/interpreter/runtime/RexxUtilCommon.cpp b/interpreter/runtime/RexxUtilCommon.cpp
-index 2434cb1..8455f24 100644
---- a/interpreter/runtime/RexxUtilCommon.cpp
-+++ b/interpreter/runtime/RexxUtilCommon.cpp
-@@ -54,6 +54,7 @@
- #include "ExternalFileBuffer.hpp"
- #include "SysFile.hpp"
- #include "SysFileSystem.hpp"
-+#include "SysProcess.hpp"
- #include "SystemInterpreter.hpp"
- #include "Utilities.hpp"
- #include "Numerics.hpp"
-@@ -314,6 +315,19 @@ TreeFinder::TreeFinder(RexxCallContext *c, const char *f, RexxObjectPtr sa, cons
- {
-     // save the initial file spec
-     fileSpec = f;
-+#if defined(__EMSCRIPTEN__)
-+    // under Node on Windows (SysProcess.hpp): the names have forward slashes
-+    if (SysProcess::isWindowsHost())
-+    {
-+        for (size_t i = 0; fileSpec.at(i) != '\0'; i++)
-+        {
-+            if (fileSpec.at(i) == '\\')
-+            {
-+                fileSpec.at(i) = '/';
-+            }
-+        }
-+    }
-+#endif
-     // validate the file specification
-     validateFileSpec();
-     // process the SysFileTreeOptions
-diff --git a/rexxapi/common/platform/unix/SysNodeConnection.cpp b/rexxapi/common/platform/unix/SysNodeConnection.cpp
-index 08ad6c6..d4b1997 100644
---- a/rexxapi/common/platform/unix/SysNodeConnection.cpp
-+++ b/rexxapi/common/platform/unix/SysNodeConnection.cpp
-@@ -271,6 +271,10 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+     wasmNodeCommandResultCopy(which, buf);
+ }
++
++
++/**
++ * The host's shell (SystemCommandsHosted.hpp): on Windows, a Windows host's.
++ */
++HostShell *orxWasmShell()
++{
++    return nodeWindowsHost() ? windowsHostShell() : NULL;
++}
+diff --git a/rexxapi/common/platform/node/SysNodeConnection.cpp b/rexxapi/common/platform/node/SysNodeConnection.cpp
+index 0988502..5266f59 100644
+--- a/rexxapi/common/platform/node/SysNodeConnection.cpp
++++ b/rexxapi/common/platform/node/SysNodeConnection.cpp
+@@ -272,6 +272,10 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
          {
              var path = UTF8ToString(i32()[p + 2]);
              var lock = path + '.lock';
@@ -1012,7 +424,7 @@ index 08ad6c6..d4b1997 100644
              var listen = function() {
                  // single daemon per service: a lock file holding our pid
                  try
-@@ -306,7 +310,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -307,7 +311,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
                      try { fs.writeFileSync(lock, String(process.pid), { mode: 0o600 }); }
                      catch (e4) { done(-1); return; }
                  }
@@ -1021,7 +433,7 @@ index 08ad6c6..d4b1997 100644
                  var srv = { server: null, pending: [], waiter: null, path: path, lock: lock };
                  var server = net.createServer(function(sock) {
                      var sid = addSocket(sock);
-@@ -319,6 +323,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -320,6 +324,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
                      done(-1);
                  });
                  server.listen(path, function() {
@@ -1029,7 +441,7 @@ index 08ad6c6..d4b1997 100644
                      try { fs.chmodSync(path, 0o600); } catch (e) {}
                      var ino = 0;
                      try { ino = fs.statSync(path).ino; } catch (e) {}
-@@ -363,7 +368,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -364,7 +369,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
              {
                  st.servers.delete(id);
                  try { srv.server.close(); } catch (e) {}
@@ -1038,7 +450,7 @@ index 08ad6c6..d4b1997 100644
                  try { fs.unlinkSync(srv.lock); } catch (e) {}
                  if (srv.waiter) { var w = srv.waiter; srv.waiter = null; w(-1); }
              }
-@@ -385,7 +390,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -386,7 +391,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
                  }
                  var child = mod('child_process').spawn(process.execPath,
                      [script, '--orx-wasm-rxapi'],
@@ -1047,7 +459,7 @@ index 08ad6c6..d4b1997 100644
                  if (typeof err === 'number') fs.closeSync(err);
                  child.on('error', function() {});
                  child.unref();
-@@ -571,6 +576,13 @@ EM_JS(int, orxNetServiceName, (char *buf, int size, int ver, int rel, int mod),
+@@ -572,6 +577,13 @@ EM_JS(int, orxNetServiceName, (char *buf, int size, int ver, int rel, int mod),
      var user;
      try { user = os.userInfo().username; } catch (e) { user = String(process.getuid ? process.getuid() : 0); }
      var name = dir + '/.ooRexx-' + ver + '.' + rel + '.' + mod + '-wasm-' + user + '.service';
@@ -1062,15 +474,15 @@ index 08ad6c6..d4b1997 100644
      stringToUTF8(name, buf, size);
      return 1;
 diff --git a/wasm/README.md b/wasm/README.md
-index c24bf53..8c26083 100644
+index 01bb46f..c153986 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -170,6 +170,22 @@ host name and interface address come from `node:os`
+@@ -175,6 +175,22 @@ host name and interface address come from `node:os`
      ./wasm/build-node.sh /tmp/oorexx-wasm-build
      ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
  
-+The same `rexx.js` runs under Node on Windows (`SysProcess::isWindowsHost()`;
-+`bin-node/rexx.cmd` ... are its launchers there).  The Unix platform code then
++The same `rexx.js` runs under Node on Windows (`nodeWindowsHost()`;
++`bin-node/rexx.cmd` ... are its launchers there).  The interpreter then
 +takes Windows names written with forward slashes (`C:/dir/file`,
 +`//server/share/dir`; backslashes are accepted on input), separates `PATH`-like
 +lists with `;` (`.File~pathSeparator`, `.RexxInfo~pathSeparator`), reads

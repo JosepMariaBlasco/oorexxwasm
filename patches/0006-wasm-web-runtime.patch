@@ -39,16 +39,16 @@ onInput}) -> {write, close, stop, done}.
 - test page wasm/tests/web-api.html, and wasm/tests/web-api.py: assertions
   over the API in headless Chromium.
 ---
- common/platform/unix/SysProcess.cpp  |  17 +-
- interpreter/concurrency/Activity.cpp |  54 ++++++
- wasm/README.md                       |  78 +++++++++
- wasm/build-web.sh                    | 104 ++++++++++++
- wasm/tests/web-api.html              |  76 +++++++++
- wasm/tests/web-api.py                | 166 +++++++++++++++++++
- wasm/web-pre.js                      | 237 +++++++++++++++++++++++++++
- wasm/web-stdin.cpp                   | 157 ++++++++++++++++++
- wasm/web/ooRexx-worker.js            | 127 ++++++++++++++
- wasm/web/ooRexx.js                   | 212 ++++++++++++++++++++++++
+ .../emscripten/SysProcessEmscripten.cpp       |  17 +-
+ interpreter/concurrency/Activity.cpp          |  54 ++++
+ wasm/README.md                                |  78 ++++++
+ wasm/build-web.sh                             | 104 ++++++++
+ wasm/tests/web-api.html                       |  76 ++++++
+ wasm/tests/web-api.py                         | 166 ++++++++++++
+ wasm/web-pre.js                               | 237 ++++++++++++++++++
+ wasm/web-stdin.cpp                            | 157 ++++++++++++
+ wasm/web/ooRexx-worker.js                     | 127 ++++++++++
+ wasm/web/ooRexx.js                            | 212 ++++++++++++++++
  10 files changed, 1227 insertions(+), 1 deletion(-)
  create mode 100755 wasm/build-web.sh
  create mode 100644 wasm/tests/web-api.html
@@ -58,12 +58,12 @@ onInput}) -> {write, close, stop, done}.
  create mode 100644 wasm/web/ooRexx-worker.js
  create mode 100644 wasm/web/ooRexx.js
 
-diff --git a/common/platform/unix/SysProcess.cpp b/common/platform/unix/SysProcess.cpp
-index e527a8a..42f2e9c 100644
---- a/common/platform/unix/SysProcess.cpp
-+++ b/common/platform/unix/SysProcess.cpp
-@@ -119,7 +119,22 @@ extern "C" int orxWasmExecutablePath(char *buf, int size)
- 
+diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
+index c473f65..a66febf 100644
+--- a/common/platform/emscripten/SysProcessEmscripten.cpp
++++ b/common/platform/emscripten/SysProcessEmscripten.cpp
+@@ -50,7 +50,22 @@ EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
+  */
  extern "C" int orxWasmLibraryDirectory(char *buf, int size)
  {
 -    return wasmScriptDirectory(buf, size);
@@ -84,7 +84,7 @@ index e527a8a..42f2e9c 100644
 +    }
 +    return 0;
  }
- #endif
+ 
  
 diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
 index 9e40b76..64dd9cb 100644
@@ -180,10 +180,10 @@ index 9e40b76..64dd9cb 100644
      if (callDebugInputExit(activation, value))
      {
 diff --git a/wasm/README.md b/wasm/README.md
-index 8591ff8..b98f52c 100644
+index b3cea76..f91934e 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
-@@ -182,6 +182,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
+@@ -187,6 +187,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
  queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
  browser; see the limits below).
  
