@@ -71,20 +71,21 @@ does as Unix does.
   windowsHostShell()), for any host that can run on one to give: file
   names as Windows writes them, with backslashes.
 ---
- CMakeLists.txt                                | 169 ++++++++--
+ CMakeLists.txt                                | 186 ++++++++--
  common/platform/hosted/SysLibraryHosted.cpp   | 119 +++++++
  common/platform/hosted/SysLibraryHosted.hpp   |  27 ++
  common/platform/hosted/SysProcessHosted.cpp   | 318 ++++++++++++++++++
  common/platform/hosted/SysThreadHosted.cpp    |  77 +++++
- common/platform/hosted/SysWasmHost.hpp        | 112 ++++++
+ common/platform/hosted/SysWasmHost.hpp        | 120 +++++++
  common/platform/unix/SysFile.hpp              |  10 +-
  common/platform/unix/SysLibrary.cpp           |  24 ++
  common/platform/unix/SysProcess.cpp           |  21 +-
  common/platform/unix/SysProcess.hpp           |  14 +
  common/platform/unix/SysThread.cpp            |   6 +
  common/platform/unix/SysThread.hpp            |   4 +
+ interpreter/RexxClasses/StreamClasses.orx     |   8 +-
  interpreter/classes/RexxInfoClass.cpp         |  23 ++
- interpreter/package/PackageManager.cpp        |  76 +++++
+ interpreter/package/PackageManager.cpp        |  75 +++++
  interpreter/package/PackageManager.hpp        |   9 +
  .../platform/hosted/SysFileSystemHosted.cpp   |  34 ++
  .../platform/hosted/SysFileSystemHosted.hpp   |  65 ++++
@@ -92,20 +93,22 @@ does as Unix does.
  .../platform/hosted/SystemCommandsHosted.cpp  | 149 ++++++++
  .../platform/hosted/SystemCommandsHosted.hpp  |  64 ++++
  .../hosted/SystemCommandsWindowsHost.cpp      |  90 +++++
- .../hosted/SystemInterpreterHosted.cpp        | 108 ++++++
- .../hosted/SystemInterpreterHosted.hpp        |  34 ++
+ .../hosted/SystemInterpreterHosted.cpp        | 134 ++++++++
+ .../hosted/SystemInterpreterHosted.hpp        |  39 +++
  interpreter/platform/unix/MiscSystem.cpp      |  15 +
+ interpreter/platform/unix/SysActivity.cpp     |   6 +
  interpreter/platform/unix/SysFileSystem.cpp   | 118 ++++++-
  interpreter/platform/unix/SysFileSystem.hpp   |   4 +
  interpreter/platform/unix/SystemCommands.cpp  |  61 +++-
- .../platform/unix/SystemInterpreter.cpp       |  11 +
+ .../platform/unix/SystemInterpreter.cpp       |  14 +
  interpreter/platform/unix/TimeSupport.cpp     |  11 +
  interpreter/runtime/RexxUtilCommon.cpp        |  10 +
+ rexxapi/client/LocalAPIManager.cpp            |  15 +
  rexxapi/client/LocalMacroSpaceManager.cpp     |   8 +-
- .../hosted/SysLocalAPIManagerHosted.cpp       |  90 +++++
+ .../hosted/SysLocalAPIManagerHosted.cpp       | 103 ++++++
  .../platform/unix/SysLocalAPIManager.cpp      |   9 +
- .../platform/unix/SysLocalAPIManager.hpp      |   7 +
- .../platform/hosted/SysHostApiDaemon.hpp      |  38 +++
+ .../platform/unix/SysLocalAPIManager.hpp      |   9 +
+ .../platform/hosted/SysHostApiDaemon.hpp      |  41 +++
  .../platform/hosted/SysLoopbackConnection.cpp | 138 ++++++++
  .../platform/hosted/SysLoopbackConnection.hpp |  47 +++
  rexxapi/server/APIServer.cpp                  |  41 +++
@@ -115,7 +118,7 @@ does as Unix does.
  wasm/rexxc-main.cpp                           |  46 +++
  wasm/rxqueue-main.cpp                         |  43 +++
  wasm/rxsubcom-main.cpp                        |  43 +++
- 44 files changed, 2626 insertions(+), 35 deletions(-)
+ 47 files changed, 2728 insertions(+), 38 deletions(-)
  create mode 100644 common/platform/hosted/SysLibraryHosted.cpp
  create mode 100644 common/platform/hosted/SysLibraryHosted.hpp
  create mode 100644 common/platform/hosted/SysProcessHosted.cpp
@@ -139,10 +142,10 @@ does as Unix does.
  create mode 100644 wasm/rxsubcom-main.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8f38e14..d2c9bb4 100644
+index 8f38e14..1e59f2d 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -202,16 +202,34 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
+@@ -202,16 +202,37 @@ set (VERSION_INFO "-version-info ${ORX_CURRENT}:${ORX_REVISION}:${ORX_AGE}")
  set (ORX_VERSION ${ORX_CURRENT}.${ORX_AGE}.${ORX_REVISION})
  
  
@@ -159,8 +162,12 @@ index 8f38e14..d2c9bb4 100644
     set (ORX_PLATFORM_DIR platform/windows)
     set (ORX_IMAGE_OUTPUT_LOCATION ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
  else ()
-    set (ORX_PLATFORM_DIR platform/unix)
+-   set (ORX_PLATFORM_DIR platform/unix)
 -   set (ORX_IMAGE_OUTPUT_LOCATION ${CMAKE_LIBRARY_OUTPUT_DIRECTORY})
++   # a WebAssembly build may name its own (-DORX_PLATFORM_DIR=platform/java)
++   if (NOT (ORX_WASM AND DEFINED ORX_PLATFORM_DIR))
++      set (ORX_PLATFORM_DIR platform/unix)
++   endif ()
 +   if (ORX_WASM)
 +      # The WASM runtime embeds the image from the executable output directory.
 +      set (ORX_IMAGE_OUTPUT_LOCATION ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
@@ -178,7 +185,7 @@ index 8f38e14..d2c9bb4 100644
  
  
  # defining ORX_REXXPATH will set a default for the REXX_PATH environment variable
-@@ -359,7 +377,10 @@ endif ()
+@@ -359,7 +380,10 @@ endif ()
  # not have to write a revert.
  option (ORX_ENABLE_IPO "Use interprocedural optimization when the compiler supports it" ON)
  
@@ -190,7 +197,7 @@ index 8f38e14..d2c9bb4 100644
    include (CheckIPOSupported)
    check_ipo_supported (RESULT ipo_supported OUTPUT ipo_output)
    if (ipo_supported)
-@@ -460,10 +481,12 @@ if (NOT WIN32) # Unix header files, libraries, and functions
+@@ -460,10 +484,12 @@ if (NOT WIN32) # Unix header files, libraries, and functions
    check_include_file(sys/signal.h HAVE_SYS_SIGNAL_H)
    check_include_file(sys/xattr.h  HAVE_SYS_XATTR_H)
    check_include_file(wordexp.h    HAVE_WORDEXP_H)
@@ -207,7 +214,7 @@ index 8f38e14..d2c9bb4 100644
  
    message(STATUS "-- determine available libraries --")
    set(CMAKE_REQUIRED_LIBRARIES ${CMAKE_DL_LIBS})
-@@ -691,6 +714,13 @@ set (common_rexxapi_sources
+@@ -691,6 +717,13 @@ set (common_rexxapi_sources
              ${build_common_platform_dir}/SysFile.cpp
              ${build_common_platform_dir}/SysProcess.cpp
              ${build_common_platform_dir}/SysThread.cpp)
@@ -221,7 +228,16 @@ index 8f38e14..d2c9bb4 100644
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rexxapi_sources
-@@ -703,9 +733,26 @@ else ()
+@@ -698,14 +731,35 @@ if (WIN32)
+             ${build_rexxapi_client_platform_dir}/rexxapi.def
+             ${build_platform_dir}/verinfo.rc)
+    set (platform_rexxapi_libs wsock32)
++elseif (ORX_WASM AND DEFINED ORX_WASM_REXXAPI_SOURCES)
++   # a WebAssembly build may give its own (a host without sockets has no
++   # use for SysCSStream.cpp and may not compile it)
++   set (platform_rexxapi_sources ${ORX_WASM_REXXAPI_SOURCES})
+ else ()
+    set (platform_rexxapi_sources
              ${build_rexxapi_common_platform_dir}/SysCSStream.cpp)
  endif ()
  # Library definition
@@ -251,7 +267,7 @@ index 8f38e14..d2c9bb4 100644
  # Include file definition
  target_include_directories(rexxapi PUBLIC
              ${build_rexxapi_client_dir}
-@@ -945,6 +992,14 @@ set (common_sources ${build_common_dir}/Utilities.cpp
+@@ -945,6 +999,14 @@ set (common_sources ${build_common_dir}/Utilities.cpp
              ${build_common_platform_dir}/SysProcess.cpp
              ${build_common_platform_dir}/SysSemaphore.cpp
              ${build_common_platform_dir}/SysThread.cpp)
@@ -266,7 +282,7 @@ index 8f38e14..d2c9bb4 100644
  set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
              ${build_runtime_dir}/Interpreter.cpp
              ${build_runtime_dir}/InterpreterInstance.cpp
-@@ -982,9 +1037,40 @@ else ()
+@@ -982,9 +1044,48 @@ else ()
  endif ()
  
  # Library definition
@@ -276,8 +292,9 @@ index 8f38e14..d2c9bb4 100644
 +if (ORX_WASM)
 +  # WASM builds statically embed the native extension packages (see
 +  # PackageManager::embeddedPackages): there is no dlopen.  The ones that need
-+  # nothing from the system beyond files; the others need sockets and the
-+  # Unix system calls of rxunixsys, which WASI preview 1 does not have.
++  # nothing from the system beyond files.  rxsock and rxunixsys need
++  # sockets and Unix system calls: ORX_WASM_SYSTEM_PACKAGES, on by default
++  # but for WASI preview 1, which has neither unless its host gives them.
 +  set (wasm_embedded_package_sources
 +              ${build_extensions_rxregexp_dir}/automaton.cpp
 +              ${build_extensions_rxregexp_dir}/dblqueue.cpp
@@ -285,7 +302,14 @@ index 8f38e14..d2c9bb4 100644
 +              ${build_extensions_rxmath_dir}/rxmath.cpp
 +              ${build_extensions_hostemu_platform_dir}/hostemu.cpp
 +              ${build_extensions_hostemu_dir}/cmdparse.cpp)
-+  if (NOT ORX_WASI)
++  if (NOT DEFINED ORX_WASM_SYSTEM_PACKAGES)
++    if (ORX_WASI)
++      set (ORX_WASM_SYSTEM_PACKAGES OFF)
++    else ()
++      set (ORX_WASM_SYSTEM_PACKAGES ON)
++    endif ()
++  endif ()
++  if (ORX_WASM_SYSTEM_PACKAGES)
 +    list (APPEND wasm_embedded_package_sources
 +              ${build_extensions_rxsock_dir}/rxsock.cpp
 +              ${build_extensions_rxsock_dir}/rxsockfn.cpp
@@ -310,7 +334,7 @@ index 8f38e14..d2c9bb4 100644
  
  set (core_platform_classes ${build_interpreter_platform_dir}/PlatformObjects.orx)
  # Include file definition
-@@ -1037,6 +1123,15 @@ endif ()
+@@ -1037,6 +1138,15 @@ endif ()
  # have a rexx library target
  add_executable(rexx_exe ${build_utilities_rexx_dir}/rexx.cpp
                          ${platform_rexx_exe_sources})
@@ -326,7 +350,7 @@ index 8f38e14..d2c9bb4 100644
  # This allows the executable to have the same name as the library.
  SET_TARGET_PROPERTIES(rexx_exe
    PROPERTIES OUTPUT_NAME rexx)
-@@ -1061,7 +1156,21 @@ target_include_directories(rexx_exe PUBLIC
+@@ -1061,7 +1171,21 @@ target_include_directories(rexx_exe PUBLIC
              ${build_api_platform_dir}
              ${build_messages_dir})
  # Extra link library definitions
@@ -349,7 +373,7 @@ index 8f38e14..d2c9bb4 100644
  # Merge in extra manifestinformation on Windows
  if (WIN32)
  add_custom_command(TARGET rexx_exe POST_BUILD
-@@ -1091,7 +1200,17 @@ target_include_directories(rexximage PUBLIC
+@@ -1091,7 +1215,17 @@ target_include_directories(rexximage PUBLIC
              ${build_api_dir}
              ${build_api_platform_dir})
  # Extra link library definitions
@@ -368,7 +392,7 @@ index 8f38e14..d2c9bb4 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1138,10 +1257,17 @@ if (WIN32)
+@@ -1138,10 +1272,17 @@ if (WIN32)
  endif ()
  
  # Build the rexx.img file
@@ -390,7 +414,7 @@ index 8f38e14..d2c9bb4 100644
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
  install(PROGRAMS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img COMPONENT Core DESTINATION ${INSTALL_LIB_DIR} PERMISSIONS OWNER_EXECUTE GROUP_EXECUTE WORLD_EXECUTE OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
-@@ -1343,6 +1469,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
+@@ -1343,6 +1484,10 @@ set_target_properties(rxmath PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(rxmath)
  
  #################### librxsock.so ################
@@ -401,7 +425,7 @@ index 8f38e14..d2c9bb4 100644
  # additional source files required by specific platforms
  if (WIN32)
     set (platform_rxsock_sources ${build_platform_dir}/verinfo.rc)
-@@ -1384,6 +1514,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
+@@ -1384,6 +1529,7 @@ install(TARGETS oosockets RUNTIME COMPONENT Core DESTINATION ${INSTALL_LIB_DIR}
                            LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core)
  set_target_properties(oosockets PROPERTIES SOVERSION ${ORX_API_LEVEL})
  create_install_symlink(oosockets)
@@ -409,7 +433,7 @@ index 8f38e14..d2c9bb4 100644
  
  #################### librxregexp.so ################
  # additional source files required by specific platforms
-@@ -1449,7 +1580,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
+@@ -1449,7 +1595,7 @@ install(TARGETS rxunixsys RUNTIME DESTINATION ${INSTALL_LIB_DIR}
  endif ()
  
  #################### liborxncurses.so ################
@@ -985,10 +1009,10 @@ index 0000000..e77c15a
 +}
 diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
 new file mode 100644
-index 0000000..922cf61
+index 0000000..926ad2a
 --- /dev/null
 +++ b/common/platform/hosted/SysWasmHost.hpp
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,120 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1014,6 +1038,8 @@ index 0000000..922cf61
 +#define Included_SysWasmHost
 +
 +#if defined(ORX_WASM)
++
++#include <stddef.h>
 +
 +// a function of the interpreter that the host calls, exported under its
 +// own name
@@ -1088,6 +1114,12 @@ index 0000000..922cf61
 +int orxWasmEnvironmentCaseless() __attribute__((weak));
 +// 0 if a signal of the host (orxWasmSignal(), below) does not end a sleep
 +int orxWasmSignalEndsSleeps() __attribute__((weak));
++// the stack size of a new thread, for the one the interpreter asks for
++// (NULL: the one asked for)
++size_t orxWasmThreadStackSize(size_t requested) __attribute__((weak));
++// the interpreter has set its signal handlers: a host that sends its
++// signals itself (orxWasmSignal()) may start doing so (NULL: nothing)
++void orxWasmStartSignals(void) __attribute__((weak));
 +}
 +
 +// A host whose file names, command shell or RexxAPI daemon are its own says
@@ -1305,6 +1337,25 @@ index 22ebea2..4470930 100644
      static uint64_t getMillisecondTicks()
      {
          struct timeval now;
+diff --git a/interpreter/RexxClasses/StreamClasses.orx b/interpreter/RexxClasses/StreamClasses.orx
+index 9d38cfe..4ba9d28 100644
+--- a/interpreter/RexxClasses/StreamClasses.orx
++++ b/interpreter/RexxClasses/StreamClasses.orx
+@@ -550,8 +550,12 @@ return position
+ 
+ ::method getSeparator private class external "LIBRARY REXX file_separator"
+ ::method getPathSeparator private class external "LIBRARY REXX file_path_separator"
+-::constant separator (.File~getSeparator)
+-::constant pathSeparator (.File~getPathSeparator)
++-- not constants: the image of a WebAssembly build is made on another host
++-- than the one that runs it, which may separate otherwise (Node on Windows)
++::method separator class external "LIBRARY REXX file_separator"
++::method separator external "LIBRARY REXX file_separator"
++::method pathSeparator class external "LIBRARY REXX file_path_separator"
++::method pathSeparator external "LIBRARY REXX file_path_separator"
+ 
+ ::METHOD isCaseSensitive CLASS EXTERNAL 'LIBRARY REXX file_case_sensitive'
+ ::METHOD listRoots CLASS EXTERNAL 'LIBRARY REXX file_list_roots'
 diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
 index 321271a..dcaa2f5 100644
 --- a/interpreter/classes/RexxInfoClass.cpp
@@ -1362,10 +1413,10 @@ index 321271a..dcaa2f5 100644
  }
  
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
-index f74f858..960bc98 100644
+index f74f858..f8b9c8d 100644
 --- a/interpreter/package/PackageManager.cpp
 +++ b/interpreter/package/PackageManager.cpp
-@@ -73,6 +73,54 @@ StringTable *PackageManager::packageRoutines = OREF_NULL;     // table of functi
+@@ -73,6 +73,53 @@ StringTable *PackageManager::packageRoutines = OREF_NULL;     // table of functi
  StringTable *PackageManager::registeredRoutines = OREF_NULL;
  StringTable *PackageManager::loadedRequires = OREF_NULL;
  
@@ -1380,8 +1431,7 @@ index f74f858..960bc98 100644
 +// They are registered as internal packages when the image is built, so
 +// ::REQUIRES of their .cls files and RxFuncAdd() find them without loading
 +// a shared library.  Sockets and rxunixsys's system calls only when the
-+// build links them (CMakeLists.txt: not for WASI preview 1, which has
-+// neither).
++// build links them (CMakeLists.txt, ORX_WASM_SYSTEM_PACKAGES).
 +const PackageManager::EmbeddedPackage PackageManager::embeddedPackages[] =
 +{
 +#if defined(ORX_WASM_RXSOCK)
@@ -1420,7 +1470,7 @@ index f74f858..960bc98 100644
  /**
   * Initialize the package manager global state.
   */
-@@ -86,6 +134,15 @@ void PackageManager::initialize()
+@@ -86,6 +133,15 @@ void PackageManager::initialize()
      loadInternalPackage(GlobalNames::REXX, rexxPackage);
      // REXXUTIL is also an internally contained package
      loadInternalPackage(GlobalNames::REXXUTIL, rexxutilPackage);
@@ -1436,7 +1486,7 @@ index f74f858..960bc98 100644
  }
  
  
-@@ -155,8 +212,13 @@ void PackageManager::restore()
+@@ -155,8 +211,13 @@ void PackageManager::restore()
              }
              else
              {
@@ -1450,7 +1500,7 @@ index f74f858..960bc98 100644
              }
          }
      }
-@@ -231,6 +293,20 @@ LibraryPackage *PackageManager::loadLibrary(RexxString *name)
+@@ -231,6 +292,20 @@ LibraryPackage *PackageManager::loadLibrary(RexxString *name)
      // have we already loaded this package?
      // may need to bootstrap it up first.
      LibraryPackage *package = (LibraryPackage *)packages->get(name);
@@ -2215,10 +2265,10 @@ index 0000000..46f87b3
 +}
 diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.cpp b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
 new file mode 100644
-index 0000000..639c207
+index 0000000..2ffed4f
 --- /dev/null
 +++ b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,134 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -2327,12 +2377,38 @@ index 0000000..639c207
 +    Utilities::strupper(upper);
 +    return upper;
 +}
++
++
++/**
++ * The stack size of a new thread (SysActivity::create()).
++ *
++ * @param stackSize The size the interpreter asks for.
++ *
++ * @return The host's answer, or stackSize.
++ */
++size_t hostThreadStackSize(size_t stackSize)
++{
++    return orxWasmThreadStackSize != NULL ? orxWasmThreadStackSize(stackSize) : stackSize;
++}
++
++
++/**
++ * The interpreter has set its signal handlers (startInterpreter()): a host
++ * that sends its signals itself may start now.
++ */
++void hostStartSignals()
++{
++    if (orxWasmStartSignals != NULL)
++    {
++        orxWasmStartSignals();
++    }
++}
 diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.hpp b/interpreter/platform/hosted/SystemInterpreterHosted.hpp
 new file mode 100644
-index 0000000..c4579a8
+index 0000000..6608014
 --- /dev/null
 +++ b/interpreter/platform/hosted/SystemInterpreterHosted.hpp
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,39 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -2352,6 +2428,7 @@ index 0000000..c4579a8
 +#ifndef SystemInterpreterHosted_Included
 +#define SystemInterpreterHosted_Included
 +
++#include <stddef.h>
 +#include <stdint.h>
 +#include <sys/time.h>
 +
@@ -2365,6 +2442,10 @@ index 0000000..c4579a8
 +// name itself, or its copy in upper (in upper case) if the host's names are
 +// case-insensitive
 +const char *hostEnvironmentName(const char *name, FileNameBuffer &upper);
++// the stack size of a new thread: the host's, or stackSize
++size_t hostThreadStackSize(size_t stackSize);
++// the interpreter has set its signal handlers: tell the host
++void hostStartSignals();
 +
 +#endif
 diff --git a/interpreter/platform/unix/MiscSystem.cpp b/interpreter/platform/unix/MiscSystem.cpp
@@ -2400,6 +2481,30 @@ index 00cf8f4..6ea7c9a 100644
      return ORX_SYS_STR;
  }
  
+diff --git a/interpreter/platform/unix/SysActivity.cpp b/interpreter/platform/unix/SysActivity.cpp
+index e2a85e8..7f8f466 100644
+--- a/interpreter/platform/unix/SysActivity.cpp
++++ b/interpreter/platform/unix/SysActivity.cpp
+@@ -53,6 +53,9 @@
+ #include "RexxCore.h"
+ #include "SysActivity.hpp"
+ #include "SysThread.hpp"
++#if defined(ORX_WASM)
++#include "SystemInterpreterHosted.hpp"   // the host's thread stacks (platform/hosted)
++#endif
+ 
+ 
+ /**
+@@ -82,6 +85,9 @@ void SysActivity::close()
+  */
+ void SysActivity::create(Activity *activity, size_t stackSize)
+ {
++#if defined(ORX_WASM)
++    stackSize = hostThreadStackSize(stackSize);
++#endif
+     // try to create the thread and raise an exception for any failure
+     int rc = SysThread::createThread(threadId, valid, stackSize, threadFnc, (void *)activity);
+     if (rc != 0)
 diff --git a/interpreter/platform/unix/SysFileSystem.cpp b/interpreter/platform/unix/SysFileSystem.cpp
 index 6ba466e..06a6c67 100644
 --- a/interpreter/platform/unix/SysFileSystem.cpp
@@ -2832,7 +2937,7 @@ index 9efdeeb..d614c7b 100644
      // The command handlers for shells other than "sh" will only work
      // if a shell with this named is installed on the system
 diff --git a/interpreter/platform/unix/SystemInterpreter.cpp b/interpreter/platform/unix/SystemInterpreter.cpp
-index cf4bffa..a59f677 100644
+index cf4bffa..67955db 100644
 --- a/interpreter/platform/unix/SystemInterpreter.cpp
 +++ b/interpreter/platform/unix/SystemInterpreter.cpp
 @@ -43,6 +43,9 @@
@@ -2845,7 +2950,17 @@ index cf4bffa..a59f677 100644
  
  sigset_t SystemInterpreter::oldmask;
  sigset_t SystemInterpreter::newmask;
-@@ -177,6 +180,10 @@ void SystemInterpreter::liveGeneral(MarkReason reason)
+@@ -146,6 +149,9 @@ void SystemInterpreter::startInterpreter()
+     // Set SIGPIPE to ignore so that ADDRESS WITH pipes or rxsock sockets
+     // may return EPIPE error codes instead of the interpreter being killed
+     signal(SIGPIPE, SIG_IGN);
++#if defined(ORX_WASM)
++    hostStartSignals();
++#endif
+ }
+ 
+ 
+@@ -177,6 +183,10 @@ void SystemInterpreter::liveGeneral(MarkReason reason)
   */
  bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuffer &buffer)
  {
@@ -2856,7 +2971,7 @@ index cf4bffa..a59f677 100644
      const char *value = getenv(variable);
      if (value != NULL)
      {
-@@ -198,6 +205,10 @@ bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuf
+@@ -198,6 +208,10 @@ bool SystemInterpreter::getEnvironmentVariable(const char *variable, FileNameBuf
   */
  void SystemInterpreter::setEnvironmentVariable(const char *variableName, const char *value)
  {
@@ -2934,6 +3049,40 @@ index 2434cb1..523b2a1 100644
      // validate the file specification
      validateFileSpec();
      // process the SysFileTreeOptions
+diff --git a/rexxapi/client/LocalAPIManager.cpp b/rexxapi/client/LocalAPIManager.cpp
+index 6c987a8..313eb8e 100644
+--- a/rexxapi/client/LocalAPIManager.cpp
++++ b/rexxapi/client/LocalAPIManager.cpp
+@@ -246,7 +246,12 @@ void LocalAPIManager::establishServerConnection()
+         SysThread::sleep(50);
+ 
+         // now loop multiple times, with a sleep interval, until we finally connect.
++#if defined(ORX_WASM)
++        // a host's daemon may need longer than rxapi to start
++        int count = SysLocalAPIManager::hostConnectTries(200);
++#else
+         int count = 200;
++#endif
+         while (count-- > 0)
+         {
+             try
+@@ -273,6 +278,16 @@ void LocalAPIManager::establishServerConnection()
+             // second delay on every launch, but that really should not happen.
+             SysThread::sleep(10);
+         }
++#if defined(ORX_WASM)
++        // a host's daemon could not be reached: run with the server linked
++        // in (not shared with other processes) rather than fail
++        if (SysLocalAPIManager::fallBackToInProcessServer())
++        {
++            connectionEstablished = false;
++            establishServerConnection();
++            return;
++        }
++#endif
+         throw new ServiceException(API_FAILURE, "Object REXX API Manager could not be started.  This could be due to a version conflict!");
+     }
+ }
 diff --git a/rexxapi/client/LocalMacroSpaceManager.cpp b/rexxapi/client/LocalMacroSpaceManager.cpp
 index 6a5a342..75847b9 100644
 --- a/rexxapi/client/LocalMacroSpaceManager.cpp
@@ -2963,10 +3112,10 @@ index 6a5a342..75847b9 100644
          readRxstringFromFile(fileInst, sourceData, (size_t)fsize);
 diff --git a/rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp b/rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp
 new file mode 100644
-index 0000000..2be37f5
+index 0000000..e84da56
 --- /dev/null
 +++ b/rexxapi/client/platform/hosted/SysLocalAPIManagerHosted.cpp
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,103 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -3017,6 +3166,19 @@ index 0000000..2be37f5
 +    }
 +    useInProcessServer = true;
 +    return true;
++}
++
++
++/**
++ * How many times to try to connect to the daemon once it has been started.
++ *
++ * @param tries  What native rxapi is given.
++ *
++ * @return What the host's daemon asks for, or tries.
++ */
++int SysLocalAPIManager::hostConnectTries(int tries)
++{
++    return hostDaemon() != NULL ? hostDaemon()->connectTries(tries) : tries;
 +}
 +
 +
@@ -3092,10 +3254,10 @@ index d7f16d3..f461c06 100644
  
      // open the pipe to the server
 diff --git a/rexxapi/client/platform/unix/SysLocalAPIManager.hpp b/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
-index 339f053..a251caf 100644
+index 339f053..801f9c7 100644
 --- a/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
 +++ b/rexxapi/client/platform/unix/SysLocalAPIManager.hpp
-@@ -48,6 +48,13 @@ public:
+@@ -48,6 +48,15 @@ public:
      static bool getActiveSessionQueue(QueueHandle &sessionQueue);
      static void setActiveSessionQueue(QueueHandle sessionQueue);
      static ApiConnection *newClientConnection();
@@ -3104,6 +3266,8 @@ index 339f053..a251caf 100644
 +    static void hostStartServer();
 +    static ApiConnection *hostNewClientConnection();
 +    static bool fallBackToInProcessServer();
++    // how many times to try to reach the daemon once started (tries: rxapi's)
++    static int hostConnectTries(int tries);
 +    static bool useInProcessServer;
 +#endif
  };
@@ -3111,10 +3275,10 @@ index 339f053..a251caf 100644
  #endif
 diff --git a/rexxapi/common/platform/hosted/SysHostApiDaemon.hpp b/rexxapi/common/platform/hosted/SysHostApiDaemon.hpp
 new file mode 100644
-index 0000000..d57fedd
+index 0000000..1b2a912
 --- /dev/null
 +++ b/rexxapi/common/platform/hosted/SysHostApiDaemon.hpp
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,41 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -3147,6 +3311,9 @@ index 0000000..d57fedd
 +    virtual ApiConnection *connect() = 0;
 +    // note an event in the daemon's trace, if it has one
 +    virtual void trace(const char *what) = 0;
++    // how many times to try to connect once it has been started, 10 ms
++    // apart (tries: what native rxapi is given)
++    virtual int connectTries(int tries) { return tries; }
 +};
 +
 +// a host that may have such a daemon defines this (weak)

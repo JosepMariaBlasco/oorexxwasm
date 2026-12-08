@@ -42,7 +42,6 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
  common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
  common/platform/node/SysProcessNode.hpp       | 21 +++++
- interpreter/RexxClasses/StreamClasses.orx     |  8 +-
  .../platform/node/SysFileSystemNode.cpp       | 24 ++++++
  .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
  .../platform/node/SysNodeConnection.cpp       | 18 +++-
@@ -50,15 +49,15 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  wasm/build-node.sh                            |  8 +-
  wasm/build-test.sh                            |  6 ++
  wasm/node-pre.js                              | 75 +++++++++++++++-
- 12 files changed, 338 insertions(+), 22 deletions(-)
+ 11 files changed, 332 insertions(+), 20 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 9726e54..cda18dd 100644
+index 2433495..14fda83 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1013,6 +1013,7 @@ if (EMSCRIPTEN)
+@@ -1020,6 +1020,7 @@ if (EMSCRIPTEN)
     list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
              ${build_common_dir}/platform/node/SysProcessNode.cpp)
     list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
@@ -227,25 +226,6 @@ index 0000000..7327b7c
 +bool nodeWindowsHost();
 +
 +#endif
-diff --git a/interpreter/RexxClasses/StreamClasses.orx b/interpreter/RexxClasses/StreamClasses.orx
-index 9d38cfe..1b75910 100644
---- a/interpreter/RexxClasses/StreamClasses.orx
-+++ b/interpreter/RexxClasses/StreamClasses.orx
-@@ -550,8 +550,12 @@ return position
- 
- ::method getSeparator private class external "LIBRARY REXX file_separator"
- ::method getPathSeparator private class external "LIBRARY REXX file_path_separator"
--::constant separator (.File~getSeparator)
--::constant pathSeparator (.File~getPathSeparator)
-+-- not constants: the WebAssembly build's image is the same for every host,
-+-- and under Node on Windows the separators are '\' and ';'
-+::method separator class external "LIBRARY REXX file_separator"
-+::method separator external "LIBRARY REXX file_separator"
-+::method pathSeparator class external "LIBRARY REXX file_path_separator"
-+::method pathSeparator external "LIBRARY REXX file_path_separator"
- 
- ::METHOD isCaseSensitive CLASS EXTERNAL 'LIBRARY REXX file_case_sensitive'
- ::METHOD listRoots CLASS EXTERNAL 'LIBRARY REXX file_list_roots'
 diff --git a/interpreter/platform/node/SysFileSystemNode.cpp b/interpreter/platform/node/SysFileSystemNode.cpp
 new file mode 100644
 index 0000000..b90e697
@@ -404,7 +384,7 @@ index 0fccc45..c96e4cb 100644
 +    return nodeWindowsHost() ? windowsHostShell() : NULL;
 +}
 diff --git a/rexxapi/common/platform/node/SysNodeConnection.cpp b/rexxapi/common/platform/node/SysNodeConnection.cpp
-index 0988502..5266f59 100644
+index 92ff4fa..26d983e 100644
 --- a/rexxapi/common/platform/node/SysNodeConnection.cpp
 +++ b/rexxapi/common/platform/node/SysNodeConnection.cpp
 @@ -272,6 +272,10 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {

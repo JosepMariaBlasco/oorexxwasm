@@ -45,10 +45,10 @@ command-line ooRexx that sees the host file system and environment
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2d89dc7..f6192cf 100644
+index 31480ac..8f82c0a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -232,7 +232,7 @@ if (ORX_WASM)
+@@ -235,7 +235,7 @@ if (ORX_WASM)
  endif ()
  if (EMSCRIPTEN)
     # what the Emscripten runtime gives its hosts, and what Node gives
@@ -57,7 +57,7 @@ index 2d89dc7..f6192cf 100644
  endif ()
  
  
-@@ -1008,8 +1008,10 @@ if (EMSCRIPTEN)
+@@ -1015,8 +1015,10 @@ if (EMSCRIPTEN)
     # The Emscripten runtime and its hosts: what they answer the hosted layer
     # (weak symbols there, so these objects must be linked in whole: the
     # executables take librexx with WHOLE_ARCHIVE)

@@ -66,10 +66,10 @@ Common Public License 1.0.
  create mode 100755 wasm/tests/ws_echo.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d2c9bb4..2d89dc7 100644
+index 1e59f2d..31480ac 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -230,6 +230,10 @@ if (ORX_WASM)
+@@ -233,6 +233,10 @@ if (ORX_WASM)
     include_directories(common/platform/hosted interpreter/platform/hosted
                         rexxapi/common/platform/hosted)
  endif ()
@@ -80,7 +80,7 @@ index d2c9bb4..2d89dc7 100644
  
  
  # defining ORX_REXXPATH will set a default for the REXX_PATH environment variable
-@@ -1000,6 +1004,13 @@ if (ORX_WASM)
+@@ -1007,6 +1011,13 @@ if (ORX_WASM)
              ${build_interpreter_dir}/platform/hosted/SystemCommandsWindowsHost.cpp
              ${build_interpreter_dir}/platform/hosted/SystemInterpreterHosted.cpp)
  endif ()
@@ -94,7 +94,7 @@ index d2c9bb4..2d89dc7 100644
  set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
              ${build_runtime_dir}/Interpreter.cpp
              ${build_runtime_dir}/InterpreterInstance.cpp
-@@ -1109,6 +1120,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+@@ -1124,6 +1135,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
          endif ()
      endif ()
  endif ()
@@ -115,7 +115,7 @@ index d2c9bb4..2d89dc7 100644
  install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
                       ARCHIVE DESTINATION ${INSTALL_INCLUDE_DIR} COMPONENT DevLib)
-@@ -1211,6 +1236,18 @@ if (ORX_WASM)
+@@ -1226,6 +1251,18 @@ if (ORX_WASM)
  else ()
    target_link_libraries(rexximage rexx rexxapi ${CMAKE_REQUIRED_LIBRARIES})
  endif ()
@@ -134,7 +134,7 @@ index d2c9bb4..2d89dc7 100644
  
  # handy macro for copying files from the source into the build directory.
  macro (copy_build_file name source)
-@@ -1270,6 +1307,34 @@ else ()
+@@ -1285,6 +1322,34 @@ else ()
  endif ()
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
