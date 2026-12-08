@@ -4,8 +4,9 @@
 # Builds ooRexx on windows-latest from SVN (main/trunk at a revision, MSVC)
 # and runs the official suite (test/trunk at the same revision), one process
 # per test group.  With a patch to main/trunk, to test/trunk or both (files
-# of this repository, made with `svn diff` or `git diff`), it also builds and
-# runs with the change, and compares, group by group:
+# of this repository, made with `svn diff` or `git diff`, or a directory of
+# them, applied in the order of their names), it also builds and runs with
+# the change, and compares, group by group:
 #
 #   base        ooRexx as it is, the suite as it is
 #   again       the same once more: what differs from base is noise
@@ -31,11 +32,11 @@ on:
         type: string
         default: 'HEAD'
       main_patch:
-        description: A patch to main/trunk (a file of this repository), or nothing
+        description: A patch to main/trunk (a file of this repository, or a directory whose *.patch files apply in order), or nothing
         type: string
         default: ''
       test_patch:
-        description: A patch to test/trunk (a file of this repository), or nothing
+        description: A patch to test/trunk (a file of this repository, or a directory whose *.patch files apply in order), or nothing
         type: string
         default: ''
       first:
@@ -94,7 +95,8 @@ jobs:
           here() { [[ $1 =~ ^[A-Za-z0-9._/-]+$ && $1 != *..* && $1 != /* && $1 != . && $1 != ./ ]]; }
           for f in "$MAIN_PATCH" "$TEST_PATCH"; do
             [ -z "$f" ] && continue
-            here "$f" && [ -f "$f" ] || { echo "no such file here: $f"; exit 1; }
+            here "$f" && [ -e "$f" ] || { echo "no such file or directory here: $f"; exit 1; }
+            [ -f "$f" ] || ls "$f"/*.patch > /dev/null 2>&1 || { echo "no *.patch in $f"; exit 1; }
           done
           for f in $PROGRAM; do
             here "$f" && [ -e "$f" ] || { echo "no such file or directory here: $f"; exit 1; }
@@ -111,8 +113,12 @@ jobs:
           svn export -q -r "$REV" "$SVN/test/trunk" "$S/suite-plain"
           # CMake takes -DORX_BLD_LVL since r13703; before, it is written in
           sed -i "s/^set (ORX_BLD_LVL 0)/set (ORX_BLD_LVL $LVL)/" "$S/main-clean/CMakeLists.txt"
-          apply() {   # apply DIR PATCH: an svn diff (-p0) or a git diff (-p1)
-            local p
+          apply() {   # apply DIR PATCH: an svn diff (-p0) or a git diff (-p1), or a directory of them
+            local p q
+            if [ -d "$2" ]; then
+              for q in "$2"/*.patch; do echo "applying $q"; apply "$1" "$q"; done
+              return
+            fi
             for p in 0 1; do
               if patch -p$p -d "$1" --dry-run -f -s < "$2" > /dev/null 2>&1; then
                 patch -p$p -d "$1" -f < "$2"; return
