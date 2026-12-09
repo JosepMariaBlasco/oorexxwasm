@@ -16,7 +16,7 @@ processes	base/keyword/SIGNAL	command FAILURE
 processes	base/rexxutil/Macrospace	'rexx -e ...' RC 127
 processes	base/rexxutil/SysSearchPath	SysSearchPath('PATH', 'sh'): no shell
 processes	base/rexxutil/SysStemSort	TEST_UNTRAPPED_ERRORS (test/trunk r13285, bug #2120): runs a second rexx, RC 127
-processes	base/runtime.objects/environmentEntries	address '' 'exit': .rs -1
+processes	base/runtime.objects/environmentEntries	address '' 'exit': .rs -1; Windows (Node): .endOfLine is '0D0A'x on a Windows host (trunk r13889, orxWasmLineEnd()), the test expects '0A'x on every hosted platform (a question for test/trunk)
 processes	base/source.file/incorrectCharacters	'rexx ...' RC 127
 processes	base/special.variables/RESULT_RC_SIGL	external rexx RC 127
 processes	regressions/bug2003_guard_when	'rexx guard_when.rex' RC 127
@@ -45,11 +45,11 @@ processes	base/class/Message	test/trunk r13515: TEST_RESULT_CHANGED_CONDITION ru
 processes	base/class/Object	test/trunk r13515: TEST_REQUEST_ARRAY_NOT_AN_ARRAY, TEST_COPY_IMAGE_OBJECT_VARIABLES run a rexx child process, RC 127; test/trunk r13624+ (#1743): TEST_STRING_METHOD_NOT_A_STRING too
 processes	base/class/Package	test/trunk r13515: TEST_NEW_CONTEXT_NATIVEMETHOD runs a rexx child process, RC 127
 processes	base/class/String/comparisonOperators	test/trunk r13515: TEST_COMPARE_NO_ARGUMENT runs a rexx child process, RC 127
-processes	base/expressions/SPECIAL	test/trunk r13515 (bug #1247): TEST_1247_* run a rexx child process, RC 127 in the browsers (under Node they pass: Error 11.1)
+processes	base/expressions/SPECIAL	test/trunk r13515 (bug #1247) and r13907 (bug #2216): TEST_1247_* run a rexx child process, RC 127 in the browsers (under Node they pass: Error 11.1 or the value)
 processes	base/keyword/FORWARD	test/trunk r13515: TEST_FORWARD_SELF_RECURSION runs a rexx child process, RC 127
 processes	base/keyword/RAISE	test/trunk r13515: TEST_PROPAGATE_TRACEBACK_NOT_STRING runs a rexx child process, RC 127
-processes	base/keyword/CATCH	test/trunk r13518: 17 errors and 3 failures, all from tests that run rexx or rexxc as a child process (RC 127) in the browsers; TEST_COMPILED and TEST_COMPILED_VARIABLE run rexxc with ADDRESS SYSTEM, so the compiled file is never written and the routine made of it returns nothing (91.999); under Node 146/146
-processes	base/keyword/FINALLY	test/trunk r13536: 14 errors, all from tests that run rexx as a child process (RC 127) in the browsers (TEST_CHILD_*, TEST_TRACE_PAUSE_*); under Node 203/203
+processes	base/keyword/CATCH	test/trunk r13518: 17 errors and 3 failures, all from tests that run rexx or rexxc as a child process (RC 127) in the browsers; TEST_COMPILED and TEST_COMPILED_VARIABLE run rexxc with ADDRESS SYSTEM, so the compiled file is never written and the routine made of it returns nothing (91.999); under Node 146/146; test/trunk r13894 (#2213): TEST_TRACE_PAUSE_RAISE_HALT and _SYNTAX run rexx as a child process too (19 errors)
+processes	base/keyword/FINALLY	test/trunk r13536: 14 errors, all from tests that run rexx as a child process (RC 127) in the browsers (TEST_CHILD_*, TEST_TRACE_PAUSE_*); under Node 203/203; test/trunk r13894 (#2213): TEST_TRACE_PAUSE_RAISE_HALT and _SYNTAX too (16 errors; 20 in all with the TEST_RAISE_*_TRACEBACK_* of r13901, #2214)
 processes	base/bif/SETLOCAL	test/trunk r13515: runs a rexx child process, RC 127
 processes	base/rexxutil/SysDumpVariables	test/trunk r13515: TEST_STRING_RAISES runs a rexx child process, RC 127
 processes	base/rexxutil/SysFormatMessage	test/trunk r13515: TEST_STRING_RAISES runs a rexx child process, RC 127
@@ -75,3 +75,4 @@ not-built	extensions/sockets/TCPSocket	ooSockets (RFE #889, liboosockets.so, r13
 not-built	extensions/sockets/TLSServerSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/TLSSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/UDPSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error
+not-built	extensions/sockets/UnixSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error (test/trunk r13885+)
