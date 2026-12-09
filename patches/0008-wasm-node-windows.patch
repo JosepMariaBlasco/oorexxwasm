@@ -38,7 +38,7 @@ layer's platform/hosted) and answers its other questions as Windows
 build-node.sh and build-test.sh also write rexx.cmd ... launchers (classes
 through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
 ---
- CMakeLists.txt                                |  1 +
+ cmake/wasm-emscripten.cmake                   |  1 +
  .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
  common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
  common/platform/node/SysProcessNode.hpp       | 21 +++++
@@ -53,18 +53,18 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index bbd6e42..6e45ab3 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -1020,6 +1020,7 @@ if (EMSCRIPTEN)
-    list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
-             ${build_common_dir}/platform/node/SysProcessNode.cpp)
-    list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
-+            ${build_interpreter_dir}/platform/node/SysFileSystemNode.cpp
-             ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
-             ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
- endif ()
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 3b99dbd..390f787 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -13,6 +13,7 @@ target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEm
+          ${build_common_dir}/platform/node/SysProcessNode.cpp)
+ target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
+          ${build_interpreter_dir}/platform/emscripten/NativeStackEmscripten.cpp
++         ${build_interpreter_dir}/platform/node/SysFileSystemNode.cpp
+          ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
+          ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
+ 
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 index a66febf..6a03314 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
@@ -448,7 +448,7 @@ index 92ff4fa..26d983e 100644
      stringToUTF8(name, buf, size);
      return 1;
 diff --git a/wasm/README.md b/wasm/README.md
-index 3cc1c7d..6e7571d 100644
+index 4dc86e1..5051a66 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -176,6 +176,22 @@ host name and interface address come from `node:os`

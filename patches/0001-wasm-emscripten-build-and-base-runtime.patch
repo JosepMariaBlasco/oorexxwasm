@@ -5,16 +5,23 @@ Subject: [PATCH 01/12] WebAssembly port, Emscripten: build and base runtime
 
 Build ooRexx for WebAssembly with Emscripten 6.0.12 (wasm/build-wasm.sh,
 cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
-(previous patch).  The code is under if (EMSCRIPTEN) /
-#if defined(__EMSCRIPTEN__); native builds are unchanged.
+(ORX_WASM, platform/hosted).  The code is under if (EMSCRIPTEN)
+(cmake/wasm-emscripten.cmake, included by CMakeLists.txt) and
+#if defined(__EMSCRIPTEN__), but for the native stack check, which
+is generic (below); native builds are unchanged.
 
 - the interpreter runs on a pthread (PROXY_TO_PTHREAD, pool of 4 workers),
   no Asyncify, native WebAssembly exceptions in the standardized encoding
   (exnref: Chrome 137, Firefox 131, Safari 18.4, Node 22);
-- deep recursion ends in Error 11: Activity::checkStackSpace() also probes
-  the JS engine's native stack every few activation levels (and the
-  expression parser every few nesting levels), with a call that recurses
-  through wasm frames, calibrated on each thread to a quarter of its stack;
+- deep recursion ends in Error 11: in any WebAssembly build the call
+  frames live on the host's native stack, which the interpreter's
+  check does not see, so under ORX_WASM Activity::checkStackSpace()
+  also asks the host every few activation levels (and the expression
+  parser every few nesting levels) whether that stack is running low:
+  orxWasmNativeStackLow(), a new weak host function in SysWasmHost.hpp
+  (NULL: never).  Emscripten answers it with a call that recurses
+  through wasm frames, calibrated on each thread to a quarter of its
+  stack (platform/emscripten/NativeStackEmscripten.cpp);
 - the wall clock with sub-millisecond resolution (performance.timeOrigin +
   performance.now(); Emscripten's gettimeofday is Date.now(), whole ms);
 - getpwnam()/getpwuid() wrapped to return the user the process runs as
@@ -29,33 +36,43 @@ cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
   NODE, BROWSER, or EMSCRIPTEN for anything else (the host function
   orxWasmPlatformName());
 - rxsock over Emscripten's WebSocket socket emulation, with blocking
-  connect/recv/select semantics restored by polling;
+  connect/recv/select semantics restored by polling
+  (extensions/rxsock/platform/emscripten);
 - wasm/tests/qualify-node.sh: Node qualification with assertions.
 
 Based on Tom Dyer's (Alchemy) dev1 WebAssembly port, contributed under the
 Common Public License 1.0.
 ---
- CMakeLists.txt                                |  65 ++++++++
+ CMakeLists.txt                                |   4 +
  cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 ++++++++++
- .../emscripten/SysProcessEmscripten.cpp       | 127 +++++++++++++++
- extensions/rxsock/rxsockfn.cpp                | 108 +++++++++++++
- interpreter/concurrency/Activity.cpp          |  93 +++++++++++
+ cmake/wasm-emscripten.cmake                   |  70 ++++++++
+ .../emscripten/SysProcessEmscripten.cpp       | 127 ++++++++++++++
+ common/platform/hosted/SysWasmHost.hpp        |   9 +
+ .../platform/emscripten/RxSockEmscripten.cpp  | 155 ++++++++++++++++++
+ .../platform/emscripten/RxSockEmscripten.hpp  |  39 +++++
+ extensions/rxsock/rxsockfn.cpp                |  18 ++
+ interpreter/concurrency/Activity.cpp          |  51 ++++++
  interpreter/concurrency/Activity.hpp          |   6 +
  interpreter/expression/ExpressionMessage.cpp  |   5 +
  interpreter/expression/ExpressionOperator.cpp |   5 +
  interpreter/parser/LanguageParser.cpp         |  15 ++
  interpreter/parser/LanguageParser.hpp         |   3 +
+ .../emscripten/NativeStackEmscripten.cpp      |  75 +++++++++
  .../emscripten/TimeSupportEmscripten.cpp      |  40 +++++
- wasm/README.md                                | 150 ++++++++++++++++++
+ wasm/README.md                                | 150 +++++++++++++++++
  wasm/build-wasm.sh                            |  79 +++++++++
  wasm/node-ws-compat/index.js                  |  73 +++++++++
  wasm/tests/browser-index.html                 |  76 +++++++++
  wasm/tests/http_isolated.py                   |  48 ++++++
  wasm/tests/qualify-node.sh                    | 114 +++++++++++++
  wasm/tests/ws_echo.py                         |  46 ++++++
- 18 files changed, 1137 insertions(+)
+ 23 files changed, 1292 insertions(+)
  create mode 100644 cmake/wasm-emscripten-6.0.12-cache.cmake
+ create mode 100644 cmake/wasm-emscripten.cmake
  create mode 100644 common/platform/emscripten/SysProcessEmscripten.cpp
+ create mode 100644 extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp
+ create mode 100644 extensions/rxsock/platform/emscripten/RxSockEmscripten.hpp
+ create mode 100644 interpreter/platform/emscripten/NativeStackEmscripten.cpp
  create mode 100644 interpreter/platform/emscripten/TimeSupportEmscripten.cpp
  create mode 100644 wasm/README.md
  create mode 100755 wasm/build-wasm.sh
@@ -66,105 +83,16 @@ Common Public License 1.0.
  create mode 100755 wasm/tests/ws_echo.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 5bb2a7b..700b1a1 100644
+index 5bb2a7b..28a851f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -233,6 +233,10 @@ if (ORX_WASM)
-    include_directories(common/platform/hosted interpreter/platform/hosted
-                        rexxapi/common/platform/hosted)
- endif ()
-+if (EMSCRIPTEN)
-+   # what the Emscripten runtime gives its hosts, and what Node gives
-+   include_directories(common/platform/emscripten)
-+endif ()
- 
- 
- # defining ORX_REXXPATH will set a default for the REXX_PATH environment variable
-@@ -1007,6 +1011,13 @@ if (ORX_WASM)
-             ${build_interpreter_dir}/platform/hosted/SystemCommandsWindowsHost.cpp
-             ${build_interpreter_dir}/platform/hosted/SystemInterpreterHosted.cpp)
- endif ()
-+if (EMSCRIPTEN)
-+   # The Emscripten runtime and its hosts: what they answer the hosted layer
-+   # (weak symbols there, so these objects must be linked in whole: the
-+   # executables take librexx with WHOLE_ARCHIVE)
-+   list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp)
-+   list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp)
-+endif ()
- set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
-             ${build_runtime_dir}/Interpreter.cpp
-             ${build_runtime_dir}/InterpreterInstance.cpp
-@@ -1124,6 +1135,20 @@ if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
-         endif ()
-     endif ()
- endif ()
-+if (EMSCRIPTEN)
-+  # native WebAssembly exceptions, the standardized ones (exnref): the legacy
-+  # encoding is deprecated (Firefox warns).  WebKit's wasm interpreter before
-+  # 26.6 does not catch an exception thrown by a call_indirect that ends a
-+  # try body (either encoding); with exnref the compiler produces that shape
-+  # far less often (4 sites instead of 52), so a Rexx error raised in cold
-+  # code, e.g. on a new thread, no longer kills the run there.
-+  # Needs Chrome 137, Firefox 131, Safari 18.4, Node 22.
-+  # Every object with exceptions must use the same encoding (wasm/build-web.sh
-+  # compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
-+  set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
-+  target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})
-+  target_compile_options(rexxapi PRIVATE -pthread ${ORX_WASM_EH})
-+endif ()
- install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
-                      LIBRARY DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
-                      ARCHIVE DESTINATION ${INSTALL_INCLUDE_DIR} COMPONENT DevLib)
-@@ -1226,6 +1251,18 @@ if (ORX_WASM)
- else ()
-   target_link_libraries(rexximage rexx rexxapi ${CMAKE_REQUIRED_LIBRARIES})
- endif ()
-+if (EMSCRIPTEN)
-+  target_compile_options(rexximage PRIVATE -pthread ${ORX_WASM_EH})
-+  target_link_options(rexximage PRIVATE
-+      -pthread ${ORX_WASM_EH}
-+      -sNODERAWFS=1
-+      # passwd entry of the current user (see SysProcess.cpp)
-+      -Wl,--wrap=getpwnam,--wrap=getpwuid
-+      -sEXIT_RUNTIME=1
-+      -sSTACK_SIZE=8388608
-+      -sINITIAL_MEMORY=67108864
-+      -sALLOW_MEMORY_GROWTH=1)
-+endif ()
- 
- # handy macro for copying files from the source into the build directory.
- macro (copy_build_file name source)
-@@ -1285,6 +1322,34 @@ else ()
+@@ -1285,6 +1285,10 @@ else ()
  endif ()
  
  add_custom_target(rexx_img ALL DEPENDS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img)
 +if (EMSCRIPTEN)
-+  # The normal runtime uses MEMFS and carries its image with it.  The
-+  # interpreter runs on a pthread (PROXY_TO_PTHREAD) so the JS main thread
-+  # stays free to start workers and deliver WebSocket events; blocking is
-+  # legal on the worker, so Asyncify is not needed.
-+  add_dependencies(rexx_exe rexx_img)
-+  target_compile_options(rexx_exe PRIVATE -pthread ${ORX_WASM_EH})
-+  target_link_options(rexx_exe PRIVATE
-+      -pthread ${ORX_WASM_EH}
-+      -sPROXY_TO_PTHREAD=1
-+      # passwd entry of the current user (see SysProcess.cpp)
-+      -Wl,--wrap=getpwnam,--wrap=getpwuid
-+      # pre-start workers: the proxied main thread takes one, the rest make
-+      # the first START/REPLY/.Alarm threads start in ~1 ms instead of ~50 ms
-+      # (each new worker loads the whole module); timing-sensitive tests
-+      # (GUARD, TRACE of REPLY) depend on it
-+      -sPTHREAD_POOL_SIZE=4
-+      -sFORCE_FILESYSTEM=1
-+      -sEXIT_RUNTIME=1
-+      -sSTACK_SIZE=8388608
-+      -sINITIAL_MEMORY=67108864
-+      -sALLOW_MEMORY_GROWTH=1
-+      -sENVIRONMENT=node,web,worker
-+      "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
-+      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/${build_extensions_rxsock_dir}/socket.cls@/socket.cls"
-+      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/${build_extensions_rxsock_dir}/streamsocket.cls@/streamsocket.cls"
-+      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/${build_extensions_rxregexp_dir}/rxregexp.cls@/rxregexp.cls")
++  # the Emscripten build: sources, options, link flags
++  include(cmake/wasm-emscripten.cmake)
 +endif ()
  install(PROGRAMS ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img COMPONENT Core DESTINATION ${INSTALL_LIB_DIR} PERMISSIONS OWNER_EXECUTE GROUP_EXECUTE WORLD_EXECUTE OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
  
@@ -259,6 +187,82 @@ index 0000000..4c24522
 +set(HAVE_STAT_ST_MTIM 1 CACHE INTERNAL "")
 +set(HAVE_STAT_ST_MTIMESPEC 0 CACHE INTERNAL "")
 +set(HAVE_PRAGMA_GCC_STRINGOPOVERFLOW 0 CACHE INTERNAL "")
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+new file mode 100644
+index 0000000..b49ddab
+--- /dev/null
++++ b/cmake/wasm-emscripten.cmake
+@@ -0,0 +1,70 @@
++# The Emscripten build (Node and the browsers): what the Emscripten
++# runtime adds to librexx, and the compile and link options of its
++# libraries and executables.  Included by CMakeLists.txt once those
++# targets are defined.
++
++# what the Emscripten runtime gives its hosts, and what Node gives
++target_include_directories(rexx PRIVATE common/platform/emscripten)
++
++# The Emscripten runtime and its hosts: what they answer the hosted layer
++# (weak symbols there, so these objects must be linked in whole: the
++# executables take librexx with WHOLE_ARCHIVE)
++target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp)
++target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
++         ${build_interpreter_dir}/platform/emscripten/NativeStackEmscripten.cpp)
++
++# native WebAssembly exceptions, the standardized ones (exnref): the legacy
++# encoding is deprecated (Firefox warns).  WebKit's wasm interpreter before
++# 26.6 does not catch an exception thrown by a call_indirect that ends a
++# try body (either encoding); with exnref the compiler produces that shape
++# far less often (4 sites instead of 52), so a Rexx error raised in cold
++# code, e.g. on a new thread, no longer kills the run there.
++# Needs Chrome 137, Firefox 131, Safari 18.4, Node 22.
++# Every object with exceptions must use the same encoding (wasm/build-web.sh
++# compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
++set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
++target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})
++target_compile_options(rexxapi PRIVATE -pthread ${ORX_WASM_EH})
++
++target_compile_options(rexximage PRIVATE -pthread ${ORX_WASM_EH})
++target_link_options(rexximage PRIVATE
++    -pthread ${ORX_WASM_EH}
++    -sNODERAWFS=1
++    # passwd entry of the current user (see SysProcess.cpp)
++    -Wl,--wrap=getpwnam,--wrap=getpwuid
++    -sEXIT_RUNTIME=1
++    -sSTACK_SIZE=8388608
++    -sINITIAL_MEMORY=67108864
++    -sALLOW_MEMORY_GROWTH=1)
++
++# The normal runtime uses MEMFS and carries its image with it.  The
++# interpreter runs on a pthread (PROXY_TO_PTHREAD) so the JS main thread
++# stays free to start workers and deliver WebSocket events; blocking is
++# legal on the worker, so Asyncify is not needed.
++add_dependencies(rexx_exe rexx_img)
++target_compile_options(rexx_exe PRIVATE -pthread ${ORX_WASM_EH})
++target_link_options(rexx_exe PRIVATE
++    -pthread ${ORX_WASM_EH}
++    -sPROXY_TO_PTHREAD=1
++    # passwd entry of the current user (see SysProcess.cpp)
++    -Wl,--wrap=getpwnam,--wrap=getpwuid
++    # pre-start workers: the proxied main thread takes one, the rest make
++    # the first START/REPLY/.Alarm threads start in ~1 ms instead of ~50 ms
++    # (each new worker loads the whole module); timing-sensitive tests
++    # (GUARD, TRACE of REPLY) depend on it
++    -sPTHREAD_POOL_SIZE=4
++    -sFORCE_FILESYSTEM=1
++    -sEXIT_RUNTIME=1
++    -sSTACK_SIZE=8388608
++    -sINITIAL_MEMORY=67108864
++    -sALLOW_MEMORY_GROWTH=1
++    -sENVIRONMENT=node,web,worker
++    "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/${build_extensions_rxsock_dir}/socket.cls@/socket.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/${build_extensions_rxsock_dir}/streamsocket.cls@/streamsocket.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/${build_extensions_rxregexp_dir}/rxregexp.cls@/rxregexp.cls")
++
++# rxsock's code for Emscripten's sockets, when rxsock is in librexx
++if (ORX_WASM_SYSTEM_PACKAGES)
++  target_sources(rexx PRIVATE ${build_extensions_rxsock_dir}/platform/emscripten/RxSockEmscripten.cpp)
++endif ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 new file mode 100644
 index 0000000..f30e4f2
@@ -392,141 +396,277 @@ index 0000000..f30e4f2
 +    }
 +    return entry;
 +}
-diff --git a/extensions/rxsock/rxsockfn.cpp b/extensions/rxsock/rxsockfn.cpp
-index f2539df..fd47f6b 100644
---- a/extensions/rxsock/rxsockfn.cpp
-+++ b/extensions/rxsock/rxsockfn.cpp
-@@ -72,6 +72,15 @@
- #include <sys/ioctl.h>
- #include <sys/time.h>
- #include <unistd.h>
-+#if defined(__EMSCRIPTEN__)
+diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
+index 926ad2a..dca58a0 100644
+--- a/common/platform/hosted/SysWasmHost.hpp
++++ b/common/platform/hosted/SysWasmHost.hpp
+@@ -105,6 +105,15 @@ size_t orxWasmThreadStackSize(size_t requested) __attribute__((weak));
+ // the interpreter has set its signal handlers: a host that sends its
+ // signals itself (orxWasmSignal()) may start doing so (NULL: nothing)
+ void orxWasmStartSignals(void) __attribute__((weak));
++/**
++ * 1 if the host's native stack is running low on the calling thread.  In
++ * WebAssembly the call frames live on the host's stack, not in linear
++ * memory, so the interpreter's own check (Activity::checkStackSpace()) does
++ * not see them; with this it raises Error 11 while there is still room to
++ * handle it.  "Low" should leave room for a SYNTAX trap handler, about a
++ * quarter of the stack (NULL: never low).
++ */
++int orxWasmNativeStackLow(void) __attribute__((weak));
+ }
+ 
+ // A host whose file names, command shell or RexxAPI daemon are its own says
+diff --git a/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp b/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp
+new file mode 100644
+index 0000000..5a81c64
+--- /dev/null
++++ b/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp
+@@ -0,0 +1,155 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * rxsock over the sockets of the Emscripten runtime (RxSockEmscripten.hpp).
++ */
++
++#include "RxSockEmscripten.hpp"
++#include <arpa/inet.h>
++#include <errno.h>
 +#include <fcntl.h>
++#include <netinet/in.h>
++#include <string.h>
++#include <unistd.h>
 +#include <emscripten.h>
++
 +// The interpreter runs on a worker thread (-sPROXY_TO_PTHREAD), where blocking
 +// is legal; socket syscalls are proxied to the main thread, whose event loop
 +// stays free to deliver WebSocket events.  So a plain sleep is enough to wait
 +// for readiness: no Asyncify needed.
 +static inline void wasmSocketYield() { usleep(1000); }
-+#endif
- 
- #if defined( HAVE_SYS_SELECT_H )
- #include <sys/select.h>
-@@ -246,6 +255,57 @@ RexxRoutine2(int, SockConnect, int, sock, RexxObjectPtr, stemSource)
-      * call function
-      *---------------------------------------------------------------*/
-     int rc = connect(sock,(struct sockaddr *)&addr, sizeof(addr));
-+#if defined(__EMSCRIPTEN__)
-+    if (rc == 0)
-+    {
-+        int socketFlags = fcntl(sock, F_GETFL, 0);
-+        if (socketFlags >= 0 && (socketFlags & O_NONBLOCK) != 0)
-+        {
-+            errno = EINPROGRESS;
-+            rc = -1;
-+        }
-+        else
-+        {
-+            // Emscripten starts the WebSocket asynchronously and reports the
-+            // connect syscall as successful immediately.  Preserve blocking
-+            // socket semantics by yielding until it becomes writable, then
-+            // checking SO_ERROR.
-+            for (;;)
-+            {
-+                // WebSocket failures can set SO_ERROR without making the
-+                // synthetic socket writable, so inspect it on every turn.
-+                int socketError = 0;
-+                socklen_t errorLength = sizeof(socketError);
-+                if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) == 0 && socketError != 0)
-+                {
-+                    errno = socketError;
-+                    rc = -1;
-+                    break;
-+                }
 +
-+                fd_set writes;
-+                FD_ZERO(&writes);
-+                FD_SET(sock, &writes);
-+                struct timeval now = { 0, 0 };
-+                int ready = select(sock + 1, NULL, &writes, NULL, &now);
-+                if (ready > 0 && FD_ISSET(sock, &writes))
-+                {
-+                    // A writable connecting socket represents either OPEN or
-+                    // a failed connection. Re-check SO_ERROR for the latter.
-+                    socketError = 0;
-+                    errorLength = sizeof(socketError);
-+                    if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) == 0 && socketError != 0)
-+                    {
-+                        errno = socketError;
-+                        rc = -1;
-+                    }
-+                    break;
-+                }
-+                wasmSocketYield();
-+            }
-+        }
-+    }
-+#endif
-     // set the errno information
-     setErrno(context, rc >= 0);
- 
-@@ -729,6 +789,22 @@ RexxRoutine4(int, SockRecv, int, sock, CSTRING, var, int, dataLen, OPTIONAL_CSTR
-      * call function
-      *---------------------------------------------------------------*/
-     rc = recv(sock, pBuffer, dataLen, flags);
-+#if defined(__EMSCRIPTEN__)
-+    int socketFlags = fcntl(sock, F_GETFL, 0);
-+    bool blockingSocket = socketFlags < 0 || (socketFlags & O_NONBLOCK) == 0;
-+    while (rc < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && blockingSocket)
++
++/**
++ * Emscripten starts the WebSocket asynchronously and reports the connect
++ * syscall as successful immediately.  Preserve blocking socket semantics by
++ * yielding until it becomes writable, then checking SO_ERROR; a non-blocking
++ * socket answers EINPROGRESS, as natively.
++ */
++int wasmConnectWait(int sock, int rc)
++{
++    if (rc != 0)
 +    {
++        return rc;
++    }
++    int socketFlags = fcntl(sock, F_GETFL, 0);
++    if (socketFlags >= 0 && (socketFlags & O_NONBLOCK) != 0)
++    {
++        errno = EINPROGRESS;
++        return -1;
++    }
++    for (;;)
++    {
++        // WebSocket failures can set SO_ERROR without making the
++        // synthetic socket writable, so inspect it on every turn.
 +        int socketError = 0;
 +        socklen_t errorLength = sizeof(socketError);
 +        if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) == 0 && socketError != 0)
 +        {
 +            errno = socketError;
-+            break;
++            return -1;
++        }
++
++        fd_set writes;
++        FD_ZERO(&writes);
++        FD_SET(sock, &writes);
++        struct timeval now = { 0, 0 };
++        int ready = select(sock + 1, NULL, &writes, NULL, &now);
++        if (ready > 0 && FD_ISSET(sock, &writes))
++        {
++            // A writable connecting socket represents either OPEN or
++            // a failed connection. Re-check SO_ERROR for the latter.
++            socketError = 0;
++            errorLength = sizeof(socketError);
++            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) == 0 && socketError != 0)
++            {
++                errno = socketError;
++                return -1;
++            }
++            return 0;
 +        }
 +        wasmSocketYield();
++    }
++}
++
++
++/**
++ * Emscripten's socket syscalls never block: recv on a blocking socket
++ * reports EAGAIN when nothing is there yet.  Restore blocking semantics: call
++ * this after such an EAGAIN; it returns true when the caller should retry,
++ * false when it should give up with errno set: non-blocking socket (EAGAIN
++ * stays) or pending socket error (SO_ERROR).  deadline starts at -1 (no
++ * timeout is kept yet).
++ */
++bool wasmBlockingRetry(int sock, double &deadline)
++{
++    if (errno != EAGAIN && errno != EWOULDBLOCK)
++    {
++        return false;
++    }
++    int socketFlags = fcntl(sock, F_GETFL, 0);
++    if (socketFlags >= 0 && (socketFlags & O_NONBLOCK) != 0)
++    {
++        return false;
++    }
++    int socketError = 0;
++    socklen_t errorLength = sizeof(socketError);
++    if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) == 0 && socketError != 0)
++    {
++        errno = socketError;
++        return false;
++    }
++    (void)deadline;
++    wasmSocketYield();
++    return true;
++}
++
++
++/**
++ * Browser WebSocket readiness is delivered asynchronously.  Emscripten's
++ * select/poll cannot block the JS event loop with a non-zero timeout, so
++ * perform zero-time polls and cooperatively yield between them.
++ */
++int wasmSelect(int nfds, fd_set *reads, fd_set *writes, fd_set *errors, struct timeval *timeout)
++{
++    fd_set r, w, e;                    // what to wait for: select() changes the sets
++    FD_ZERO(&r);
++    FD_ZERO(&w);
++    FD_ZERO(&e);
++    if (reads != NULL) r = *reads;
++    if (writes != NULL) w = *writes;
++    if (errors != NULL) e = *errors;
++    double deadline = -1.0;
++    bool once = false;
++    if (timeout != NULL)
++    {
++        deadline = emscripten_get_now() + (double)timeout->tv_sec * 1000.0 + (double)timeout->tv_usec / 1000.0;
++        once = timeout->tv_sec <= 0 && timeout->tv_usec <= 0;
++    }
++    for (;;)
++    {
++        if (reads != NULL) *reads = r;
++        if (writes != NULL) *writes = w;
++        if (errors != NULL) *errors = e;
++
++        struct timeval pollNow = { 0, 0 };
++        int rc = select(nfds, reads, writes, errors, &pollNow);
++        if (rc != 0)
++        {
++            return rc;
++        }
++        if (timeout != NULL && (once || emscripten_get_now() >= deadline))
++        {
++            return rc;
++        }
++        wasmSocketYield();
++    }
++}
+diff --git a/extensions/rxsock/platform/emscripten/RxSockEmscripten.hpp b/extensions/rxsock/platform/emscripten/RxSockEmscripten.hpp
+new file mode 100644
+index 0000000..843daca
+--- /dev/null
++++ b/extensions/rxsock/platform/emscripten/RxSockEmscripten.hpp
+@@ -0,0 +1,39 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * rxsock over the sockets of the Emscripten runtime: a WebSocket emulation
++ * in the browser, the host's sockets under Node (-sNODERAWSOCKETS).
++ * Emscripten's socket calls never block, so the blocking semantics of
++ * connect, recv and select are restored here by polling: the
++ * interpreter runs on a worker thread (-sPROXY_TO_PTHREAD), where waiting is
++ * legal, and socket calls are proxied to the main thread, whose event loop
++ * stays free to deliver the socket events.
++ */
++#ifndef Included_RxSockEmscripten
++#define Included_RxSockEmscripten
++
++#include <stddef.h>
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <sys/select.h>
++#include <sys/time.h>
++#include <netdb.h>
++
++// after connect(): a blocking socket waits until the connection is made or
++// fails; returns connect's result, with errno set when it is -1
++int wasmConnectWait(int sock, int rc);
++// after a call that failed (recv): true if the caller should
++// retry, false if it should give up with errno set; deadline starts at -1
++bool wasmBlockingRetry(int sock, double &deadline);
++// select(), waiting for as long as timeout says (NULL: for ever)
++int wasmSelect(int nfds, fd_set *reads, fd_set *writes, fd_set *errors, struct timeval *timeout);
++
++#endif
+diff --git a/extensions/rxsock/rxsockfn.cpp b/extensions/rxsock/rxsockfn.cpp
+index f2539df..676997d 100644
+--- a/extensions/rxsock/rxsockfn.cpp
++++ b/extensions/rxsock/rxsockfn.cpp
+@@ -72,6 +72,10 @@
+ #include <sys/ioctl.h>
+ #include <sys/time.h>
+ #include <unistd.h>
++#if defined(__EMSCRIPTEN__)
++// Emscripten's sockets: blocking semantics restored (RxSockEmscripten.hpp)
++#include "platform/emscripten/RxSockEmscripten.hpp"
++#endif
+ 
+ #if defined( HAVE_SYS_SELECT_H )
+ #include <sys/select.h>
+@@ -246,6 +250,9 @@ RexxRoutine2(int, SockConnect, int, sock, RexxObjectPtr, stemSource)
+      * call function
+      *---------------------------------------------------------------*/
+     int rc = connect(sock,(struct sockaddr *)&addr, sizeof(addr));
++#if defined(__EMSCRIPTEN__)
++    rc = wasmConnectWait(sock, rc);
++#endif
+     // set the errno information
+     setErrno(context, rc >= 0);
+ 
+@@ -729,6 +736,13 @@ RexxRoutine4(int, SockRecv, int, sock, CSTRING, var, int, dataLen, OPTIONAL_CSTR
+      * call function
+      *---------------------------------------------------------------*/
+     rc = recv(sock, pBuffer, dataLen, flags);
++#if defined(__EMSCRIPTEN__)
++    double deadline = -1;
++    while (rc < 0 && wasmBlockingRetry(sock, deadline))
++    {
 +        rc = recv(sock, pBuffer, dataLen, flags);
 +    }
 +#endif
  
      // set the errno information
      setErrno(context, rc >= 0);
-@@ -951,7 +1027,39 @@ RexxRoutine4(int, SockSelect, OPTIONAL_RexxObjectPtr, array1, OPTIONAL_RexxObjec
+@@ -951,7 +965,11 @@ RexxRoutine4(int, SockSelect, OPTIONAL_RexxObjectPtr, array1, OPTIONAL_RexxObjec
          /*---------------------------------------------------------------
           * make the call
           *---------------------------------------------------------------*/
 +#if defined(__EMSCRIPTEN__)
-+    // Browser WebSocket readiness is delivered asynchronously. Emscripten's
-+    // select/poll cannot block the JS event loop with a non-zero timeout, so
-+    // perform zero-time polls and cooperatively yield between them.
-+    double deadline = -1.0;
-+    if (!argumentOmitted(4))
-+    {
-+        deadline = emscripten_get_now() + ((double)timeout * 1000.0);
-+    }
-+    for (;;)
-+    {
-+        FD_ZERO(rSet);
-+        FD_ZERO(wSet);
-+        FD_ZERO(eSet);
-+        for (i=0; i<rCount; i++) FD_SET(rArray[i], rSet);
-+        for (i=0; i<wCount; i++) FD_SET(wArray[i], wSet);
-+        for (i=0; i<eCount; i++) FD_SET(eArray[i], eSet);
-+
-+        struct timeval pollNow = { 0, 0 };
-+        rc = select(max+1, rSet, wSet, eSet, &pollNow);
-+        if (rc != 0)
-+        {
-+            break;
-+        }
-+        if (!argumentOmitted(4) && (timeout <= 0 || emscripten_get_now() >= deadline))
-+        {
-+            break;
-+        }
-+        wasmSocketYield();
-+    }
++    rc = wasmSelect(max+1,rSet,wSet,eSet,timeOutP);
 +#else
      rc = select(max+1,rSet,wSet,eSet,timeOutP);
 +#endif
@@ -534,38 +674,226 @@ index f2539df..fd47f6b 100644
      // set the errno information
      setErrno(context, rc >= 0);
 diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
-index b452e36..9e40b76 100644
+index b452e36..df7dca2 100644
 --- a/interpreter/concurrency/Activity.cpp
 +++ b/interpreter/concurrency/Activity.cpp
-@@ -193,6 +193,9 @@ void Activity::runThread()
+@@ -85,6 +85,9 @@
+ #include <time.h>
+ #include <atomic>
+ #include <unordered_map>
++#if defined(ORX_WASM)
++#include "SysWasmHost.hpp"
++#endif
+ 
+ 
+ const size_t ACT_STACK_SIZE = 20;
+@@ -193,6 +196,9 @@ void Activity::runThread()
      // highest address downward. When it hits the line in the sand we've drawn,
      // we raise a control stack full error.
      stackLimit = currentThread.getStackBase() + errorRecoveryStack;
-+#if defined(__EMSCRIPTEN__)
++#if defined(ORX_WASM)
 +    wasmProbedDepth = 0;
 +#endif
  
      for (;;)
      {
-@@ -409,6 +412,9 @@ Activity::Activity(GlobalProtectedObject &p, bool createThread)
+@@ -409,6 +415,9 @@ Activity::Activity(GlobalProtectedObject &p, bool createThread)
          // reset the stack base for this thread.
          // establish the stack base pointer for control stack full detection.
          stackLimit = currentThread.getStackBase() + errorRecoveryStack;
-+#if defined(__EMSCRIPTEN__)
++#if defined(ORX_WASM)
 +    wasmProbedDepth = 0;
 +#endif
      }
  }
  
-@@ -2779,6 +2785,60 @@ void Activity::setupCurrentActivity()
+@@ -2779,6 +2788,11 @@ void Activity::setupCurrentActivity()
      Numerics::setCurrentSettings(numericSettings);
  }
  
-+#if defined(__EMSCRIPTEN__)
-+#include <emscripten.h>
-+
++#if defined(ORX_WASM)
 +// activation-depth distance between native stack probes; see checkStackSpace()
 +static const size_t wasmProbeStride = 8;
++#endif
++
+ void Activity::checkStackSpace()
+ /******************************************************************************/
+ /* Function:  Make sure there is enough stack space to run a method           */
+@@ -2810,10 +2824,44 @@ void Activity::checkStackSpace()
+     {
+         reportException(Error_Control_stack_full);
+     }
++#if defined(ORX_WASM)
++    // Under WebAssembly the check above only watches the linear-memory C
++    // stack.  The call frames themselves live on the host's native stack
++    // (the JS engine's, under Emscripten), which may be much smaller (a few
++    // hundred Rexx levels in a browser worker) and, when exhausted, ends the
++    // program from outside the interpreter.  The host says when it runs low
++    // (orxWasmNativeStackLow(), SysWasmHost.hpp); asking may cost ~20 us
++    // (Emscripten's probe), so it is only done each time the
++    // activation stack gets wasmProbeStride frames deeper than the deepest
++    // depth already found safe: loops at a steady depth never probe.
++    if (stackcheck == true && stackFrameDepth >= wasmProbedDepth + wasmProbeStride)
++    {
++        checkNativeStack();
++        wasmProbedDepth = stackFrameDepth;
++    }
++#endif
+ #endif
+ }
+ 
+ 
++#if defined(ORX_WASM)
++/**
++ * Raise Error 11 if the host's native stack is running low on the current
++ * thread (SysWasmHost.hpp; a host that does not say is never low).  Also
++ * used directly by recursions that do not push activations (the
++ * expression parser and the evaluation of long chains of operators and
++ * messages).
++ */
++void Activity::checkNativeStack()
++{
++    if (stackcheck == true && orxWasmNativeStackLow != NULL && orxWasmNativeStackLow())
++    {
++        reportException(Error_Control_stack_full);
++    }
++}
++#endif
++
++
+ /**
+  * Retrieve the .local directory for the current activity.
+  *
+@@ -3962,6 +4010,9 @@ void Activity::run(ActivityDispatcher &target)
+ 
+     // update the stack base
+     stackLimit = currentThread.getStackBase() + errorRecoveryStack;
++#if defined(ORX_WASM)
++    wasmProbedDepth = 0;
++#endif
+ 
+     // get a new random seed
+     generateRandomNumberSeed();
+diff --git a/interpreter/concurrency/Activity.hpp b/interpreter/concurrency/Activity.hpp
+index d26a58a..14afacd 100644
+--- a/interpreter/concurrency/Activity.hpp
++++ b/interpreter/concurrency/Activity.hpp
+@@ -225,6 +225,9 @@ class Activity : public RexxInternalObject
+     void        requestAccess();
+     void        setupCurrentActivity();
+     void        checkStackSpace();
++#if defined(ORX_WASM)
++    void        checkNativeStack();
++#endif
+     void        cleanupActivityResources();
+     void        terminatePoolActivity();
+     thread_id_t threadIdMethod();
+@@ -482,6 +485,9 @@ class Activity : public RexxInternalObject
+     size_t   attachCount;               // extent of nested attaches
+     bool     newThreadAttached;         // Indicates this thread was a "side door" attach.
+     char    *stackLimit;                // pointer to base to the C stack location that will trigger a control stack error
++#if defined(ORX_WASM)
++    size_t   wasmProbedDepth = 0;       // deepest activation depth at which the host's native stack was found safe
++#endif
+     bool        clauseExitUsed;         // halt/trace sys exit not set ==> 1
+     uint64_t    randomSeed;             // random number seed
+     ProtectedBase *protectedObjects;    // list of stack-based object protectors
+diff --git a/interpreter/expression/ExpressionMessage.cpp b/interpreter/expression/ExpressionMessage.cpp
+index 9673e3a..721b07b 100644
+--- a/interpreter/expression/ExpressionMessage.cpp
++++ b/interpreter/expression/ExpressionMessage.cpp
+@@ -169,6 +169,11 @@ RexxObject *RexxExpressionMessage::evaluate(RexxActivation *context, ExpressionS
+     if (chainLength % StackCheckInterval == 0)
+     {
+         context->getActivity()->checkStackSpace();
++#if defined(ORX_WASM)
++        // this recursion pushes no activations either: ask about the
++        // host's native stack here too (see LanguageParser::parseSubTerm())
++        context->getActivity()->checkNativeStack();
++#endif
+     }
+     // evaluate the target object
+     RexxObject *_target = target->evaluate(context, stack);
+diff --git a/interpreter/expression/ExpressionOperator.cpp b/interpreter/expression/ExpressionOperator.cpp
+index 9e0c84c..7d8ba7e 100644
+--- a/interpreter/expression/ExpressionOperator.cpp
++++ b/interpreter/expression/ExpressionOperator.cpp
+@@ -193,6 +193,11 @@ RexxObject *RexxBinaryOperator::evaluate(RexxActivation *context, ExpressionStac
+     if (chainLength % StackCheckInterval == 0)
+     {
+         context->getActivity()->checkStackSpace();
++#if defined(ORX_WASM)
++        // this recursion pushes no activations either: ask about the
++        // host's native stack here too (see LanguageParser::parseSubTerm())
++        context->getActivity()->checkNativeStack();
++#endif
+     }
+     // evaluate both expression terms
+     RexxObject *left = left_term->evaluate(context, stack);
+diff --git a/interpreter/parser/LanguageParser.cpp b/interpreter/parser/LanguageParser.cpp
+index 18c5100..fd2f3bc 100644
+--- a/interpreter/parser/LanguageParser.cpp
++++ b/interpreter/parser/LanguageParser.cpp
+@@ -3967,6 +3967,21 @@ RexxInternalObject* LanguageParser::parseSubTerm(int terminators)
+     // with very complex instructions, it is possible to recurse quite deeply here.
+     // so give a look at the stack space on each call so we can terminate "nicely"
+     ActivityManager::currentActivity.load()->checkStackSpace();
++#if defined(ORX_WASM)
++    // The parser recursion pushes no activations, so the native stack check
++    // in checkStackSpace() never fires for it; ask every few levels of
++    // nesting instead.
++    struct NestingGuard
++    {
++        size_t &depth;
++        NestingGuard(size_t &d) : depth(d) { depth++; }
++        ~NestingGuard() { depth--; }
++    } nesting(wasmNesting);
++    if (wasmNesting % 8 == 0)
++    {
++        ActivityManager::currentActivity.load()->checkNativeStack();
++    }
++#endif
+ 
+     // get the first token and make sure we really have something here.
+     // The caller knows how to deal with a missing term.
+diff --git a/interpreter/parser/LanguageParser.hpp b/interpreter/parser/LanguageParser.hpp
+index 71d9543..e9bab14 100644
+--- a/interpreter/parser/LanguageParser.hpp
++++ b/interpreter/parser/LanguageParser.hpp
+@@ -513,6 +513,9 @@ protected:
+     ArrayClass      *calls;              // root of call list
+ 
+     size_t           currentStack;       // current expression stack depth
++#if defined(ORX_WASM)
++    size_t           wasmNesting = 0;    // parseSubTerm() nesting, for native stack checks
++#endif
+     size_t           maxStack;           // maximum stack depth
+     size_t           variableIndex;      // current variable index slot
+     size_t           constantMaxStack;           // maximum stack depth for the evaluated constants
+diff --git a/interpreter/platform/emscripten/NativeStackEmscripten.cpp b/interpreter/platform/emscripten/NativeStackEmscripten.cpp
+new file mode 100644
+index 0000000..0606738
+--- /dev/null
++++ b/interpreter/platform/emscripten/NativeStackEmscripten.cpp
+@@ -0,0 +1,75 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * The native stack of the Emscripten runtime, under Node and in a browser:
++ * whether it is running low (the host function orxWasmNativeStackLow(),
++ * SysWasmHost.hpp).
++ */
++
++#include "SysWasmHost.hpp"
++#include <emscripten.h>
 +
 +/**
 + * The native stack probe: a function that calls itself n times through a
@@ -613,156 +941,16 @@ index b452e36..9e40b76 100644
 +    }
 +    return fits(depth) ? 0 : 1;
 +});
-+#endif
-+
- void Activity::checkStackSpace()
- /******************************************************************************/
- /* Function:  Make sure there is enough stack space to run a method           */
-@@ -2810,8 +2870,38 @@ void Activity::checkStackSpace()
-     {
-         reportException(Error_Control_stack_full);
-     }
-+#if defined(__EMSCRIPTEN__)
-+    // Under WebAssembly the check above only watches the linear-memory C
-+    // stack.  The call frames themselves live on the JS engine's native
-+    // stack, which is much smaller (a few hundred Rexx levels in a browser
-+    // worker) and, when exhausted, kills the runtime with a JS RangeError.
-+    // A native probe costs ~20 us, so it is only done each time the
-+    // activation stack gets wasmProbeStride frames deeper than the deepest
-+    // depth already found safe: loops at a steady depth never probe.
-+    if (stackcheck == true && stackFrameDepth >= wasmProbedDepth + wasmProbeStride)
-+    {
-+        checkNativeStack();
-+        wasmProbedDepth = stackFrameDepth;
-+    }
- #endif
-+#endif
-+}
 +
 +
-+#if defined(__EMSCRIPTEN__)
 +/**
-+ * Raise Error 11 if the JS engine's native stack is running low on the
-+ * current thread.  Also used directly by recursions that do not push
-+ * activations (the expression parser).
++ * The host function (SysWasmHost.hpp).  An EM_JS is an import, not a
++ * definition, so it cannot be the host function itself.
 + */
-+void Activity::checkNativeStack()
++extern "C" int orxWasmNativeStackLow(void)
 +{
-+    if (stackcheck == true && wasmNativeStackLow())
-+    {
-+        reportException(Error_Control_stack_full);
-+    }
- }
-+#endif
- 
- 
- /**
-@@ -3962,6 +4052,9 @@ void Activity::run(ActivityDispatcher &target)
- 
-     // update the stack base
-     stackLimit = currentThread.getStackBase() + errorRecoveryStack;
-+#if defined(__EMSCRIPTEN__)
-+    wasmProbedDepth = 0;
-+#endif
- 
-     // get a new random seed
-     generateRandomNumberSeed();
-diff --git a/interpreter/concurrency/Activity.hpp b/interpreter/concurrency/Activity.hpp
-index d26a58a..95b0521 100644
---- a/interpreter/concurrency/Activity.hpp
-+++ b/interpreter/concurrency/Activity.hpp
-@@ -225,6 +225,9 @@ class Activity : public RexxInternalObject
-     void        requestAccess();
-     void        setupCurrentActivity();
-     void        checkStackSpace();
-+#if defined(__EMSCRIPTEN__)
-+    void        checkNativeStack();
-+#endif
-     void        cleanupActivityResources();
-     void        terminatePoolActivity();
-     thread_id_t threadIdMethod();
-@@ -482,6 +485,9 @@ class Activity : public RexxInternalObject
-     size_t   attachCount;               // extent of nested attaches
-     bool     newThreadAttached;         // Indicates this thread was a "side door" attach.
-     char    *stackLimit;                // pointer to base to the C stack location that will trigger a control stack error
-+#if defined(__EMSCRIPTEN__)
-+    size_t   wasmProbedDepth = 0;       // deepest activation depth at which the JS native stack probed OK
-+#endif
-     bool        clauseExitUsed;         // halt/trace sys exit not set ==> 1
-     uint64_t    randomSeed;             // random number seed
-     ProtectedBase *protectedObjects;    // list of stack-based object protectors
-diff --git a/interpreter/expression/ExpressionMessage.cpp b/interpreter/expression/ExpressionMessage.cpp
-index 9673e3a..57ff144 100644
---- a/interpreter/expression/ExpressionMessage.cpp
-+++ b/interpreter/expression/ExpressionMessage.cpp
-@@ -169,6 +169,11 @@ RexxObject *RexxExpressionMessage::evaluate(RexxActivation *context, ExpressionS
-     if (chainLength % StackCheckInterval == 0)
-     {
-         context->getActivity()->checkStackSpace();
-+#if defined(__EMSCRIPTEN__)
-+        // this recursion pushes no activations either: probe the WASM
-+        // native stack here too (see LanguageParser::parseSubTerm())
-+        context->getActivity()->checkNativeStack();
-+#endif
-     }
-     // evaluate the target object
-     RexxObject *_target = target->evaluate(context, stack);
-diff --git a/interpreter/expression/ExpressionOperator.cpp b/interpreter/expression/ExpressionOperator.cpp
-index 9e0c84c..98ae27c 100644
---- a/interpreter/expression/ExpressionOperator.cpp
-+++ b/interpreter/expression/ExpressionOperator.cpp
-@@ -193,6 +193,11 @@ RexxObject *RexxBinaryOperator::evaluate(RexxActivation *context, ExpressionStac
-     if (chainLength % StackCheckInterval == 0)
-     {
-         context->getActivity()->checkStackSpace();
-+#if defined(__EMSCRIPTEN__)
-+        // this recursion pushes no activations either: probe the WASM
-+        // native stack here too (see LanguageParser::parseSubTerm())
-+        context->getActivity()->checkNativeStack();
-+#endif
-     }
-     // evaluate both expression terms
-     RexxObject *left = left_term->evaluate(context, stack);
-diff --git a/interpreter/parser/LanguageParser.cpp b/interpreter/parser/LanguageParser.cpp
-index 18c5100..de47748 100644
---- a/interpreter/parser/LanguageParser.cpp
-+++ b/interpreter/parser/LanguageParser.cpp
-@@ -3967,6 +3967,21 @@ RexxInternalObject* LanguageParser::parseSubTerm(int terminators)
-     // with very complex instructions, it is possible to recurse quite deeply here.
-     // so give a look at the stack space on each call so we can terminate "nicely"
-     ActivityManager::currentActivity.load()->checkStackSpace();
-+#if defined(__EMSCRIPTEN__)
-+    // The parser recursion pushes no activations, so the WASM native stack
-+    // probe in checkStackSpace() never fires for it; probe every few levels
-+    // of nesting instead.
-+    struct NestingGuard
-+    {
-+        size_t &depth;
-+        NestingGuard(size_t &d) : depth(d) { depth++; }
-+        ~NestingGuard() { depth--; }
-+    } nesting(wasmNesting);
-+    if (wasmNesting % 8 == 0)
-+    {
-+        ActivityManager::currentActivity.load()->checkNativeStack();
-+    }
-+#endif
- 
-     // get the first token and make sure we really have something here.
-     // The caller knows how to deal with a missing term.
-diff --git a/interpreter/parser/LanguageParser.hpp b/interpreter/parser/LanguageParser.hpp
-index 71d9543..7ab637c 100644
---- a/interpreter/parser/LanguageParser.hpp
-+++ b/interpreter/parser/LanguageParser.hpp
-@@ -513,6 +513,9 @@ protected:
-     ArrayClass      *calls;              // root of call list
- 
-     size_t           currentStack;       // current expression stack depth
-+#if defined(__EMSCRIPTEN__)
-+    size_t           wasmNesting = 0;    // parseSubTerm() nesting, for native stack probes
-+#endif
-     size_t           maxStack;           // maximum stack depth
-     size_t           variableIndex;      // current variable index slot
-     size_t           constantMaxStack;           // maximum stack depth for the evaluated constants
++    return wasmNativeStackLow();
++}
 diff --git a/interpreter/platform/emscripten/TimeSupportEmscripten.cpp b/interpreter/platform/emscripten/TimeSupportEmscripten.cpp
 new file mode 100644
 index 0000000..b50e9f4
@@ -811,7 +999,7 @@ index 0000000..b50e9f4
 +}
 diff --git a/wasm/README.md b/wasm/README.md
 new file mode 100644
-index 0000000..9ca9314
+index 0000000..081e293
 --- /dev/null
 +++ b/wasm/README.md
 @@ -0,0 +1,150 @@
@@ -880,7 +1068,7 @@ index 0000000..9ca9314
 +* native WebAssembly exceptions in the standardized encoding
 +  (`-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0`, exnref; the legacy one is
 +  deprecated, and it makes WebKit before 26.6 miss C++ exceptions far more
-+  often, see the comment in CMakeLists.txt): Chrome 137, Firefox 131,
++  often, see the comment in cmake/wasm-emscripten.cmake): Chrome 137, Firefox 131,
 +  Safari 18.4, Node 22 or later;
 +* deep recursion raises Error 11 (Control stack full): besides the usual
 +  linear-stack check, `Activity::checkStackSpace()` probes the JS engine's

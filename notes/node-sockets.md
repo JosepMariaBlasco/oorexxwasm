@@ -4,8 +4,11 @@
 (`patches/0004-wasm-node-real-sockets.patch`; 0004 until 01/11/2026, then
 0005 until 09/12/2026).*
 
-Files: `extensions/rxsock/rxsockfn.cpp`, `wasm/node-sockets-pre.js` (new),
-`wasm/node-resolve.js` (was `wasm/emscripten-dns-proxy.js`), `CMakeLists.txt`, `wasm/build-node.sh`,
+Files: `extensions/rxsock/rxsockfn.cpp` (since 09/12/2026 the code described
+below lives in `extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp`,
+which rxsockfn.cpp calls), `wasm/node-sockets-pre.js` (new),
+`wasm/node-resolve.js` (was `wasm/emscripten-dns-proxy.js`), `CMakeLists.txt`
+(now `cmake/wasm-emscripten.cmake`), `wasm/build-node.sh`,
 `wasm/README.md`, `wasm/tests/qualify-node-cli.sh`. `wasm/build-node.sh`
 links the Node CLI (`bin-node`) with real sockets.
 

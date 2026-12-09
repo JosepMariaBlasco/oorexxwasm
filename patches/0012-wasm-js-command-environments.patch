@@ -46,7 +46,7 @@ Not part of the posted RFE.
  create mode 100644 wasm/tests/js-commands.rex
 
 diff --git a/wasm/README.md b/wasm/README.md
-index 8dd9378..d20ec46 100644
+index 952f87f..d3d0948 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -591,6 +591,21 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules

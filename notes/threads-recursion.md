@@ -61,7 +61,11 @@ Without Asyncify, `-fwasm-exceptions` is usable (no JSPI needed).
 
 `checkStackSpace()` only watches the linear-memory C stack; the frames live on
 the JS engine's native stack, which runs out first (browser workers: a few KB of
-native stack per Rexx level). Added under `__EMSCRIPTEN__`:
+native stack per Rexx level). Added under `__EMSCRIPTEN__` (since 09/12/2026
+the check in the core is generic, under `ORX_WASM`: it asks the host through
+the weak host function `orxWasmNativeStackLow()` of `SysWasmHost.hpp`, and
+Emscripten's answer, below, is in
+`interpreter/platform/emscripten/NativeStackEmscripten.cpp`):
 
 - `wasmNativeStackLow()` (EM_JS): a probe that checks whether enough native
   stack is left; if it does not fit, the engine throws (RangeError, or

@@ -17,7 +17,8 @@ multi-call tools of the rexx executable (launchers from wasm/build-node.sh);
 getpid()/getppid() return the real process ids under Node (the daemon keys
 sessions by pid).  qualify-node-cli.sh checks queues across processes.
 ---
- CMakeLists.txt                                |  13 +-
+ CMakeLists.txt                                |   6 +-
+ cmake/wasm-emscripten.cmake                   |   7 +-
  .../emscripten/SysProcessEmscripten.cpp       |  30 +
  .../platform/node/SysNodeConnection.cpp       | 895 ++++++++++++++++++
  .../platform/node/SysNodeConnection.hpp       |  89 ++
@@ -25,24 +26,15 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  wasm/README.md                                |  19 +-
  wasm/build-node.sh                            |   7 +-
  wasm/tests/qualify-node-cli.sh                |  13 +
- 8 files changed, 1067 insertions(+), 10 deletions(-)
+ 9 files changed, 1067 insertions(+), 10 deletions(-)
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.cpp
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index dcdadf9..cb3b45b 100644
+index 28a851f..e7a1701 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -235,7 +235,7 @@ if (ORX_WASM)
- endif ()
- if (EMSCRIPTEN)
-    # what the Emscripten runtime gives its hosts, and what Node gives
--   include_directories(common/platform/emscripten common/platform/node)
-+   include_directories(common/platform/emscripten common/platform/node rexxapi/common/platform/node)
- endif ()
- 
- 
-@@ -745,8 +745,10 @@ else ()
+@@ -741,8 +741,10 @@ else ()
  endif ()
  # Library definition
  if (ORX_WASM)
@@ -55,25 +47,38 @@ index dcdadf9..cb3b45b 100644
    add_library(rexxapi STATIC
                ${common_rexxapi_sources}
                ${platform_rexxapi_sources}
-@@ -1018,7 +1020,8 @@ if (EMSCRIPTEN)
-    list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
-             ${build_common_dir}/platform/node/SysProcessNode.cpp)
-    list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
--            ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp)
-+            ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
-+            ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
- endif ()
- set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
-             ${build_runtime_dir}/Interpreter.cpp
-@@ -1149,6 +1152,8 @@ if (EMSCRIPTEN)
-   # compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
-   set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
-   target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})
-+  # SysNodeConnection.cpp (platform/node) is also the daemon: the server
-+  target_include_directories(rexx PRIVATE ${build_rexxapi_server_dir})
-   target_compile_options(rexxapi PRIVATE -pthread ${ORX_WASM_EH})
- endif ()
- install(TARGETS rexx RUNTIME DESTINATION ${INSTALL_LIB_DIR} COMPONENT Core
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 3c86aeb..5602ca1 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -4,7 +4,7 @@
+ # targets are defined.
+ 
+ # what the Emscripten runtime gives its hosts, and what Node gives
+-target_include_directories(rexx PRIVATE common/platform/emscripten common/platform/node)
++target_include_directories(rexx PRIVATE common/platform/emscripten common/platform/node rexxapi/common/platform/node)
+ 
+ # The Emscripten runtime and its hosts: what they answer the hosted layer
+ # (weak symbols there, so these objects must be linked in whole: the
+@@ -13,7 +13,8 @@ target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEm
+          ${build_common_dir}/platform/node/SysProcessNode.cpp)
+ target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
+          ${build_interpreter_dir}/platform/emscripten/NativeStackEmscripten.cpp
+-         ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp)
++         ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
++         ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
+ 
+ # native WebAssembly exceptions, the standardized ones (exnref): the legacy
+ # encoding is deprecated (Firefox warns).  WebKit's wasm interpreter before
+@@ -26,6 +27,8 @@ target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSup
+ # compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
+ set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
+ target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})
++# SysNodeConnection.cpp (platform/node) is also the daemon: the server
++target_include_directories(rexx PRIVATE ${build_rexxapi_server_dir})
+ target_compile_options(rexxapi PRIVATE -pthread ${ORX_WASM_EH})
+ 
+ target_compile_options(rexximage PRIVATE -pthread ${ORX_WASM_EH})
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 index fea076b..c473f65 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
@@ -1141,7 +1146,7 @@ index 77ccf6d..c97d6b9 100644
          {
              return true;
 diff --git a/wasm/README.md b/wasm/README.md
-index a5177a9..af6a5eb 100644
+index 01ca9f1..6ae82c9 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -45,9 +45,11 @@ sources in the `platform/emscripten` (Node and the browsers) and

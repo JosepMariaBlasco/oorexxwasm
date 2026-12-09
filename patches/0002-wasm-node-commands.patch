@@ -26,7 +26,7 @@ command-line ooRexx that sees the host file system and environment
 - wasm/tests/qualify-node-cli.sh: qualification of the Node command-line
   build, with assertions.
 ---
- CMakeLists.txt                                |   8 +-
+ cmake/wasm-emscripten.cmake                   |   8 +-
  .../emscripten/SysProcessEmscripten.cpp       |  30 ++++
  .../emscripten/SysProcessEmscripten.hpp       |  25 +++
  common/platform/node/SysProcessNode.cpp       |  33 ++++
@@ -44,32 +44,30 @@ command-line ooRexx that sees the host file system and environment
  create mode 100644 wasm/node-pre.js
  create mode 100755 wasm/tests/qualify-node-cli.sh
 
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 700b1a1..dcdadf9 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -235,7 +235,7 @@ if (ORX_WASM)
- endif ()
- if (EMSCRIPTEN)
-    # what the Emscripten runtime gives its hosts, and what Node gives
--   include_directories(common/platform/emscripten)
-+   include_directories(common/platform/emscripten common/platform/node)
- endif ()
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index b49ddab..3c86aeb 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -4,14 +4,16 @@
+ # targets are defined.
  
+ # what the Emscripten runtime gives its hosts, and what Node gives
+-target_include_directories(rexx PRIVATE common/platform/emscripten)
++target_include_directories(rexx PRIVATE common/platform/emscripten common/platform/node)
  
-@@ -1015,8 +1015,10 @@ if (EMSCRIPTEN)
-    # The Emscripten runtime and its hosts: what they answer the hosted layer
-    # (weak symbols there, so these objects must be linked in whole: the
-    # executables take librexx with WHOLE_ARCHIVE)
--   list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp)
--   list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp)
-+   list (APPEND common_sources ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
-+            ${build_common_dir}/platform/node/SysProcessNode.cpp)
-+   list (APPEND platform_sources ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
-+            ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp)
- endif ()
- set (runtime_sources ${build_runtime_dir}/InternalPackage.cpp
-             ${build_runtime_dir}/Interpreter.cpp
+ # The Emscripten runtime and its hosts: what they answer the hosted layer
+ # (weak symbols there, so these objects must be linked in whole: the
+ # executables take librexx with WHOLE_ARCHIVE)
+-target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp)
++target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEmscripten.cpp
++         ${build_common_dir}/platform/node/SysProcessNode.cpp)
+ target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
+-         ${build_interpreter_dir}/platform/emscripten/NativeStackEmscripten.cpp)
++         ${build_interpreter_dir}/platform/emscripten/NativeStackEmscripten.cpp
++         ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp)
+ 
+ # native WebAssembly exceptions, the standardized ones (exnref): the legacy
+ # encoding is deprecated (Firefox warns).  WebKit's wasm interpreter before
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 index f30e4f2..fea076b 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
@@ -352,7 +350,7 @@ index 0000000..0fccc45
 +    wasmNodeCommandResultCopy(which, buf);
 +}
 diff --git a/wasm/README.md b/wasm/README.md
-index 9ca9314..a5177a9 100644
+index 081e293..01ca9f1 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -43,7 +43,8 @@ sources in the `platform/emscripten` (Node and the browsers) and

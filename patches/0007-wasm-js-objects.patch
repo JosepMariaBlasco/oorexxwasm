@@ -231,7 +231,7 @@ index f8b9c8d..70bb645 100644
  #endif
      if (package == NULL)
 diff --git a/wasm/README.md b/wasm/README.md
-index 3d20de6..3cc1c7d 100644
+index d091fc3..4dc86e1 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -289,6 +289,236 @@ from the test suite's directory:

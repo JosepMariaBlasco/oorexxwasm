@@ -35,7 +35,7 @@ natively (796 tests).  The standard builds are unchanged.
  create mode 100755 wasm/build-test.sh
 
 diff --git a/wasm/README.md b/wasm/README.md
-index 995234d..3d20de6 100644
+index 02f1a71..d091fc3 100644
 --- a/wasm/README.md
 +++ b/wasm/README.md
 @@ -266,6 +266,29 @@ API in headless Chromium (Python Playwright): output, interactive and fixed
