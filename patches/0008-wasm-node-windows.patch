@@ -37,18 +37,22 @@ layer's platform/hosted) and answers its other questions as Windows
 
 build-node.sh and build-test.sh also write rexx.cmd ... launchers (classes
 through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
+
+The end of line is a Windows host's too: orxWasmLineEnd() answers
+"\r\n" (SysFileSystemNode.cpp), so LINEOUT, SAY and .endOfLine write
+and give CR LF, as native ooRexx on Windows does.
 ---
  cmake/wasm-emscripten.cmake                   |  1 +
  .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
  common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
  common/platform/node/SysProcessNode.hpp       | 21 +++++
- .../platform/node/SysFileSystemNode.cpp       | 24 ++++++
+ .../platform/node/SysFileSystemNode.cpp       | 34 ++++++++
  .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
  .../platform/node/SysNodeConnection.cpp       | 18 +++-
  wasm/build-node.sh                            |  8 +-
  wasm/build-test.sh                            |  6 ++
  wasm/node-pre.js                              | 75 +++++++++++++++-
- 10 files changed, 316 insertions(+), 20 deletions(-)
+ 10 files changed, 326 insertions(+), 20 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
@@ -227,10 +231,10 @@ index 0000000..7327b7c
 +#endif
 diff --git a/interpreter/platform/node/SysFileSystemNode.cpp b/interpreter/platform/node/SysFileSystemNode.cpp
 new file mode 100644
-index 0000000..b90e697
+index 0000000..b59798b
 --- /dev/null
 +++ b/interpreter/platform/node/SysFileSystemNode.cpp
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,34 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -242,11 +246,13 @@ index 0000000..b90e697
 +/*                                                                            */
 +/*----------------------------------------------------------------------------*/
 +/**
-+ * File names under Node: on Windows, a Windows host's.
++ * File names and the end of line under Node: on Windows, a Windows
++ * host's.
 + */
 +
 +#include "SysFileSystemHosted.hpp"
 +#include "SysProcessNode.hpp"
++#include "SysWasmHost.hpp"
 +
 +/**
 + * The host's file names (SysFileSystemHosted.hpp).
@@ -254,6 +260,14 @@ index 0000000..b90e697
 +HostFileNames *orxWasmFileNames()
 +{
 +    return nodeWindowsHost() ? windowsHostFileNames() : NULL;
++}
++
++/**
++ * The host's end of line (SysWasmHost.hpp): a Windows host's is CR LF.
++ */
++extern "C" const char *orxWasmLineEnd(void)
++{
++    return nodeWindowsHost() ? "\r\n" : NULL;
 +}
 diff --git a/interpreter/platform/node/SystemCommandsNode.cpp b/interpreter/platform/node/SystemCommandsNode.cpp
 index 0fccc45..c96e4cb 100644

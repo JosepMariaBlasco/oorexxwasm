@@ -38,6 +38,14 @@ is generic (below); native builds are unchanged.
 - rxsock over Emscripten's WebSocket socket emulation, with blocking
   connect/recv/select semantics restored by polling
   (extensions/rxsock/platform/emscripten);
+- the common layer gets one more host function, orxWasmLineEnd()
+  (SysWasmHost.hpp; NULL, or no function: "\n"), the end of line of
+  the host's text files, asked by SysFile::putLine (LINEOUT, SAY),
+  SysFileSystem::getLineEnd(), .RexxInfo~endOfLine at run time, the
+  default separator of Array's makeString/toString, and the lines
+  ADDRESS ... WITH INPUT sends; .endOfLine is put again at start-up
+  when it differs from the image's.  Proposed by oorexxjava, whose JVM
+  answers "\r\n" on a Windows host; Emscripten does not answer it;
 - how to build: item 5 of CMake-build-readme.txt.  The port's own tests
   (a Node qualification with assertions, among others) are kept outside
   ooRexx.
@@ -50,19 +58,25 @@ Common Public License 1.0.
  cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 ++++++++++
  cmake/wasm-emscripten.cmake                   |  70 ++++++++
  .../emscripten/SysProcessEmscripten.cpp       | 127 ++++++++++++++
- common/platform/hosted/SysWasmHost.hpp        |   9 +
+ common/platform/hosted/SysWasmHost.hpp        |  13 ++
+ common/platform/unix/SysFile.cpp              |  13 ++
  .../platform/emscripten/RxSockEmscripten.cpp  | 155 ++++++++++++++++++
  .../platform/emscripten/RxSockEmscripten.hpp  |  39 +++++
  extensions/rxsock/rxsockfn.cpp                |  18 ++
+ interpreter/classes/ArrayClass.cpp            |   8 +
+ interpreter/classes/RexxInfoClass.cpp         |   8 +
  interpreter/concurrency/Activity.cpp          |  51 ++++++
  interpreter/concurrency/Activity.hpp          |   6 +
  interpreter/expression/ExpressionMessage.cpp  |   5 +
  interpreter/expression/ExpressionOperator.cpp |   5 +
+ interpreter/instructions/InputRedirector.cpp  |   5 +
  interpreter/parser/LanguageParser.cpp         |  15 ++
  interpreter/parser/LanguageParser.hpp         |   3 +
  .../emscripten/NativeStackEmscripten.cpp      |  75 +++++++++
  .../emscripten/TimeSupportEmscripten.cpp      |  40 +++++
- 17 files changed, 732 insertions(+)
+ interpreter/platform/unix/SysFileSystem.cpp   |   8 +
+ interpreter/runtime/Interpreter.cpp           |  17 ++
+ 23 files changed, 795 insertions(+)
  create mode 100644 cmake/wasm-emscripten-6.0.12-cache.cmake
  create mode 100644 cmake/wasm-emscripten.cmake
  create mode 100644 common/platform/emscripten/SysProcessEmscripten.cpp
@@ -420,10 +434,10 @@ index 0000000..f30e4f2
 +    return entry;
 +}
 diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
-index 926ad2a..dca58a0 100644
+index 926ad2a..2be7e35 100644
 --- a/common/platform/hosted/SysWasmHost.hpp
 +++ b/common/platform/hosted/SysWasmHost.hpp
-@@ -105,6 +105,15 @@ size_t orxWasmThreadStackSize(size_t requested) __attribute__((weak));
+@@ -105,6 +105,19 @@ size_t orxWasmThreadStackSize(size_t requested) __attribute__((weak));
  // the interpreter has set its signal handlers: a host that sends its
  // signals itself (orxWasmSignal()) may start doing so (NULL: nothing)
  void orxWasmStartSignals(void) __attribute__((weak));
@@ -436,9 +450,45 @@ index 926ad2a..dca58a0 100644
 + * quarter of the stack (NULL: never low).
 + */
 +int orxWasmNativeStackLow(void) __attribute__((weak));
++// the end of line of the host's text files, which LINEOUT writes and
++// .endOfLine and .RexxInfo~endOfLine are ("\r\n" on a Windows host; NULL, or
++// no function: "\n")
++const char *orxWasmLineEnd(void) __attribute__((weak));
  }
  
  // A host whose file names, command shell or RexxAPI daemon are its own says
+diff --git a/common/platform/unix/SysFile.cpp b/common/platform/unix/SysFile.cpp
+index cec6620..45f6674 100644
+--- a/common/platform/unix/SysFile.cpp
++++ b/common/platform/unix/SysFile.cpp
+@@ -72,6 +72,9 @@
+ 
+ 
+ #include "SysFile.hpp"
++#if defined(ORX_WASM)
++#include "SysWasmHost.hpp"
++#endif
+ 
+ // NOTE: stdinHandle/stdoutHandle/stderrHandle are now initialised in-class in
+ // SysFile.hpp.  Defining them here emitted one copy per shared library that
+@@ -698,7 +701,17 @@ bool SysFile::putLine(const char *buffer, size_t len, size_t &bytesWritten)
+         }
+     }
+     size_t termlen;
++#if defined(ORX_WASM)
++    // the host's end of line (SysWasmHost.hpp): a Windows host's is CR LF
++    const char *terminator = LINE_TERMINATOR;
++    if (orxWasmLineEnd != NULL && orxWasmLineEnd() != NULL)
++    {
++        terminator = orxWasmLineEnd();
++    }
++    if (puts(terminator, termlen))
++#else
+     if (puts(LINE_TERMINATOR, termlen))
++#endif
+     {
+         bytesWritten += termlen;
+         return true;
 diff --git a/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp b/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp
 new file mode 100644
 index 0000000..5a81c64
@@ -696,6 +746,52 @@ index f2539df..676997d 100644
  
      // set the errno information
      setErrno(context, rc >= 0);
+diff --git a/interpreter/classes/ArrayClass.cpp b/interpreter/classes/ArrayClass.cpp
+index af0911c..94cb369 100644
+--- a/interpreter/classes/ArrayClass.cpp
++++ b/interpreter/classes/ArrayClass.cpp
+@@ -55,6 +55,9 @@
+ #include "MutableBufferClass.hpp"
+ #include "ProtectedObject.hpp"
+ #include "MethodArguments.hpp"
++#if defined(ORX_WASM)
++#include "SysFileSystem.hpp"
++#endif
+ 
+ // singleton class instance
+ RexxClass *ArrayClass::classInstance = OREF_NULL;
+@@ -1947,7 +1950,12 @@ RexxString* ArrayClass::toString(RexxString *format, RexxString *separator)
+         }
+         else
+         {
++#if defined(ORX_WASM)
++            // the running host's end of line (a Windows host's is CR LF)
++            lineEndString = new_string(SysFileSystem::getLineEnd());
++#else
+             lineEndString = new_string(line_end);
++#endif
+         }
+ 
+         bool first = true;
+diff --git a/interpreter/classes/RexxInfoClass.cpp b/interpreter/classes/RexxInfoClass.cpp
+index dcaa2f5..6e7c19c 100644
+--- a/interpreter/classes/RexxInfoClass.cpp
++++ b/interpreter/classes/RexxInfoClass.cpp
+@@ -391,6 +391,14 @@ RexxObject *RexxInfo::getArchitecture()
+  */
+ RexxString *RexxInfo::getFileEndOfLine()
+ {
++#if defined(ORX_WASM)
++    // the image is made on the build host: the running host's may differ
++    // (a Windows host's is CR LF)
++    if (!endOfLine->strCompare(SysFileSystem::getLineEnd()))
++    {
++        return new_string(SysFileSystem::getLineEnd());
++    }
++#endif
+     return endOfLine;
+ }
+ 
 diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
 index b452e36..df7dca2 100644
 --- a/interpreter/concurrency/Activity.cpp
@@ -853,6 +949,23 @@ index 9e0c84c..7d8ba7e 100644
      }
      // evaluate both expression terms
      RexxObject *left = left_term->evaluate(context, stack);
+diff --git a/interpreter/instructions/InputRedirector.cpp b/interpreter/instructions/InputRedirector.cpp
+index 527279a..fab470a 100644
+--- a/interpreter/instructions/InputRedirector.cpp
++++ b/interpreter/instructions/InputRedirector.cpp
+@@ -114,7 +114,12 @@ void InputRedirector::readBuffered(NativeActivation *context, const char *&data,
+             break;
+         }
+         inputBuffer->append(newLine);
++#if defined(ORX_WASM)
++        // the running host's end of line (a Windows host's is CR LF)
++        inputBuffer->append(SysFileSystem::getLineEnd());
++#else
+         inputBuffer->append(SysFileSystem::EOL_Marker);
++#endif
+     }
+     data = inputBuffer->getStringData();
+     length = inputBuffer->getLength();
 diff --git a/interpreter/parser/LanguageParser.cpp b/interpreter/parser/LanguageParser.cpp
 index 18c5100..fd2f3bc 100644
 --- a/interpreter/parser/LanguageParser.cpp
@@ -1020,3 +1133,64 @@ index 0000000..b50e9f4
 +    int64_t ns = (int64_t)((ms - (double)*seconds * 1000) * 1000000);
 +    *nanoseconds = ns < 0 ? 0 : (ns > 999999999 ? 999999999 : ns);
 +}
+diff --git a/interpreter/platform/unix/SysFileSystem.cpp b/interpreter/platform/unix/SysFileSystem.cpp
+index 06a6c67..e7252b8 100644
+--- a/interpreter/platform/unix/SysFileSystem.cpp
++++ b/interpreter/platform/unix/SysFileSystem.cpp
+@@ -71,6 +71,7 @@
+ #include "SysProcess.hpp"
+ #if defined(ORX_WASM)
+ #include "SysFileSystemHosted.hpp"    // a host whose file names are its own (platform/hosted)
++#include "SysWasmHost.hpp"            // the host's end of line
+ #endif
+ 
+ /**
+@@ -1379,6 +1380,13 @@ const char* SysFileSystem::getPathSeparator()
+  */
+ const char* SysFileSystem::getLineEnd()
+ {
++#if defined(ORX_WASM)
++    // the host's (SysWasmHost.hpp)
++    if (orxWasmLineEnd != NULL && orxWasmLineEnd() != NULL)
++    {
++        return orxWasmLineEnd();
++    }
++#endif
+     return "\n";
+ }
+ 
+diff --git a/interpreter/runtime/Interpreter.cpp b/interpreter/runtime/Interpreter.cpp
+index dcd20d8..50a38b8 100644
+--- a/interpreter/runtime/Interpreter.cpp
++++ b/interpreter/runtime/Interpreter.cpp
+@@ -54,6 +54,9 @@
+ #include "RexxInternalApis.h"
+ #include "PackageManager.hpp"
+ #include "PackageClass.hpp"
++#if defined(ORX_WASM)
++#include "SysFileSystem.hpp"
++#endif
+ #include "RexxInternalApis.h"
+ 
+ #include <stdio.h>
+@@ -221,6 +224,20 @@ void Interpreter::startInterpreter(InterpreterStartupMode mode, const char *imag
+             InstanceBlock instance;
+             RexxObject *t = OREF_NULL;   // required for the findClass call
+ 
++#if defined(ORX_WASM)
++            // the image was made on the build host: .endOfLine is the running
++            // host's end of line (SysFileSystem::getLineEnd(), .RexxInfo~endOfLine)
++            if (mode == RUN_MODE)
++            {
++                RexxString *lineEnd = new_string(SysFileSystem::getLineEnd());
++                RexxString *saved = (RexxString *)TheEnvironment->get(new_string("ENDOFLINE"));
++                if (saved == OREF_NULL || !saved->strCompare(lineEnd))
++                {
++                    TheEnvironment->put(lineEnd, new_string("ENDOFLINE"));
++                }
++            }
++#endif
++
+             // get the server class from the REXX package where it is a non-public class
+             RexxClass *server_class = TheRexxPackage->findClass(new_string("LOCALSERVER"), t);
+ 

@@ -264,10 +264,14 @@ def preprocess_args(args):
 def preprocess(job):
     args, cwd, norm_pairs = job
     r = subprocess.run(preprocess_args(args), cwd=cwd, capture_output=True, text=True, errors="replace",
-                       shell=isinstance(args, str))
+                       shell=isinstance(args, str), env=dict(os.environ, SOURCE_DATE_EPOCH="0"))
     text = r.stdout
     for a, b in norm_pairs:
         text = text.replace(a, b)
+    # __DATE__ and __TIME__ (MSVC cannot pin them; gcc and clang do with
+    # SOURCE_DATE_EPOCH, set below too)
+    text = re.sub(r'"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}"', '"__DATE__"', text)
+    text = re.sub(r'"[0-9]{2}:[0-9]{2}:[0-9]{2}"', '"__TIME__"', text)
     lines = [l.rstrip() for l in text.splitlines()]
     text = "\n".join(l for l in lines if l.strip())
     return r.returncode, text
