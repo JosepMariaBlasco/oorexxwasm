@@ -23,10 +23,8 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  .../platform/node/SysNodeConnection.cpp       | 895 ++++++++++++++++++
  .../platform/node/SysNodeConnection.hpp       |  89 ++
  utilities/rexx/platform/hosted/RexxTools.cpp  |  11 +
- wasm/README.md                                |  19 +-
  wasm/build-node.sh                            |   7 +-
- wasm/tests/qualify-node-cli.sh                |  13 +
- 9 files changed, 1067 insertions(+), 10 deletions(-)
+ 7 files changed, 1038 insertions(+), 7 deletions(-)
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.cpp
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
@@ -1145,48 +1143,11 @@ index 77ccf6d..c97d6b9 100644
          if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, rc))
          {
              return true;
-diff --git a/wasm/README.md b/wasm/README.md
-index 01ca9f1..6ae82c9 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -45,9 +45,11 @@ sources in the `platform/emscripten` (Node and the browsers) and
- * no curses / orxncurses;
- * external commands: under Node run as host processes (`child_process`); in
-   the browser they fail closed (RC 127);
--* no external rxapi daemon: the API server (external data queues, function
--  and subcom registration, macrospace) is linked in and reached through an
--  in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-+* RexxAPI (external data queues, function and subcom registration,
-+  macrospace): under Node a per-user daemon shared by all WASM processes
-+  (`rexx.js --orx-wasm-rxapi`, `SysNodeConnection`); in the browser the server
-+  is linked in and reached through an in-process transport
-+  (`SysLoopbackConnection`);
- * user identity: Emscripten has no passwd database, so `getpwnam()` and
-   `getpwuid()` are wrapped to return the user the process runs as (the host
-   user under Node, the synthetic user `wasm` in the browser), for `USERID()`,
-@@ -146,6 +148,17 @@ on the JS main thread and calls `orxWasmSignal()`, which does what the native
- signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
- SIGQUIT (Ctrl-\) still ends the process.
- 
-+The RexxAPI is shared by all WASM processes of a user, as natively: the API
-+server runs as a daemon (`rexx.js --orx-wasm-rxapi`, started on first use,
-+Unix socket `$XDG_RUNTIME_DIR|$TMPDIR|/tmp/.ooRexx-5.3.0-wasm-USER.service`)
-+that outlives the session like `rxapi`.  `ORX_WASM_RXAPI=inprocess` keeps the
-+server in-process (not shared), which is also the fallback when the daemon
-+cannot be reached; `ORX_WASM_RXAPI_DEBUG=1` traces the transport.  The
-+daemon's connections live on an I/O thread of their own (a pthread in its
-+event loop), not on the JS main thread, so that the RexxAPI keeps working
-+while that thread waits for a Rexx thread.
-+`bin-node/rxqueue` and `bin-node/rxsubcom` are multi-call entries as well.
-+
-     ./wasm/build-node.sh /tmp/oorexx-wasm-build
-     ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
- 
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index bed11e2..d2de01e 100755
+index 82aa481..dcff28f 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
-@@ -37,13 +37,14 @@
+@@ -37,14 +37,15 @@
  #/*----------------------------------------------------------------------------*/
  # Relink the WASM runtime (no recompilation of the interpreter) as a
  # Node-only command-line ooRexx: the host file system (NODERAWFS), the host
@@ -1195,7 +1156,8 @@ index bed11e2..d2de01e 100755
 +# RexxAPI daemon shared by all WASM processes.
  #
  # Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
- #   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
+ #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
+ #   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
  #   EXTRA_LDFLAGS="--profiling-funcs" wasm/build-node.sh ...  (wasm function names)
  # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
 -#   rexx, rexxc (shell scripts running node rexx.js)
@@ -1203,7 +1165,7 @@ index bed11e2..d2de01e 100755
  set -euo pipefail
  SRC=$(cd "$(dirname "$0")/.." && pwd)
  BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-@@ -87,7 +88,7 @@ SH
+@@ -88,7 +89,7 @@ SH
  }
  launcher rexx
  # multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
@@ -1212,27 +1174,3 @@ index bed11e2..d2de01e 100755
    launcher $tool --orx-wasm-$tool
  done
  ls -l "$OUT" | awk 'NR>1 && $9 !~ /\.cls$/ {print $5, $9}'
-diff --git a/wasm/tests/qualify-node-cli.sh b/wasm/tests/qualify-node-cli.sh
-index 0c6c433..351b211 100755
---- a/wasm/tests/qualify-node-cli.sh
-+++ b/wasm/tests/qualify-node-cli.sh
-@@ -123,6 +123,19 @@ check "an untrapped HALT ends the program (Error 4); SIGQUIT still ends the proc
-   '^Error 4\.1: +Program interrupted with HALT condition\.$' '^status=252$' '^quit=131$' -- \
-   "sig INT halt2.rex; echo status=\$?; sig QUIT halt2.rex; echo quit=\$?"
- 
-+# --- RexxAPI daemon shared between processes
-+cat > "$T/parent.rex" <<'EOF'
-+queue 'parent'
-+address system '"'value('NB',,'ENVIRONMENT')'/rexx" child.rex'
-+EOF
-+cat > "$T/child.rex" <<'EOF'
-+parse pull x; say 'child got=' || x
-+EOF
-+check "rxapi daemon: named queue across processes + rxqueue" '^queued=2 first=X$' -- \
-+  "$X -e 'call rxqueue \"create\",\"QUALIFYQ\"' >/dev/null; printf 'x\\ny\\n' | \"$NB/rxqueue\" QUALIFYQ && $X -e 'call rxqueue \"set\",\"QUALIFYQ\"; n=queued(); pull a; say \"queued=\"n \"first=\"a; call rxqueue \"set\",\"SESSION\"; call rxqueue \"delete\",\"QUALIFYQ\"'"
-+check "rxapi daemon: session queue parent -> child" '^child got=parent$' -- "$X parent.rex"
-+check "in-process RexxAPI (ORX_WASM_RXAPI=inprocess)" '^2$' -- \
-+  "ORX_WASM_RXAPI=inprocess $X -e 'push 1; queue 2; say queued()'"
- 
- 
- echo

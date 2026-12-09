@@ -90,7 +90,7 @@ mkdir -p "$TOOL" && ln -sfn "$EMSDK/upstream" "$TOOL/install"
 [[ "${1:-}" == "--no-build" ]] && exit 0
 [[ "${1:-}" == "" || "${1:-}" == "--rebuild" ]] || { echo "unknown option $1" >&2; exit 2; }
 echo "== build -> $BUILD"
-(cd "$OOREXX" && JOBS=$(nproc) ./wasm/build-wasm.sh "$TOOL" "$BUILD")
+OOREXX="$OOREXX" JOBS=$(nproc) "$PROJECT/scripts/build-wasm.sh" "$TOOL" "$BUILD"
 # the Node command-line build and the browser build (relink only)
 echo "== Node CLI build -> $BUILD/bin-node"
 "$OOREXX/wasm/build-node.sh" "$BUILD" >/dev/null

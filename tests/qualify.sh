@@ -154,11 +154,11 @@ EOF
 
 # ---------------------------------------------------------------------------
 section "MEMFS build under Node ($BIN)"
-if [[ -x $OOREXX/wasm/tests/qualify-node.sh ]]; then
+if [[ -x $HERE/wasm/qualify-node.sh ]]; then
   check "qualify-node.sh (WebSocket RxSock, StreamSocket)" '^QUALIFICATION PASS$' -- \
-    "'$OOREXX/wasm/tests/qualify-node.sh' '$BUILD'"
+    "'$HERE/wasm/qualify-node.sh' '$BUILD'"
 else
-  skip "qualify-node.sh" "not found under $OOREXX"
+  skip "qualify-node.sh" "not found under $HERE/wasm"
 fi
 R() { printf '%s' "cd \"\$BIN\" && node ./rexx.js -e $(printf '%q' "$1")"; }
 check "data queue"        '^2$'                   -- "$(R 'push "a"; queue "b"; say queued()')"
@@ -230,10 +230,10 @@ elif ! python3 -c 'import playwright' 2>/dev/null; then
 else
   cp "$HERE/t.html" "$BIN/"
   if ! (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null; then
-    python3 "$OOREXX/wasm/tests/http_isolated.py" "$BIN" >/dev/null 2>&1 & PIDS+=($!)
+    python3 "$HERE/wasm/http_isolated.py" "$BIN" >/dev/null 2>&1 & PIDS+=($!)
   fi
   if ! (exec 3<>/dev/tcp/127.0.0.1/50010) 2>/dev/null; then
-    OOREXX_WASM_TEST_PORT=50010 python3 "$OOREXX/wasm/tests/ws_echo.py" >/dev/null 2>&1 & PIDS+=($!)
+    OOREXX_WASM_TEST_PORT=50010 python3 "$HERE/wasm/ws_echo.py" >/dev/null 2>&1 & PIDS+=($!)
   fi
   sleep 1
   BR() { printf '%s' "timeout 40 python3 '$HERE/browser_run.py' $(printf '%q' "$1")"; }
@@ -259,9 +259,9 @@ elif [[ ! -f $BUILD/bin-web/ooRexx.js ]]; then
 elif ! python3 -c 'import playwright' 2>/dev/null; then
   skip "web build" "Python Playwright not installed"
 else
-  # the in-tree cases (wasm/tests/web-api.py: also JDOR and .JSObject)
+  # the port's own cases (tests/wasm/web-api.py: also JDOR and .JSObject)
   check "web API: stdin, stop, files, threads, rexxtry, extension classes, JDOR, JavaScript" '^== [0-9]+ passed, 0 failed$' -- \
-    "timeout 300 python3 '$OOREXX/wasm/tests/web-api.py' '$BUILD/bin-web'"
+    "OOREXX='$OOREXX' timeout 300 python3 '$HERE/wasm/web-api.py' '$BUILD/bin-web'"
   SITE=$(mktemp -d)
   check "playground page: driven like a user (light/dark, desktop/mobile)" '^== 0 failed$' -- \
     "'$HERE/../playground/build-site.sh' '$BUILD/bin-web' '$SITE' >/dev/null && timeout 300 python3 '$HERE/playground_check.py' '$SITE'"

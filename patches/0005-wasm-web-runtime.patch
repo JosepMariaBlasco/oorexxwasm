@@ -36,23 +36,18 @@ onInput}) -> {write, close, stop, done}.
   start of each line, REXXin?> / REXXdbgIn?> when input is awaited); on for
   the streams that go to the JavaScript console (no onOut / onErr), off for
   those the page receives;
-- test page wasm/tests/web-api.html, and wasm/tests/web-api.py: assertions
+- test page the port's tests/wasm/web-api.html, and the port's tests/wasm/web-api.py: assertions
   over the API in headless Chromium.
 ---
  .../emscripten/SysProcessEmscripten.cpp       |  17 +-
  interpreter/concurrency/Activity.cpp          |  54 ++++
- wasm/README.md                                |  78 ++++++
- wasm/build-web.sh                             | 104 ++++++++
- wasm/tests/web-api.html                       |  76 ++++++
- wasm/tests/web-api.py                         | 166 ++++++++++++
+ wasm/build-web.sh                             | 105 ++++++++
  wasm/web-pre.js                               | 237 ++++++++++++++++++
  wasm/web-stdin.cpp                            | 157 ++++++++++++
  wasm/web/ooRexx-worker.js                     | 127 ++++++++++
  wasm/web/ooRexx.js                            | 212 ++++++++++++++++
- 10 files changed, 1227 insertions(+), 1 deletion(-)
+ 7 files changed, 908 insertions(+), 1 deletion(-)
  create mode 100755 wasm/build-web.sh
- create mode 100644 wasm/tests/web-api.html
- create mode 100755 wasm/tests/web-api.py
  create mode 100644 wasm/web-pre.js
  create mode 100644 wasm/web-stdin.cpp
  create mode 100644 wasm/web/ooRexx-worker.js
@@ -179,101 +174,12 @@ index df7dca2..80f15bf 100644
  
      if (callDebugInputExit(activation, value))
      {
-diff --git a/wasm/README.md b/wasm/README.md
-index 2046151..02f1a71 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -188,6 +188,84 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
- queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
- browser; see the limits below).
- 
-+## Browser build for pages (`wasm/build-web.sh`)
-+
-+`wasm/build-web.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
-+`BUILD_DIR/bin-web` for use from a web page:
-+
-+* modular (`createOoRexx` factory), hosted in a dedicated Web Worker
-+  (`web/ooRexx-worker.js`): one fresh interpreter per run, the page never
-+  blocks, and terminating the worker stops the run and all its threads;
-+* interactive standard input: `read()` of fd 0 is wrapped
-+  (`-Wl,--wrap=read`, `web-stdin.cpp`) and served on the calling pthread from
-+  a ring in shared memory that the main runtime thread fills when the page
-+  sends input (`web-pre.js`); `LINES()`/`CHARS()` see what is buffered;
-+* standard output and error as raw bytes, so a `CHAROUT` prompt shows before
-+  the program waits;
-+* what the interpreter writes is marked for the page: trace lines (an error's
-+  traceback included) and error messages, wherever `.traceOutput` sends them,
-+  and whether a read is interactive trace's (`.debugInput`).  `Activity.cpp`
-+  calls a weak hook, `orx_wasm_mark()`, defined only by this build
-+  (`web-stdin.cpp`); the marks live in the shared stdin ring, where
-+  `web-pre.js` reads them as the bytes are written or the input is requested;
-+* the portable extension classes, and the Rexx Parser and Highlighter
-+  (`parser.cls` and its `parser/` directory), preloaded in `/usr/lib/ooRexx`
-+  (`REXX_PATH`);
-+* `Atomics.waitAsync` hidden (`web-pre.js`): WebKit sometimes loses its
-+  wakeups, and Emscripten uses it to tell a thread that work was proxied to
-+  it (the interpreter's system calls go to the runtime's thread, where MEMFS
-+  lives), which left ~5-10% of runs hanging; without it Emscripten notifies
-+  by postMessage;
-+* `Date.now()` with the resolution of `performance.now()` (`web-pre.js`), so
-+  that MEMFS stamps files with the interpreter's clock (a file written now no
-+  longer looks older than the moment it was written at); MEMFS still reads
-+  file times back in whole milliseconds (its `stat()` goes through a JS Date);
-+* the memory may grow to 512 MiB (`-sMAXIMUM_MEMORY`;
-+  `ORX_WASM_WEB_MAX_MEMORY=bytes` changes it), not Emscripten's 2 GiB: each
-+  run creates a shared `WebAssembly.Memory`, and WebKit charges its declared
-+  maximum against a budget of the page's process (about 6 GiB on iOS), so
-+  with 2 GiB an iPhone could make only a few runs before new ones failed with
-+  `RangeError: Out of memory`.  When the memory cannot be created, the run's
-+  error says so (`web/ooRexx-worker.js`);
-+* when a program ends, the runtime does not terminate its pthread workers
-+  (`web-pre.js`): the page terminates the run's worker a moment later
-+  (`web/ooRexx.js`), and that ends them.  Chromium loses the threads of
-+  workers terminated by a worker that is itself terminated right after: they
-+  stayed in the page's process with their memory, 2-3 per run, and after ~190
-+  runs in one page no new run could get its memory;
-+* `.RexxInfo~libraryPath` is `/usr/lib/ooRexx/`, the directory of the
-+  preloaded classes; `.RexxInfo~executable` is .nil: the executable
-+  (`rexx.wasm`, `rexx.js`) was loaded from a URL, or the browser's cache,
-+  not from the program's file system, so there is no File to give for it.
-+
-+The page API is `web/ooRexx.js`:
-+
-+```js
-+const rexx = await ooRexx.load();       // compiles rexx.wasm, fetches rexx.data once
-+const run = rexx.run({ args: ['prog.rex'], files: {'/home/rexx/prog.rex': src},
-+                       onOut, onErr, onInput });
-+run.write('line\n'); run.close();       // interactive stdin; or stdin: '...' up front
-+run.stop();
-+const { rc, files, stopped, ms } = await run.done;
-+// onOut(text, kind), onErr(text, kind): kind is 'trace', 'error' (an error
-+// message) or 'plain'; onInput({debug}): debug when .debugInput is reading
-+```
-+
-+Without `onOut` or `onErr`, that stream's lines go to the JavaScript console.
-+What comes from Rexx can be marked as BSF4ooRexx marks it for Rexx run from
-+Java (option `prefixes`): every line written starts with `REXXout>`,
-+`REXXerr>` or `REXXtrc>` (trace output), and `REXXin?>` (`REXXdbgIn?>` for
-+interactive trace) is written when the program waits for input.  It is on for
-+the streams that go to the console, off for those the page receives, and
-+`prefixes: true / false / {out, err, trace, input, debugInput}` turns it on,
-+off, or changes the strings.
-+
-+`wasm/tests/web-api.html` is a minimal page over it. The page must be cross-origin
-+isolated (see above).  `wasm/tests/web-api.py BIN_WEB` runs assertions over the
-+API in headless Chromium (Python Playwright): output, interactive and fixed
-+stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
-+trace and error marks, debug input.
-+
- ## Known limitations / deliberate non-claims
- 
- * WebSocket transport (browser, and the MEMFS build under Node): listening
 diff --git a/wasm/build-web.sh b/wasm/build-web.sh
 new file mode 100755
-index 0000000..bbab862
+index 0000000..4adadc3
 --- /dev/null
 +++ b/wasm/build-web.sh
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +#!/usr/bin/env bash
 +#/*----------------------------------------------------------------------------*/
 +#/*                                                                            */
@@ -318,7 +224,8 @@ index 0000000..bbab862
 +# into /usr/lib/ooRexx (REXX_PATH).  The page API is web/ooRexx.js.
 +#
 +# Usage: wasm/build-web.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-web]
-+#   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
++#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
++#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
 +#   ORX_WASM_WEB_MAX_MEMORY=bytes wasm/build-web.sh ...  (the most the memory
 +#   may grow to; default 512 MiB, see below)
 +# Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js}
@@ -378,260 +285,6 @@ index 0000000..bbab862
 +   "${PRELOAD[@]}" ${EXTRA_LDFLAGS:-})
 +cp "$SRC/wasm/web/ooRexx.js" "$SRC/wasm/web/ooRexx-worker.js" "$OUT/"
 +ls -l "$OUT" | awk 'NR>1{print $5, $9}'
-diff --git a/wasm/tests/web-api.html b/wasm/tests/web-api.html
-new file mode 100644
-index 0000000..d544388
---- /dev/null
-+++ b/wasm/tests/web-api.html
-@@ -0,0 +1,76 @@
-+<!doctype html><meta charset="utf-8"><title>ooRexx/WASM web API test</title>
-+<!--
-+/*============================================================================*/
-+/*                                                                            */
-+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+/*                                                                            */
-+/* This program and the accompanying materials are made available under       */
-+/* the terms of the Common Public License v1.0 which accompanies this         */
-+/* distribution. A copy is also available at the following address:           */
-+/* https://www.oorexx.org/license.html                                        */
-+/*                                                                            */
-+/* Redistribution and use in source and binary forms, with or                 */
-+/* without modification, are permitted provided that the following            */
-+/* conditions are met:                                                        */
-+/*                                                                            */
-+/* Redistributions of source code must retain the above copyright             */
-+/* notice, this list of conditions and the following disclaimer.              */
-+/* Redistributions in binary form must reproduce the above copyright          */
-+/* notice, this list of conditions and the following disclaimer in            */
-+/* the documentation and/or other materials provided with the distribution.   */
-+/*                                                                            */
-+/* Neither the name of Rexx Language Association nor the names                */
-+/* of its contributors may be used to endorse or promote products             */
-+/* derived from this software without specific prior written permission.      */
-+/*                                                                            */
-+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+/*                                                                            */
-+/*============================================================================*/
-+-->
-+<pre id="log"></pre>
-+<script src="ooRexx.js"></script>
-+<script>
-+// window.rexxRun(source, {stdin, inputs, stopAfterMs, args, files}) -> result
-+// (trace: the output marked as trace, errmsg: marked as an error message,
-+// debug: one flag per input request, true when .debugInput asked)
-+// inputs: lines typed one per input request (interactive stdin); then EOF
-+// prefixes: passed on; console: no onOut / onErr, the console lines are
-+// collected instead (out: console.log, err: console.error, one per line)
-+let rexx = null;
-+window.rexxReady = ooRexx.load().then((r) => { rexx = r; return true; }, (e) => String(e));
-+window.rexxRun = async (source, o = {}) => {
-+  let out = '', err = '', asks = 0, trace = '', errmsg = '';
-+  const debug = [];
-+  const mark = (t, kind) => { if (kind === 'trace') trace += t; else if (kind === 'error') errmsg += t; };
-+  const inputs = (o.inputs || []).slice();
-+  const files = Object.assign({ '/home/rexx/prog.rex': source }, o.files || {});
-+  const saved = { log: console.log, error: console.error };
-+  if (o.console) {
-+    console.log = (l) => { out += l + '\n'; };
-+    console.error = (l) => { err += l + '\n'; };
-+  }
-+  const run = rexx.run({
-+    args: ['prog.rex'].concat(o.args || []), files, stdin: o.stdin, prefixes: o.prefixes,
-+    onOut: o.console ? undefined : (t, kind) => { out += t; mark(t, kind); },
-+    onErr: o.console ? undefined : (t, kind) => { err += t; mark(t, kind); },
-+    onInput: (info) => { asks++; debug.push(!!(info && info.debug));
-+      if (inputs.length) run.write(inputs.shift() + '\n'); else run.close(); },
-+  });
-+  if (o.stopAfterMs) setTimeout(() => run.stop(), o.stopAfterMs);
-+  const r = await run.done;
-+  console.log = saved.log; console.error = saved.error;
-+  const files2 = {};
-+  for (const [p, b] of Object.entries(r.files)) files2[p] = new TextDecoder().decode(b);
-+  return { out, err, asks, trace, errmsg, debug, rc: r.rc, stopped: r.stopped, error: r.error, ms: Math.round(r.ms), files: files2 };
-+};
-+</script>
-diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
-new file mode 100755
-index 0000000..309e71e
---- /dev/null
-+++ b/wasm/tests/web-api.py
-@@ -0,0 +1,166 @@
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+"""Assertions over the browser API of the web build (wasm/build-web.sh).
-+
-+Usage: python3 wasm/tests/web-api.py BIN_WEB
-+  BIN_WEB: the output directory of wasm/build-web.sh
-+Serves BIN_WEB (plus wasm/tests/web-api.html, copied into it) with COOP/COEP
-+on 127.0.0.1:8001 and runs the cases in headless Chromium.  Needs Python
-+Playwright with Chromium.  Exit status 1 on any failure.
-+"""
-+import json, os, shutil, subprocess, sys, time
-+from playwright.sync_api import sync_playwright
-+
-+if len(sys.argv) != 2:
-+    sys.exit("usage: web-api.py BIN_WEB")
-+BIN = sys.argv[1]
-+SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-+shutil.copy(f"{SRC}/wasm/tests/web-api.html", BIN)
-+srv = subprocess.Popen([sys.executable, "-c", f"""
-+import os, sys
-+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-+os.chdir({BIN!r})
-+class H(SimpleHTTPRequestHandler):
-+    def end_headers(self):
-+        self.send_header('Cross-Origin-Opener-Policy','same-origin')
-+        self.send_header('Cross-Origin-Embedder-Policy','require-corp')
-+        self.send_header('Cache-Control','no-store')
-+        super().end_headers()
-+    def log_message(self, *a): pass
-+ThreadingHTTPServer(('127.0.0.1',8001),H).serve_forever()
-+"""])
-+import atexit; atexit.register(srv.terminate)
-+time.sleep(0.7)
-+
-+CASES = [
-+  ("say", 'say "hello"', {}, lambda r: r["out"] == "hello\n" and r["rc"] == 0),
-+  # what runs the interpreter (the image comes from a build under Node)
-+  ("platform name", 'parse source name .; say name .RexxInfo~platform', {},
-+   lambda r: r["out"] == "BROWSER BROWSER\n" and r["rc"] == 0),
-+  ("rc", 'exit 3', {}, lambda r: r["rc"] == 3),
-+  ("utf8", 'say "añø€"', {}, lambda r: r["out"] == "añø€\n"),
-+  ("stderr", 'call lineout "STDERR", "oops"', {}, lambda r: r["err"] == "oops\n"),
-+  ("syntax error", 'say 1 +', {}, lambda r: "Error 35" in r["err"] and r["rc"] != 0),
-+  ("fixed stdin", 'do while lines() > 0; parse pull l; say "<"l">"; end',
-+     {"stdin": "a\nb\nc\n"}, lambda r: r["out"] == "<a>\n<b>\n<c>\n"),
-+  ("interactive pull", 'call charout , "Name? "; parse pull n; say "Hi" n"!"; pull x; say "x=" x',
-+     {"inputs": ["Ana", "two"]}, lambda r: r["out"] == "Name? Hi Ana!\nx= TWO\n" and r["asks"] == 2),
-+  ("eof", 'l = linein(); say "eof=" lines() "["l"]"; say "done"', {"inputs": []},
-+     lambda r: r["out"].endswith("done\n") and r["asks"] >= 1),
-+  # transient stream: CHARS() is 1 while data is waiting (as native ooRexx)
-+  ("chars()", 'say chars(); parse pull .; say chars()', {"stdin": "abc\n"}, lambda r: r["out"] == "1\n0\n"),
-+  ("stop loop", 'do forever; nop; end', {"stopAfterMs": 1500},
-+     lambda r: r["stopped"] and r["rc"] is None),
-+  ("start threads", 'do i = 1 to 3; o = .x~new; o~start("go", i); end; call syssleep 0.5\n'
-+                    '::class x; ::method go; use arg i; say "t" i',
-+     {}, lambda r: sorted(r["out"].split("\n")[:3]) == ["t 1", "t 2", "t 3"]),
-+  ("files out", 'call lineout "out.txt", "data"; call lineout "out.txt"', {},
-+     lambda r: r["files"].get("/home/rexx/out.txt") == "data\n"),
-+  ("files in", 'say linein("in.txt")', {"files": {"/home/rexx/in.txt": "from page\n"}},
-+     lambda r: r["out"] == "from page\n"),
-+  ("requires json", 'j = .json~new; say j~toJSON(.array~of(1,2))\n::requires "json.cls"', {},
-+     lambda r: "[1,2]" in r["out"].replace(" ", "")),
-+  ("requires rxregexp", 'm = .RegularExpression~new("a+b"); say m~match("aaab")\n::requires "rxregexp.cls"',
-+     {}, lambda r: r["out"] == "1\n"),
-+  ("rexxtry", 'call "/home/rexx/rexxtry.rex"',
-+     {"files": {"/home/rexx/rexxtry.rex": open(f"{SRC}/samples/rexxtry.rex").read()},
-+      "inputs": ["say 6*7", "x = 'abc'; say reverse(x)", "exit"]},
-+     lambda r: "42\n" in r["out"] and "cba\n" in r["out"] and r["asks"] == 3),
-+  ("args", 'parse arg a; say "["a"]"', {"args": ["x", "y"]}, lambda r: r["out"] == "[x y]\n"),
-+  ("trace ?", 'trace ?r; a = 1; b = 2; say a + b', {"inputs": ["", "", "", ""]},
-+     lambda r: r["out"].endswith("3\n") and r["asks"] >= 2),
-+  # what the interpreter writes is marked: trace lines, error messages
-+  ("trace marked", 'call lineout "STDERR", "plain"; trace r; a = 1 + 2; trace off', {},
-+     lambda r: "*-* a = 1 + 2" in r["trace"] and ">>>" in r["trace"] and "plain" not in r["trace"]
-+               and "plain\n" in r["err"] and r["errmsg"] == ""),
-+  ("error marked", 'x = 1\ncall nosuchroutine', {},
-+     lambda r: "Error 43 running" in r["errmsg"] and "Error 43.1:" in r["errmsg"]
-+               and "*-* call nosuchroutine" in r["trace"] and "Error" not in r["trace"]),
-+  ("trace to stdout", '.traceOutput~destination(.output); trace r; a = 1', {},
-+     lambda r: "*-* a = 1" in r["out"] and "*-* a = 1" in r["trace"] and r["err"] == ""),
-+  # interactive trace reads .debugInput, PULL reads .input: each request says which
-+  # prefixes (as BSF4ooRexx's for Rexx run from another language)
-+  ("prefixes", 'say "a"; call charout , "b"; say "c"; .error~lineout("e"); trace r; x = 1',
-+     {"prefixes": True},
-+     lambda r: r["out"] == "REXXout>a\nREXXout>bc\n" and r["err"].startswith("REXXerr>e\nREXXtrc>")
-+               and all(l.startswith("REXXtrc>") for l in r["err"].splitlines()[1:])),
-+  ("prefixes: input prompt", 'call charout , "Name? "; parse pull n; say "Hi" n', {"prefixes": True, "inputs": ["Ana"]},
-+     lambda r: r["out"] == "REXXout>Name? REXXin?>REXXout>Hi Ana\n"),
-+  ("prefixes: own strings", 'say "a"; say "b"', {"prefixes": {"out": "R> "}},
-+     lambda r: r["out"] == "R> a\nR> b\n"),
-+  ("prefixes: off by default with onOut", 'say "a"', {}, lambda r: r["out"] == "a\n"),
-+  ("console: lines, prefixed", 'say "a"; say "b"; .error~lineout("e"); call charout , "tail"', {"console": True},
-+     lambda r: r["out"] == "REXXout>a\nREXXout>b\nREXXout>tail\n" and r["err"] == "REXXerr>e\n"),
-+  ("console: prefixes false", 'say "a"', {"console": True, "prefixes": False}, lambda r: r["out"] == "a\n"),
-+  ("debug input", 'trace ?r; a = 1; pull x; say "x=[" || x || "]"', {"inputs": [""] * 8},
-+     lambda r: "x=[]" in r["out"] and True in r["debug"] and False in r["debug"]),
-+  # the marks are per thread: several threads tracing and writing at once
-+  ("marks per thread", '.traceObject~option = "s"; c = .c~new\n'
-+                       'do i = 1 to 4; .w~new~start("run", i, c); end; c~wait(4); say "total" c~n\n'
-+                       '::class w; ::method run; use arg n, c\n'
-+                       '  do step = 1 to 3; call SysSleep 0.01 * n; say "  worker" n "step" step; end; c~add\n'
-+                       '::class c; ::attribute n get; ::method init; expose n; n = 0\n'
-+                       '::method add; expose n; n += 1\n'
-+                       '::method wait; expose n; use arg k; guard on when n >= k\n'
-+                       '::options trace r', {},
-+     lambda r: r["out"].count("  worker") == 12 and "total 4\n" in r["out"] and "*-*" in r["err"]
-+               and r["err"] == r["trace"] and r["errmsg"] == ""),
-+]
-+
-+fails = 0; ran = 0
-+with sync_playwright() as p:
-+    b = p.chromium.launch(args=["--no-sandbox"])
-+    pg = b.new_page()
-+    pg.goto("http://127.0.0.1:8001/web-api.html")
-+    ready = pg.evaluate("window.rexxReady")
-+    if ready is not True:
-+        print("FAIL load:", ready); sys.exit(1)
-+    only = os.environ.get("ONLY")
-+    for name, src, opts, check in CASES:
-+        if only and only not in name: continue
-+        try:
-+            r = pg.evaluate("([s, o]) => window.rexxRun(s, o)", [src, opts])
-+        except Exception as e:
-+            r = {"exception": str(e)}
-+        try: ok = check(r)
-+        except Exception: ok = False
-+        fails += not ok; ran += 1
-+        print(("ok  " if ok else "FAIL"), f"{name:20}", json.dumps(r, ensure_ascii=False)[:300] if not ok or os.environ.get("SHOW") else f"{r.get('ms')} ms")
-+    b.close()
-+srv.terminate()
-+print(f"== {ran - fails} passed, {fails} failed")
-+sys.exit(1 if fails else 0)
 diff --git a/wasm/web-pre.js b/wasm/web-pre.js
 new file mode 100644
 index 0000000..86b4e52

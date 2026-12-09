@@ -71,7 +71,7 @@ jobs:
         run: |
           scripts/npm-package.sh "${{ steps.version.outputs.version }}" "$ORX_WASM_WORK/build-wasm/bin-node" "$RUNNER_TEMP/npm"
           mkdir -p "$RUNNER_TEMP/npm/tests"
-          cp npm/test/smoke.rex "$ORX_WASM_WORK"/oorexx/wasm/tests/js-proxy.rex "$ORX_WASM_WORK"/oorexx/wasm/tests/js-extend.rex "$RUNNER_TEMP/npm/tests/"
+          cp npm/test/smoke.rex tests/wasm/js-proxy.rex tests/wasm/js-extend.rex "$RUNNER_TEMP/npm/tests/"
       - name: Browser distribution
         run: scripts/web-package.sh "${{ steps.version.outputs.version }}" "$ORX_WASM_WORK/build-wasm/bin-web" "$RUNNER_TEMP/web"
       - uses: actions/upload-artifact@v7

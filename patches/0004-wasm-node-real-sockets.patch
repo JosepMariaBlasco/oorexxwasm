@@ -18,12 +18,10 @@ name resolution.
  .../platform/emscripten/RxSockEmscripten.cpp  | 128 +++++++++++++++-
  .../platform/emscripten/RxSockEmscripten.hpp  |  14 +-
  extensions/rxsock/rxsockfn.cpp                |  32 +++-
- wasm/README.md                                |  40 +++--
  wasm/build-node.sh                            |  10 +-
  wasm/node-resolve.js                          |  89 +++++++++++
  wasm/node-sockets-pre.js                      | 138 ++++++++++++++++++
- wasm/tests/qualify-node-cli.sh                |  90 ++++++++++++
- 9 files changed, 517 insertions(+), 28 deletions(-)
+ 7 files changed, 400 insertions(+), 15 deletions(-)
  create mode 100644 wasm/node-resolve.js
  create mode 100644 wasm/node-sockets-pre.js
 
@@ -301,87 +299,8 @@ index 676997d..55dda7a 100644
  
      // set the errno information
      setErrno(context, rc >= 0);
-diff --git a/wasm/README.md b/wasm/README.md
-index 6ae82c9..2046151 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -6,7 +6,8 @@ This development port compiles the ooRexx interpreter and API statically to
- WebAssembly, builds `rexx.img` with the WASM `rexximage` executable, embeds the
- image into the runtime MEMFS, and embeds the stock RxSock package into the
- interpreter.  RxSock keeps its Rexx API; Emscripten SOCKFS supplies a WebSocket
--transport for stream sockets.
-+transport for stream sockets in the browser, while the Node command-line build
-+(below) uses real TCP/UDP sockets.
- 
- ## Two layers
- 
-@@ -81,9 +82,11 @@ sources in the `platform/emscripten` (Node and the browsers) and
- * `rexx.img`, `socket.cls`, `streamsocket.cls` and `rxregexp.cls` preloaded
-   into MEMFS.
- 
--Blocking `SockConnect`, `SockRecv`, and timed `SockSelect` preserve the native
--RxSock contract by polling Emscripten readiness with zero-time syscalls and
--sleeping between attempts (socket syscalls are proxied to the main thread).
-+Blocking `SockConnect`, `SockAccept`, `SockRecv`, `SockRecvFrom` and timed
-+`SockSelect` preserve the native RxSock contract by polling Emscripten
-+readiness with zero-time syscalls and sleeping between attempts (socket
-+syscalls are proxied to the main thread); `SO_RCVTIMEO` ends a blocking
-+accept/recv with `EWOULDBLOCK` as natively.
- Nonblocking sockets preserve `EINPROGRESS` and readiness/SO_ERROR completion
- semantics. Emscripten's fake-DNS lookup (`gethostbyname`) also runs on the
- main thread (proxied since Emscripten 6.0.12), so host names resolve
-@@ -129,10 +132,11 @@ connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
- 
- `wasm/build-node.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
- `BUILD_DIR/bin-node` as a Node-only command-line ooRexx (`-sNODERAWFS=1
---sENVIRONMENT=node`, `wasm/node-pre.js`): it sees the host file system and
--the host environment variables, and ADDRESS commands run as host processes
--(`child_process.spawnSync` on the interpreter thread, so concurrent Rexx
--threads can run commands; ADDRESS ... WITH redirection is supported).
-+-sNODERAWSOCKETS=1 -sENVIRONMENT=node`, `wasm/node-pre.js`): it sees the host
-+file system and the host environment variables, and ADDRESS commands run as
-+host processes (`child_process.spawnSync` on the interpreter thread, so
-+concurrent Rexx threads can run commands; ADDRESS ... WITH redirection is
-+supported).
- `bin-node/rexx` and `bin-node/rexxc` are launchers; `rexxc` is a multi-call
- entry of the same `rexx.js`
- (`utilities/rexx/platform/hosted/rexxc-main.cpp`).  Error numbers seen by
-@@ -159,6 +163,16 @@ event loop), not on the JS main thread, so that the RexxAPI keeps working
- while that thread waits for a Rexx thread.
- `bin-node/rxqueue` and `bin-node/rxsubcom` are multi-call entries as well.
- 
-+Sockets are real host sockets (NODERAWSOCKETS: TCP and UDP over
-+`node:net`/`node:dgram`), so RxSock talks to any TCP peer and listening
-+sockets work (bind/listen/accept, servers in other processes or threads).
-+`wasm/node-sockets-pre.js` completes the backend where RxSock needs it
-+(`SO_RCVTIMEO`/`SO_SNDTIMEO` and options Node cannot apply are remembered and
-+reported back).  Host names are resolved by the host (`dns.lookup`, so
-+`/etc/hosts` and the system resolver; reverse names with `getnameinfo`), the
-+host name and interface address come from `node:os`
-+(`orxNodeResolve` in `wasm/node-resolve.js`, used by RxSock).
-+
-     ./wasm/build-node.sh /tmp/oorexx-wasm-build
-     ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
- 
-@@ -176,11 +190,11 @@ browser; see the limits below).
- 
- ## Known limitations / deliberate non-claims
- 
--* Listening sockets are not supported (browser: Emscripten SOCKFS; Node: the
--  client-only `ws` shim makes `listen()` fail with EOPNOTSUPP).
--* UDP/datagram semantics are not qualified.
--* Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
--  server can be addressed directly.
-+* WebSocket transport (browser, and the MEMFS build under Node): listening
-+  sockets are not supported (the client-only `ws` shim makes `listen()` fail
-+  with EOPNOTSUPP under Node); native TCP servers need a WebSocket-facing
-+  endpoint/proxy; a real WebSocket server can be addressed directly.
-+* UDP/datagram semantics are qualified only in the Node command-line build.
- * Browser: ADDRESS commands requiring an OS child process fail closed (RC 127).
- * Maximum recursion depth is set by the JS engine's native stack (internal
-   CALL / internal function calls / method calls): Node about 7,100 / 5,400 /
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index d2de01e..33b259e 100755
+index dcff28f..87b2562 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
 @@ -37,8 +37,10 @@
@@ -396,8 +315,8 @@ index d2de01e..33b259e 100755
 +# the MEMFS build).
  #
  # Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
- #   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
-@@ -54,8 +56,8 @@ export EM_CONFIG="$BUILD/.emscripten"
+ #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
+@@ -55,8 +57,8 @@ export EM_CONFIG="$BUILD/.emscripten"
  cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
  cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//; s/-sFORCE_FILESYSTEM=1//' <<<"$cmd")
  cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
@@ -647,104 +566,3 @@ index 0000000..96f2d71
 +    return 0;
 +  };
 +}]);
-diff --git a/wasm/tests/qualify-node-cli.sh b/wasm/tests/qualify-node-cli.sh
-index 351b211..b44ba2b 100755
---- a/wasm/tests/qualify-node-cli.sh
-+++ b/wasm/tests/qualify-node-cli.sh
-@@ -137,6 +137,96 @@ check "rxapi daemon: session queue parent -> child" '^child got=parent$' -- "$X
- check "in-process RexxAPI (ORX_WASM_RXAPI=inprocess)" '^2$' -- \
-   "ORX_WASM_RXAPI=inprocess $X -e 'push 1; queue 2; say queued()'"
- 
-+# --- real TCP/UDP sockets, name resolution
-+cat > "$T/server.rex" <<'EOF'
-+-- echo server: accepts N connections on 127.0.0.1:port, echoes one message each
-+parse arg port n
-+s = .socket~new; s~setOption('SO_REUSEADDR', 1)
-+if s~bind(.inetaddress~new('127.0.0.1', port)) < 0 then do; say 'bind failed' s~errno; exit 1; end
-+if s~listen(5) < 0 then do; say 'listen failed' s~errno; exit 1; end
-+say 'listening'
-+do n
-+  cs = s~accept
-+  if cs == .nil then do; say 'accept failed' s~errno; exit 1; end
-+  cs~send(cs~recv(65536)); cs~close
-+end
-+s~close
-+::requires 'socket.cls'
-+EOF
-+cat > "$T/client.rex" <<'EOF'
-+parse arg host port msg
-+c = .socket~new
-+if c~connect(.inetaddress~new(host, port)) < 0 then do; say 'connect failed' c~errno; exit 1; end
-+c~send(msg); say 'echo='c~recv(65536); c~close
-+::requires 'socket.cls'
-+EOF
-+cat > "$T/threads.rex" <<'EOF'
-+-- server thread and client in one process; 256 KiB echo
-+srv = .socket~new; srv~setOption('SO_REUSEADDR', 1)
-+srv~bind(.inetaddress~new('127.0.0.1', arg(1))); srv~listen(1)
-+.echoer~new(srv)
-+c = .socket~new; c~connect(.inetaddress~new('127.0.0.1', arg(1)))
-+big = xrange()~copies(1024); c~send(big)
-+got = .mutablebuffer~new
-+do while got~length < big~length
-+  d = c~recv(65536); if d == .nil | d == '' then leave; got~append(d)
-+end
-+say 'same=' || (got~string == big) 'len=' || got~length
-+::class echoer
-+::method init
-+  use arg srv; reply
-+  cs = srv~accept; total = 0
-+  do while total < 262144; d = cs~recv(65536); if d == .nil | d == '' then leave; cs~send(d); total += d~length; end
-+  cs~close; srv~close
-+::requires 'socket.cls'
-+EOF
-+cat > "$T/timeout.rex" <<'EOF'
-+s = .socket~new; s~setOption('SO_REUSEADDR', 1)
-+say 'set='s~setOption('SO_RCVTIMEO', 300) 'get='s~getOption('SO_RCVTIMEO')
-+s~bind(.inetaddress~new('127.0.0.1', arg(1))); s~listen(1)
-+call time 'R'; cs = s~accept
-+say 'accept='cs 'errno='s~errno 'elapsed='format(time('E'),,1)
-+r.0 = 1; r.1 = s~string
-+say 'select='SockSelect('r.', , , 0.2)
-+::requires 'socket.cls'
-+EOF
-+cat > "$T/udp.rex" <<'EOF'
-+-- UDP: receive one datagram on port, send it back upper-cased (or send+receive)
-+parse arg mode port
-+u = .socket~new(, 'SOCK_DGRAM')
-+if mode = 'serve' then do
-+  u~bind(.inetaddress~new('127.0.0.1', port)); say 'bound'
-+  from = .inetaddress~new('0.0.0.0', 0); d = u~recvfrom(100, from)
-+  a.!family = 'AF_INET'; a.!addr = from~address; a.!port = from~port
-+  call SockSendTo u~string, d~upper, 'a.!'
-+end
-+else do
-+  a.!family = 'AF_INET'; a.!addr = '127.0.0.1'; a.!port = port
-+  call SockSendTo u~string, 'hello udp', 'a.!'
-+  say 'reply='u~recvfrom(100, .inetaddress~new('0.0.0.0', 0))
-+end
-+u~close
-+::requires 'socket.cls'
-+EOF
-+cat > "$T/dns.rex" <<'EOF'
-+say 'localhost='SockGetHostByName('localhost', 'h.') h.addr
-+say 'invalid='SockGetHostByName('no-such-host.invalid', 'x.')
-+say 'reverse='SockGetHostByAddr('127.0.0.1', 'r.') r.name
-+say 'hostname='.socket~gethostname
-+say 'hostid='.socket~gethostid
-+::requires 'socket.cls'
-+EOF
-+check "sockets: server and client in separate processes" '^echo=ping$' -- \
-+  "$X server.rex 50110 1 & sleep 1.5; $X client.rex 127.0.0.1 50110 ping; wait"
-+check "sockets: localhost, server thread, 256 KiB echo" '^same=1 len=262144$' -- "$X threads.rex 50111"
-+check "sockets: SO_RCVTIMEO ends a blocking accept" '^set=0 get=300$' '^accept=The NIL object errno=EWOULDBLOCK elapsed=0\.[3-5]$' '^select=0$' -- \
-+  "$X timeout.rex 50112"
-+check "sockets: interop with a Python TCP client" '^py got b.pong.$' -- \
-+  "$X server.rex 50113 1 & sleep 1.5; python3 -c \"import socket; c=socket.create_connection(('127.0.0.1',50113)); c.sendall(b'pong'); print('py got', c.recv(100))\"; wait"
-+check "sockets: UDP between processes" '^reply=HELLO UDP$' -- \
-+  "$X udp.rex serve 50114 & sleep 1.5; $X udp.rex send 50114; wait"
-+check "name resolution (host resolver)" '^localhost=1 127\.0\.0\.1$' '^invalid=0$' '^reverse=1 ' "^hostname=$(hostname)\$" '^hostid=[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' -- \
-+  "$X dns.rex"
- 
- echo
- if (( ${#FAILED[@]} )); then

@@ -36,7 +36,7 @@ Applied in order on top of ooRexx SVN trunk **r13881** (the minimum)
 
 | Patch | What it adds |
 |---|---|
-| 0001 | Emscripten: the WASM build (`wasm/build-wasm.sh`, CMake cache) and the base runtime: threads as pthreads, stack checks, the clock, the user, rxsock over WebSockets, MEMFS |
+| 0001 | Emscripten: the WASM build (`cmake/wasm-emscripten.cmake`, CMake cache; `scripts/build-wasm.sh` here) and the base runtime: threads as pthreads, stack checks, the clock, the user, rxsock over WebSockets, MEMFS |
 | 0002 | Node command line: external commands as host processes, `.RexxInfo` paths, signals, stdin `LINES()`, `rexxtry` |
 | 0003 | Node: the RexxAPI (queues, registrations, macrospace) shared between processes through a daemon, like native `rxapi` |
 | 0004 | Node: real TCP/UDP sockets and DNS |
@@ -114,7 +114,9 @@ $W/build-wasm/bin-node/rexx -e 'say "Hello from" .RexxInfo~platform'
 $W/build-wasm/bin-node/rexx program.rex   # host files, host commands, real sockets
 ```
 
-The in-tree documentation is in the patched tree: `oorexx/wasm/README.md`.
+The port's documentation is [`docs/wasm-port.md`](docs/wasm-port.md) (it was
+`wasm/README.md` in the patched tree until 09/12/2026); how to build is also
+item 5 of the patched tree's `CMake-build-readme.txt`.
 
 ## Tests
 
@@ -130,8 +132,9 @@ binaries to the branch `saved-build` (a working copy can publish them too:
 `scripts/save-build.sh`, `scripts/publish-build.sh`); with `rebuild` it
 compiles from scratch. It needs
 `pip install websockets playwright` (Chromium for the browser part). The
-in-tree tests it runs are `wasm/tests/qualify-node.sh`,
-`wasm/tests/qualify-node-cli.sh` and `wasm/tests/web-api.py`.
+port's own tests are in [`tests/wasm/`](tests/wasm/) (in the patched tree
+until 09/12/2026): `qualify-node.sh` and `web-api.py`, which it runs, and
+`qualify-node-cli.sh`.
 
 The **official ooRexx test suite** (test/trunk at the same revision as the
 interpreter) runs with `tests/run-suite.sh` under Node and with

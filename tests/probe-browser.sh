@@ -10,10 +10,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 cp "$HERE/t.html" "$BIN/"
 pids=()
 if ! (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null; then
-  python3 "$OOREXX/wasm/tests/http_isolated.py" "$BIN" >/dev/null 2>&1 & pids+=($!)
+  python3 "$HERE/wasm/http_isolated.py" "$BIN" >/dev/null 2>&1 & pids+=($!)
 fi
 if ! (exec 3<>/dev/tcp/127.0.0.1/50010) 2>/dev/null; then
-  OOREXX_WASM_TEST_PORT=50010 python3 "$OOREXX/wasm/tests/ws_echo.py" >/dev/null 2>&1 & pids+=($!)
+  OOREXX_WASM_TEST_PORT=50010 python3 "$HERE/wasm/ws_echo.py" >/dev/null 2>&1 & pids+=($!)
 fi
 sleep 1
 R() { echo "== $1"; timeout 40 python3 "$HERE/browser_run.py" "$2" || echo "    HANG (timeout)"; }

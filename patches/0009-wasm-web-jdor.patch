@@ -51,16 +51,13 @@ the HTML canvas, no Java involved.
   few .java.lang.System properties), so they also run unchanged.
 - wasm/web/ooRexx.js: run({onJdor, screen}) and run.jdorEvent(); the page
   decides how to show the windows (ooRexx-worker.js relays the messages).
-- wasm/tests/web-api.py: 14 JDOR cases.
+- the port's tests/wasm/web-api.py: 14 JDOR cases.
 ---
  interpreter/package/PackageManager.cpp |    4 +-
- wasm/README.md                         |   79 +-
  wasm/build-web.sh                      |   22 +-
  wasm/extra-packages.cpp                |    9 +-
  wasm/js-bridge.js                      |    3 +
  wasm/js-realm.js                       |    2 +-
- wasm/tests/web-api.html                |   21 +-
- wasm/tests/web-api.py                  |  119 +-
  wasm/web-jdor.cpp                      |  544 ++++++
  wasm/web-jdor.js                       | 2236 ++++++++++++++++++++++++
  wasm/web-js.cpp                        |   15 +
@@ -69,7 +66,7 @@ the HTML canvas, no Java involved.
  wasm/web/ooRexx-worker.js              |   14 +-
  wasm/web/ooRexx.js                     |   19 +-
  wasm/web/polygon-clipping.umd.min.js   |   39 +
- 16 files changed, 3339 insertions(+), 23 deletions(-)
+ 13 files changed, 3126 insertions(+), 17 deletions(-)
  create mode 100644 wasm/web-jdor.cpp
  create mode 100644 wasm/web-jdor.js
  create mode 100644 wasm/web/BSF.CLS
@@ -91,108 +88,11 @@ index 70bb645..16066e1 100644
  extern "C" const RexxLibraryPackage *orx_wasm_extra_packages(void) __attribute__((weak));
  
  
-diff --git a/wasm/README.md b/wasm/README.md
-index 5051a66..952f87f 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -280,7 +280,81 @@ off, or changes the strings.
- isolated (see above).  `wasm/tests/web-api.py BIN_WEB` runs assertions over the
- API in headless Chromium (Python Playwright): output, interactive and fixed
- stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
--trace and error marks, debug input.
-+trace and error marks, debug input, JDOR.
-+
-+### Drawing: `ADDRESS JDOR`
-+
-+The browser build has no processes, but it has a drawing command environment:
-+JDOR ("Java Drawing for ooRexx", Rony G. Flatscher), the command handler of
-+BSF4ooRexx850 that turns Java2D into commands, ported to the HTML canvas.
-+
-+```rexx
-+address jdor
-+newImage 300 200; color red; moveTo 10 10; fillRect 100 50; winShow
-+::requires "jdor.cls"               -- set up the JDOR environment
-+```
-+
-+* Requiring `jdor.cls` sets up the JDOR environment (an image and its
-+  window) for the whole interpreter instance; `address jdor` selects it, in
-+  each routine, as for any environment.  `call addJdorHandler "NAME"` sets
-+  up another one (its own image and window), or gives JDOR a fresh one.
-+  A handler is stacked on what the name has, as `.CommandHandler~register`
-+  stacks (over a handler written in Rexx, or another JDOR handler), and
-+  `.CommandHandler~deregister(name)` uncovers what was below.
-+* The commands, aliases, results (RC), canonical output (`ADDRESS ... WITH
-+  OUTPUT`), command input (`WITH INPUT`), error/failure conditions and return
-+  codes follow the Java handler (`JavaDrawingHandler.java`, 100.20230718,
-+  BSF4ooRexx850 r1125) with the corrections its author accepted in October
-+  2026: `shape NAME arc x y width height` (as `Arc2D.setArc`), an unknown
-+  font is ERROR -13 and a failing `saveImage` ERROR -16, `clip` and
-+  `pathWindingRule` return the previous value, only `transform RESET` in
-+  full resets, and a shape or transform argument may be a Rexx variable
-+  wherever a name is taken, with the same messages.  JDOR's documentation
-+  (`jdor_doc.html` in BSF4ooRexx) applies.  Objects
-+  that commands return (colors, fonts, images, shapes...) are `JdorObject`s
-+  that say what they are, not Java objects: `a JDOR Image (#99)`, `toString`
-+  `JDOR Image #99: 500x500, type 2 (ARGB), an OffscreenCanvas`, `kind`
-+  `Image`; getters like `rc~width` work, and so do the methods that read the
-+  object when they are called, as the Java ones of the same names: an
-+  Image's `getRGB(x, y)` (its current pixel, a signed ARGB integer), a
-+  Stroke's `getDashArray`, an Area's `isRectangular` and `isEmpty`, a
-+  Polygon's `npoints`, a PathIterator's `isDone` and `getWindingRule`.  They
-+  can be passed back by variable name, also to another handler.  Where the Java handler throws a
-+  Java exception, the ERROR condition's description reads `JDOR (web): ...`;
-+  an unexpected exception (not one the Java handler throws: a bug of the
-+  port, or a failure of the browser) is SYNTAX 98.900, as any JavaScript
-+  exception in Rexx, with the thrown object and its stack.
-+* Programs written for BSF4ooRexx also run unchanged: `web/BSF.CLS` (also
-+  `bsf.cls`; not the Java bridge, there is no Java here) provides
-+  `.bsf~new("org.oorexx.handlers.jdor.JavaDrawingHandler")`,
-+  `bsf.importClass` of it, `BsfCommandHandler "add"`, `bsf.createJavaArrayOf`,
-+  a few `.java.lang.System~getProperty` values and `pp()`.
-+* `render aliasOff`: a canvas always antialiases the edges of paths, so a
-+  shape is drawn into a mask, each pixel at least half covered is taken
-+  whole (as Java, without antialiasing, takes the pixels whose centres are
-+  inside) and the paint goes through the mask: no partly painted pixels,
-+  lines of 1 pixel on whole pixels.
-+* Implementation: `web-jdor.cpp` is the package `jdor` (routines
-+  `JdorNewHandler`, `JdorAddEnvironment`, `JdorSetup`, `JdorObjectCall`; a redirecting command
-+  handler stacked at run time with `StackCommandEnvironment`, ooRexx r13297), found by
-+  `PackageManager` through a weak hook, `orx_wasm_extra_packages()`, that
-+  only this build defines.  Each command is passed synchronously
-+  (`emscripten_proxy_sync_with_ctx`) to the main runtime thread, the worker
-+  that hosts the run and never blocks: `web-jdor.js` (a `--pre-js`) draws on
-+  `OffscreenCanvas`es there, possibly finishing later (decoding and encoding
-+  images are asynchronous), and asks the C++ side for Rexx variables it needs
-+  (nicknames resolved through variables, `assignRC`, `getState`); a method
-+  of a `JdorObject` that reads the object (`getRGB`) is passed the same way,
-+  after the commands before it.  Sleeping
-+  happens on the interpreter thread.  At most once per animation frame each
-+  visible window's image goes to the page as an `ImageBitmap`
-+  (`onJdor` in `ooRexx.js`; the page decides how to show windows).  Areas
-+  (constructive area geometry) use polygon-clipping (MIT), loaded on first
-+  use.
-+* Not available: printing and the clipboard depend on the page
-+  (`onJdor` 'print' / 'clipboard'); `clipboardGet`; real system fonts (Java's
-+  logical fonts map to CSS families, as on Windows); XOR mode is
-+  approximated; text antialiasing cannot be turned off.
- 
- ## The test suite's API groups (`wasm/build-test.sh`)
- 
-@@ -542,7 +616,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
-   with EOPNOTSUPP under Node); native TCP servers need a WebSocket-facing
-   endpoint/proxy; a real WebSocket server can be addressed directly.
- * UDP/datagram semantics are qualified only in the Node command-line build.
--* Browser: ADDRESS commands requiring an OS child process fail closed (RC 127).
-+* Browser: ADDRESS commands requiring an OS child process fail closed (RC 127);
-+  ADDRESS JDOR draws (see above).
- * `.JSObject` is in the browser build and the Node command-line build, not
-   in the MEMFS runtime of the CMake build (`bin/`).
- * Maximum recursion depth is set by the JS engine's native stack (internal
 diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index e2f1d2e..c22b11f 100755
+index 3a3846e..23ca7e6 100755
 --- a/wasm/build-web.sh
 +++ b/wasm/build-web.sh
-@@ -48,6 +48,7 @@
+@@ -49,6 +49,7 @@
  #   EXTRA_OBJECTS="a.o b.o" wasm/build-web.sh ...  (more objects to link in:
  #   wasm/build-test.sh)
  # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js,
@@ -200,7 +100,7 @@ index e2f1d2e..c22b11f 100755
  #         js-realm.js (the page realm of .JSObject, loaded on first use)}
  set -euo pipefail
  SRC=$(cd "$(dirname "$0")/.." && pwd)
-@@ -58,8 +59,11 @@ EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
+@@ -59,8 +60,11 @@ EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
  
  # the interactive stdin (read() of fd 0 served from a ring in shared memory)
  "$EMXX" -O3 -pthread -c "$SRC/wasm/web-stdin.cpp" -o "$BUILD/web-stdin.o"
@@ -214,7 +114,7 @@ index e2f1d2e..c22b11f 100755
  for f in web-js extra-packages; do
    "$EMXX" -O3 -std=gnu++11 -pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -DHAVE_CONFIG_H -DOPSYS_EMSCRIPTEN \
      -I"$SRC/api" -I"$SRC/api/platform/unix" -I"$BUILD" -c "$SRC/wasm/$f.cpp" -o "$BUILD/$f.o"
-@@ -80,8 +84,11 @@ PRELOAD+=("--preload-file" "$SRC/extensions/parser/parser.cls@/usr/lib/ooRexx/pa
+@@ -81,8 +85,11 @@ PRELOAD+=("--preload-file" "$SRC/extensions/parser/parser.cls@/usr/lib/ooRexx/pa
  for u in highlight rexxcheck fencedcode; do
    if [[ -f "$BUILD/bin/$u.rex" ]]; then PRELOAD+=("--preload-file" "$BUILD/bin/$u.rex@/usr/lib/ooRexx/$u.rex"); fi
  done
@@ -228,7 +128,7 @@ index e2f1d2e..c22b11f 100755
  
  # The most the memory may grow to.  Every run creates a shared
  # WebAssembly.Memory, and WebKit charges its declared maximum, not its size,
-@@ -103,13 +110,14 @@ wasm,websocket,mainScriptUrlOrBlob]"
+@@ -104,13 +111,14 @@ wasm,websocket,mainScriptUrlOrBlob]"
  cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
  cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//' <<<"$cmd")
  cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
@@ -306,195 +206,6 @@ index d36ed50..888679b 100644
 +  return { realm: REALM, handle: handleRequest, release, close, errorText, Reader, thrown: errReply };
    };
  })();
-diff --git a/wasm/tests/web-api.html b/wasm/tests/web-api.html
-index b13d517..cb5c6fa 100644
---- a/wasm/tests/web-api.html
-+++ b/wasm/tests/web-api.html
-@@ -46,6 +46,7 @@
- // inputs: lines typed one per input request (interactive stdin); then EOF
- // prefixes: passed on; console: no onOut / onErr, the console lines are
- // collected instead (out: console.log, err: console.error, one per line)
-+// jdor: JDOR windows {win: {title, visible, frames, probe: [r,g,b,a] at o.probe}}
- let rexx = null;
- window.rexxReady = ooRexx.load().then((r) => { rexx = r; window.rexxLib = r; return true; }, (e) => String(e));
- window.rexxRun = async (source, o = {}) => {
-@@ -54,6 +55,20 @@ window.rexxRun = async (source, o = {}) => {
-   const mark = (t, kind) => { if (kind === 'trace') trace += t; else if (kind === 'error') errmsg += t; };
-   const inputs = (o.inputs || []).slice();
-   const files = Object.assign({ '/home/rexx/prog.rex': source }, o.files || {});
-+  const jdor = {};
-+  const onJdor = (m) => {
-+    const w = jdor[m.win] = jdor[m.win] || { frames: 0 };
-+    if (m.op === 'window') Object.assign(w, { title: m.title, visible: m.visible, frame: m.frame, width: m.width, height: m.height });
-+    else if (m.op === 'frame') {
-+      w.frames++;
-+      if (o.probe) {
-+        const c = new OffscreenCanvas(m.bitmap.width, m.bitmap.height), x = c.getContext('2d');
-+        x.drawImage(m.bitmap, 0, 0);
-+        w.probe = Array.from(x.getImageData(o.probe[0], o.probe[1], 1, 1).data);
-+      }
-+      m.bitmap.close();
-+    }
-+  };
-   const saved = { log: console.log, error: console.error };
-   if (o.console) {
-     console.log = (l) => { out += l + '\n'; };
-@@ -62,7 +77,7 @@ window.rexxRun = async (source, o = {}) => {
-   const run = rexx.run({
-     args: ['prog.rex'].concat(o.args || []), files, stdin: o.stdin, prefixes: o.prefixes, js: o.js,
-     onOut: o.console ? undefined : (t, kind) => { out += t; mark(t, kind); },
--    onErr: o.console ? undefined : (t, kind) => { err += t; mark(t, kind); },
-+    onErr: o.console ? undefined : (t, kind) => { err += t; mark(t, kind); }, onJdor,
-     onInput: (info) => { asks++; debug.push(!!(info && info.debug));
-       if (inputs.length) run.write(inputs.shift() + '\n'); else run.close(); },
-   });
-@@ -70,7 +85,7 @@ window.rexxRun = async (source, o = {}) => {
-   const r = await run.done;
-   console.log = saved.log; console.error = saved.error;
-   const files2 = {};
--  for (const [p, b] of Object.entries(r.files)) files2[p] = new TextDecoder().decode(b);
--  return { out, err, asks, trace, errmsg, debug, rc: r.rc, stopped: r.stopped, error: r.error, ms: Math.round(r.ms), files: files2 };
-+  for (const [p, b] of Object.entries(r.files)) files2[p] = /\.png$/i.test(p) ? 'PNG ' + b.length : new TextDecoder().decode(b);
-+  return { out, err, asks, trace, errmsg, debug, jdor, rc: r.rc, stopped: r.stopped, error: r.error, ms: Math.round(r.ms), files: files2 };
- };
- </script>
-diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
-index 0c7e499..df328c9 100755
---- a/wasm/tests/web-api.py
-+++ b/wasm/tests/web-api.py
-@@ -42,7 +42,7 @@ Serves BIN_WEB (plus wasm/tests/web-api.html, copied into it) with COOP/COEP
- on 127.0.0.1:8001 and runs the cases in headless Chromium.  Needs Python
- Playwright with Chromium.  Exit status 1 on any failure.
- """
--import json, os, shutil, subprocess, sys, time
-+import json, os, re, shutil, subprocess, sys, time
- from playwright.sync_api import sync_playwright
- 
- if len(sys.argv) != 2:
-@@ -142,6 +142,123 @@ CASES = [
-                        '::options trace r', {},
-      lambda r: r["out"].count("  worker") == 12 and "total 4\n" in r["out"] and "*-*" in r["err"]
-                and r["err"] == r["trace"] and r["errmsg"] == ""),
-+  # JDOR: the drawing command handler (wasm/web-jdor.*, wasm/web/jdor.cls)
-+  ("jdor draw", 'address jdor\nnewImage 100 80; color red; moveTo 10 10; fillRect 30 30\n'
-+                'winTitle "T1"; winShow; sleep 0.2\n::requires "jdor.cls"',
-+     {"probe": [20, 20]}, lambda r: r["rc"] == 0 and r["jdor"] and list(r["jdor"].values())[0]["title"] == "T1"
-+                                   and list(r["jdor"].values())[0]["frames"] >= 1
-+                                   and list(r["jdor"].values())[0]["probe"] == [255, 0, 0, 255]),
-+  # an unexpected exception (not one the Java handler throws): SYNTAX 98.900,
-+  # with the TypeError and its stack; a JdorError is still ERROR -102
-+  ("jdor unexpected", 'w = .js; saved = w~js.getStrict("OffscreenCanvas")\n'
-+                      'w~js.setStrict("OffscreenCanvas", w~Function~new("throw new TypeError(\'no canvas\')"))\n'
-+                      'do; address jdor "newImage 20 20"\n'
-+                      'catch c = syntax; end; a = c~additional\n'
-+                      'say c~code a~items a[1] "|" a[2]~js.className a[2]~message "|" (a[3]~length > 0)\n'
-+                      'w~js.setStrict("OffscreenCanvas", w~Function~new("throw \'x\'"))\n'
-+                      'do; address jdor "newImage 20 20"\n'
-+                      'catch c = syntax; a = c~additional; say c~code a~items a[1] "|" a[2]; end\n'
-+                      'w~js.setStrict("OffscreenCanvas", w~Function~new("throw null"))\n'
-+                      'do; address jdor "newImage 20 20"\n'
-+                      'catch c = syntax; a = c~additional; say c~code a~items a[1] "|" a[2]; end\n'
-+                      'w~js.setStrict("OffscreenCanvas", saved)\n'
-+                      'call on error name e1; address jdor "fillRect X 1"; say "no error"; exit\n'
-+                      'e1: say condition("C") rc\n'
-+                      '::requires "jdor.cls"\n::requires "js.cls"', {"js": {"worker": True}},
-+     lambda r: r["out"] == "98.900 3 JavaScript error: TypeError: no canvas | TypeError no canvas | 1\n98.900 2 JavaScript error: x | x\n"
-+                           "98.900 2 JavaScript error: null | The NIL object\nERROR -102\n"),
-+  ("jdor results", 'address jdor\nmoveTo 3 4; moveTo 5 6; say rc\ncolor c1 1 2 3; color; '
-+                   'say rc~toString rc~red rc~getBlue\nstringBounds "Rexx"; say words(rc)\ntranslate; say rc\n'
-+                   '::requires "jdor.cls"', {},
-+     lambda r: re.fullmatch(r"3 4\nJDOR Color #\d+: r=1,g=2,b=3,a=255 1 3\n4\n0\.0 0\.0\n", r["out"]) is not None),
-+  # the objects say what they are (no Java): STRING, TOSTRING, KIND; errors "JDOR (web): ..."
-+  ("jdor identity", 'address jdor\nnewImage 50 40; image; say rc; say rc~toString; say rc~kind rc~width\n'
-+                    'font f "Serif bold 20"; font; say rc~kind; say rc~string~left(15)\n'
-+                    'do; fillRect x 1\ncatch error; say rc condition("A")[1]; end\n::requires "jdor.cls"', {},
-+     lambda r: re.fullmatch(r"a JDOR Image \(#\d+\)\nJDOR Image #\d+: 50x40, type 2 \(ARGB\), an OffscreenCanvas\n"
-+                            r"Image 50\nFont\na JDOR Font \(#\d*\n-102 ERROR +-102 command # +\d+ \[FILLRECT X 1\].* cause: \[JDOR \(web\): not a number: \"X\"\]\n", r["out"]) is not None
-+               and "java" not in r["out"].lower()),
-+  ("jdor conditions", 'address jdor\nnoSuchCommand; say .rs rc\nfillRect x y; say .rs rc\n'
-+                      'do; color unknownColor; say "not here"\ncatch error; say "ERROR" rc condition("D"); end\n'
-+                      '::requires "jdor.cls"', {},
-+     lambda r: "-1 -1\n" in r["out"] and "1 -102\n" in r["out"] and "ERROR -3 COLOR UNKNOWNCOLOR" in r["out"]
-+               and "not here" not in r["out"]),
-+  ("jdor redirection", 'o = .array~new\naddress jdor with output append using (o)\n'
-+                       'moveTo 10.4 20; "-- note"; color blue\naddress jdor with input using ("newImage 10 10", "moveTo 1 2")\n'
-+                       '"-- go"; address jdor; moveTo; say rc; say o~makeString("L", "|")\n::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "1 2\nmoveTo 10 20|-- note|color BLUE\n"),
-+  ("jdor bsf compat", 'h = .bsf~new("org.oorexx.handlers.jdor.JavaDrawingHandler"); call BsfCommandHandler "add", "X", h\n'
-+                      'xs = bsf.createJavaArrayOf("int.class", 0, 50, 0); ys = bsf.createJavaArrayOf("int.class", 0, 0, 50)\n'
-+                      'address x\nnewImage 60 60; shape tri polygon "xs" "ys" 3; shapeBounds tri; say pp(rc)\n'
-+                      'say .java.lang.System~getProperty("user.home")\n::requires "BSF.CLS"', {},
-+     lambda r: r["out"] == "[0.0 0.0 50.0 50.0]\n/home/rexx\n"),
-+  ("jdor images", 'address jdor\nnewImage 40 30; fillRect 40 30; saveImage pic.png\n'
-+                  'call addJdorHandler "B"; address b\nloadImage p pic.png; say rc; image; img = rc\n'
-+                  'address jdor\nnewImage 50 50; moveTo 5 5; drawImage "img"; imageSize; say rc\n::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "40 30\n50 50\n" and r["files"].get("/home/rexx/PIC.PNG", "").startswith("PNG")),
-+  ("jdor areas", 'address jdor\nshape a rect 0 0 10 10; shape b rect 5 0 10 10\n'
-+                 'shape u area a; areaAdd u b; shapeBounds u; say rc\nshape i area a; areaIntersect i b; shapeBounds i; say rc\n'
-+                 '::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "0.0 0.0 15.0 10.0\n5.0 0.0 5.0 10.0\n"),
-+  # methods that read the object now (JdorObjectCall): an Image's getRGB(x, y) is its current pixel
-+  ("jdor getRGB", 'address jdor\nnewImage 20 20; image; img = rc; say img~getRGB(5, 5)\n'
-+                  'color red; fillRect 10 10; say img~getRGB(5, 5) img~getRGB(15, 15)\n'
-+                  'pushImage snap; imageCopy snap; cp = rc; color blue; fillRect 10 10; say cp~getRGB(5, 5) img~getRGB(5, 5)\n'
-+                  'color half 0 255 0 128; fillRect 20 20; p = img~getRGB(15, 15); numeric digits 12; p = p + 2**32\n'
-+                  'say p % 2**24 (p % 256 // 256 >= 254); numeric digits\n'
-+                  'newImage 4 4 TYPE_INT_RGB; image; say rc~getRGB(0, 0)\n'
-+                  'do; say img~getRGB(20, 0)\ncatch c = syntax; say c~code c~message; end\n'
-+                  '::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "0\n-65536 0\n-65536 -16776961\n128 1\n-16777216\n93.900 JDOR (web): Coordinate out of bounds!.\n"),
-+  ("jdor getters", 'address jdor\nnewImage 20 20\n\'stroke s 2 0 0 10 "(4,2)" 1\'; stroke; da = rc~getDashArray; say da~items da[1] da[2]\n'
-+                   'stroke t 1; stroke; say rc~getDashArray\n'
-+                   'shape r rect 10 10 20 20; shape a area r; say rc~isRectangular rc~isEmpty\n'
-+                   'shape e ellipse 0 0 10 10; shape b area e; say rc~isRectangular; areaSubtract a r; say rc~isEmpty\n'
-+                   '\'shape pg Polygon "(10,40,10)" "(10,10,40)" 3\'; say rc~npoints\n'
-+                   'pathIterator r; say rc~isDone rc~getWindingRule\n'
-+                   'do; say rc~noSuchMethod(1)\ncatch c = syntax; say c~code; end\n::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "2 4.0 2.0\nThe NIL object\n1 0\n0\n1\n3\n0 1\n97.1\n"),
-+  # render aliasOff: a pixel is painted or not, as Java without antialiasing
-+  ("jdor aliasOff", 'address jdor\nnewImage 40 40; render aliasOff; color red\nmoveTo 3 3; fillOval 30 25; moveTo 2 36; drawLine 37 36\n'
-+                    'image; img = rc; bad = 0; ink = 0\n'
-+                    'do y = 0 to 39; do x = 0 to 39; p = img~getRGB(x, y); if p = -65536 then ink += 1; else if p \\= 0 then bad += 1; end; end\n'
-+                    'say bad (ink > 500) img~getRGB(20, 36) img~getRGB(20, 37)\n'
-+                    'newImage 40 40; render aliasOff; color red; shape a arc 5 5 30 30 0 90 pie; drawShape a\n'
-+                    'image; say rc~getRGB(28, 20) rc~getRGB(28, 21) rc~getRGB(20, 12) rc~getRGB(21, 12)\n'
-+                    'newImage 40 40; render aliasOn; color red; moveTo 3 3; fillOval 30 25; image; img = rc; bad = 0\n'
-+                    'do y = 0 to 39; do x = 0 to 39; p = img~getRGB(x, y); if p \\= 0, p \\= -65536 then bad += 1; end; end\n'
-+                    'say (bad > 0)\n::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "0 1 -65536 0\n-65536 0 -65536 0\n1\n"),
-+  ("jdor argument errors", 'address jdor\n\'newImage -5 10\'; say rc\n\'shape s polygon "(1,2)" "(1,2,3)" 3\'; say rc\n'
-+                           'e = .array~new; address jdor with error append using (e); pathWindingRule; say rc\n'
-+                           'say e[1]~substr(e[1]~pos("cause: [") + 8)\n::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "-102\n-102\n-102\nJDOR (web): this command needs exactly 1 or 2 arguments (the name of the shape and "
-+                           "optionally the new winding rule argument), received 0 instead]\n"),
-+  # as the Java handler with the corrections of October 2026: arc x y width height, clip and
-+  # pathWindingRule return the previous value, only RESET resets a transform, an unknown
-+  # font is -13, a failing saveImage -16, shapeBounds takes a Rexx variable
-+  ("jdor corrections", 'trace off; address jdor\nnewImage 40 40\nshape a arc 0 0 50 100 0 360 open; shapeBounds a; say rc\n'
-+                       'clip 10 10 20 20; say (rc == .nil); clip 20 20 20 20; say rc\n'
-+                       'shape p path; pathWindingRule p 0; say rc; pathWindingRule p 1; say rc\n'
-+                       '\'transform r\'; say rc; \'font f NoSuchFontAtAll\'; say rc; \'saveImage /nonexistent/dir/x.png\'; say rc\n'
-+                       '\'shape r rect 1 2 3 4\'; sh = rc; \'shapeBounds sh\'; say rc\n::requires "jdor.cls"', {},
-+     lambda r: r["out"] == "0.0 0.0 50.0 100.0\n1\n10 10 20 20\n1\n0\n-102\n-13\n-16\n1.0 2.0 3.0 4.0\n"),
-+  # bindings stack, as .CommandHandler~register: over a handler written in Rexx,
-+  # over each other; ~deregister uncovers what was below, a handler on top of
-+  # them included
-+  ("jdor stacked", '.CommandHandler~register("PAD", .Mine~new)\n'
-+                   'h1 = newJdorHandler(); h2 = newJdorHandler()\n'
-+                   'call bindJdorHandler "PAD", h1; address pad "newImage 100 100"\n'
-+                   'call bindJdorHandler "PAD", h2; address pad "newImage 30 40"\n'
-+                   'address pad "imageSize"; say rc .CommandHandler~handlers("PAD")~items\n'
-+                   'x = .CommandHandler~deregister("PAD"); address pad "imageSize"; say rc\n'
-+                   '.CommandHandler~register("PAD", .Mine~new); address pad "x"; say rc\n'
-+                   'x = .CommandHandler~deregister("PAD"); address pad "imageSize"; say rc\n'
-+                   'x = .CommandHandler~deregister("PAD"); address pad "x"; say rc\n'
-+                   'x = .CommandHandler~deregister("PAD"); do; address pad "x"; exit\n'
-+                   'catch failure; say "FAILURE" rc; end\n'
-+                   '::requires "jdor.cls"\n::class Mine subclass CommandHandler\n::method command\n  return "mine"', {},
-+     lambda r: r["out"] == "30 40 3\n100 100\nmine\n100 100\nmine\nFAILURE 30\n"),
-   # .JSObject: JavaScript objects as Rexx objects (wasm/web-js.cpp, wasm/js-bridge.js, wasm/web/js.cls)
-   ("js not granted", 'say .js~Math~max(1, 2)\n::requires "js.cls"', {},
-      lambda r: "did not grant the worker realm" in r["errmsg"] and r["rc"] != 0),
 diff --git a/wasm/web-jdor.cpp b/wasm/web-jdor.cpp
 new file mode 100644
 index 0000000..35dcb26

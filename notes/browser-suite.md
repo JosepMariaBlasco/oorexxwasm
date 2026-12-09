@@ -131,5 +131,5 @@ rexx); `libraryPath` = `/usr/lib/ooRexx/` (0005).
   (https://sourceforge.net/p/oorexx/bugs/2097/); neither group fails in the
   r13263 results.
 - The runner lives in this repository, not in the ooRexx tree. For CI
-  (Jenkins) it could move in-tree (`wasm/tests/`), with the bundle built
+  (Jenkins) it could move in-tree (`tests/wasm/`), with the bundle built
   from a test checkout.

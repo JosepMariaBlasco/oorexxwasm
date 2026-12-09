@@ -27,61 +27,26 @@ BUILD_DIR/bin-web-test):
 With them, the eight API groups pass under Node and in the browsers, as
 natively (796 tests).  The standard builds are unchanged.
 ---
- wasm/README.md     |  23 +++++
  wasm/build-node.sh |   4 +-
- wasm/build-test.sh | 222 +++++++++++++++++++++++++++++++++++++++++++++
+ wasm/build-test.sh | 223 +++++++++++++++++++++++++++++++++++++++++++++
  wasm/build-web.sh  |   4 +-
- 4 files changed, 251 insertions(+), 2 deletions(-)
+ 3 files changed, 229 insertions(+), 2 deletions(-)
  create mode 100755 wasm/build-test.sh
 
-diff --git a/wasm/README.md b/wasm/README.md
-index 02f1a71..d091fc3 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -266,6 +266,29 @@ API in headless Chromium (Python Playwright): output, interactive and fixed
- stdin, EOF, stop, threads, files in and out, extension classes, rexxtry,
- trace and error marks, debug input.
- 
-+## The test suite's API groups (`wasm/build-test.sh`)
-+
-+The API test groups of the ooRexx test suite (`API/classic`, `API/oo`) load
-+the native libraries of `testbinaries/` (`orxfunction`, `orxmethod`,
-+`orxclassic`, `orxclassic1`, `orxexits`, `orxinvocation`), and two of them
-+run `testbinaries/rexxinstance` as a command.  There is no `dlopen` in
-+WebAssembly, so `wasm/build-test.sh [BUILD_DIR] [node|web|both]` builds
-+variants of the two relinked builds with those libraries linked in, for
-+testing only: `BUILD_DIR/bin-node-test` (with `rexxinstance` as one more
-+tool of `rexx.wasm`, as `rexxc` is) and `BUILD_DIR/bin-web-test`.
-+
-+The libraries are described by a table, `orx_wasm_static_libraries()`, that
-+`SysLibrary` looks up before `dlopen`/`dlsym` (a weak symbol: absent in the
-+standard builds), so `::METHOD ... EXTERNAL "LIBRARY orxmethod ..."`,
-+`RxFuncAdd(..., 'orxclassic1', ...)` and `RexxRegister*Dll(...)` find them
-+unchanged.  The libraries define some of the same names; the script gives
-+those a prefix per library and maps them back in the table.  Run the groups
-+from the test suite's directory:
-+
-+```sh
-+BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API
-+```
-+
- ## Known limitations / deliberate non-claims
- 
- * WebSocket transport (browser, and the MEMFS build under Node): listening
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 33b259e..c8cc78d 100755
+index 87b2562..473469a 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
-@@ -45,6 +45,8 @@
- # Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
- #   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
+@@ -46,6 +46,8 @@
+ #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
+ #   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
  #   EXTRA_LDFLAGS="--profiling-funcs" wasm/build-node.sh ...  (wasm function names)
 +#   EXTRA_OBJECTS="a.o b.o" wasm/build-node.sh ...  (more objects to link in:
 +#   wasm/build-test.sh)
  # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
  #   rexx, rexxc, rxqueue, rxsubcom (shell scripts running node rexx.js)
  set -euo pipefail
-@@ -56,7 +58,7 @@ export EM_CONFIG="$BUILD/.emscripten"
+@@ -57,7 +59,7 @@ export EM_CONFIG="$BUILD/.emscripten"
  cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
  cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//; s/-sFORCE_FILESYSTEM=1//' <<<"$cmd")
  cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
@@ -92,10 +57,10 @@ index 33b259e..c8cc78d 100755
  # rexxtry, as native installs have it next to rexx (rexx rexxtry)
 diff --git a/wasm/build-test.sh b/wasm/build-test.sh
 new file mode 100755
-index 0000000..6d39774
+index 0000000..44cec0c
 --- /dev/null
 +++ b/wasm/build-test.sh
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,223 @@
 +#!/usr/bin/env bash
 +#/*----------------------------------------------------------------------------*/
 +#/*                                                                            */
@@ -155,7 +120,8 @@ index 0000000..6d39774
 +# tests, when the tree has it).
 +#
 +# Usage: wasm/build-test.sh [BUILD_DIR=build-wasm] [node|web|both=both]
-+#   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
++#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
++#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
 +# Output: BUILD_DIR/bin-node-test (build-node.sh's bin-node, plus the
 +#   rexxinstance and detach_root_terminate launchers) and/or
 +#   BUILD_DIR/bin-web-test (build-web.sh's bin-web)
@@ -319,11 +285,11 @@ index 0000000..6d39774
 +  EXTRA_OBJECTS="${objects[*]}" "$SRC/wasm/build-web.sh" "$BUILD" "$BUILD/bin-web-test"
 +fi
 diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index bbab862..0e22343 100755
+index 4adadc3..36389c8 100755
 --- a/wasm/build-web.sh
 +++ b/wasm/build-web.sh
-@@ -45,6 +45,8 @@
- #   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
+@@ -46,6 +46,8 @@
+ #   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
  #   ORX_WASM_WEB_MAX_MEMORY=bytes wasm/build-web.sh ...  (the most the memory
  #   may grow to; default 512 MiB, see below)
 +#   EXTRA_OBJECTS="a.o b.o" wasm/build-web.sh ...  (more objects to link in:
@@ -331,7 +297,7 @@ index bbab862..0e22343 100755
  # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js}
  set -euo pipefail
  SRC=$(cd "$(dirname "$0")/.." && pwd)
-@@ -92,7 +94,7 @@ wasm,websocket,mainScriptUrlOrBlob]"
+@@ -93,7 +95,7 @@ wasm,websocket,mainScriptUrlOrBlob]"
  cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
  cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//' <<<"$cmd")
  cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}

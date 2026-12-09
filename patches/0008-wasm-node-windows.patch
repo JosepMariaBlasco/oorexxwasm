@@ -45,11 +45,10 @@ through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
  .../platform/node/SysFileSystemNode.cpp       | 24 ++++++
  .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
  .../platform/node/SysNodeConnection.cpp       | 18 +++-
- wasm/README.md                                | 16 ++++
  wasm/build-node.sh                            |  8 +-
  wasm/build-test.sh                            |  6 ++
  wasm/node-pre.js                              | 75 +++++++++++++++-
- 11 files changed, 332 insertions(+), 20 deletions(-)
+ 10 files changed, 316 insertions(+), 20 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
 
@@ -447,38 +446,11 @@ index 92ff4fa..26d983e 100644
      if (lengthBytesUTF8(name) >= size) return 0;
      stringToUTF8(name, buf, size);
      return 1;
-diff --git a/wasm/README.md b/wasm/README.md
-index 4dc86e1..5051a66 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -176,6 +176,22 @@ host name and interface address come from `node:os`
-     ./wasm/build-node.sh /tmp/oorexx-wasm-build
-     ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
- 
-+The same `rexx.js` runs under Node on Windows (`nodeWindowsHost()`;
-+`bin-node/rexx.cmd` ... are its launchers there).  The interpreter then
-+gives file names as Windows does (`C:\dir\file`, `\\server\share\dir`;
-+`.File~separator` is `\`) and takes them with either slash, separates `PATH`-like
-+lists with `;` (`.File~pathSeparator`, `.RexxInfo~pathSeparator`), reads
-+environment variable names case-insensitively, and runs commands with `cmd.exe
-+/d /s /c` in the initial environment `CMD`, as ooRexx for Windows does; a
-+program run directly (ADDRESS PATH) is looked up as `cmd.exe` would, and a
-+`.cmd` or `.bat` runs through `cmd.exe`.  The RexxAPI daemon listens on a
-+named pipe (`\\.\pipe\.ooRexx-5.3.0-wasm-USER.service`).  `rexx.img` is found
-+next to `rexx.js`, and the classes through `REXX_PATH`: `rexx.js` in `PATH`
-+would be taken by `cmd.exe` for the command `rexx` (`.JS` is in `PATHEXT`).
-+Ctrl-C raises HALT as with ooRexx for Windows: a second one while the HALT is
-+still pending ends the process, Ctrl-Break is ignored, and a SysSleep is not
-+interrupted.
-+
- ## Browser status
- 
- The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 736e3b3..fe58d28 100755
+index b452ce5..3021722 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
-@@ -49,7 +49,8 @@
+@@ -50,7 +50,8 @@
  #   EXTRA_OBJECTS="a.o b.o" wasm/build-node.sh ...  (more objects to link in:
  #   wasm/build-test.sh)
  # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
@@ -488,7 +460,7 @@ index 736e3b3..fe58d28 100755
  set -euo pipefail
  SRC=$(cd "$(dirname "$0")/.." && pwd)
  BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-@@ -100,6 +101,11 @@ DIR=\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)
+@@ -101,6 +102,11 @@ DIR=\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)
  PATH="\$DIR:\$PATH" exec node "\$DIR/rexx.js" ${2:+$2 }"\$@"
  SH
    chmod +x "$OUT/$1"
@@ -501,10 +473,10 @@ index 736e3b3..fe58d28 100755
  launcher rexx
  # multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
 diff --git a/wasm/build-test.sh b/wasm/build-test.sh
-index 6d39774..b2e7383 100755
+index 44cec0c..cf5603e 100755
 --- a/wasm/build-test.sh
 +++ b/wasm/build-test.sh
-@@ -216,6 +216,12 @@ exec node "$DIR/rexx.js" --orx-wasm-detach_root_terminate "$@"
+@@ -217,6 +217,12 @@ exec node "$DIR/rexx.js" --orx-wasm-detach_root_terminate "$@"
  SH
      chmod +x "$BUILD/bin-node-test/detach_root_terminate"
    fi

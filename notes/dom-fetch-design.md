@@ -112,7 +112,7 @@ no stale entries when an instance ends and nothing for the GC to miss
 `extensions/cmdhandler/tests/instances.cpp` checks two instances in one
 process, interleaved, one terminated, and a new one (RC 30), natively.
 
-Tests: `wasm/tests/cmdhandler.rex`, 33 checks (RC, variables incl. compound
+Tests: `tests/wasm/cmdhandler.rex`, 33 checks (RC, variables incl. compound
 tails / stems / procedures, the three redirections, Same, ERROR / FAILURE
 trapped and untrapped, SYNTAX propagation, stale context, nested handlers,
 another thread, re-register, deregister, refusal of objects that are not
@@ -215,7 +215,7 @@ JSON body / not JSON / no response yet (ERROR); -1 network error, with the
 reason on WITH ERROR or the console; -3 unknown command or bad arguments;
 -4 SAVE cannot write (FAILURE).
 
-Tests: `wasm/tests/fetch.rex` + `fetch-server.py`, 44 checks (methods,
+Tests: `tests/wasm/fetch.rex` + `fetch-server.py`, 44 checks (methods,
 bodies, request/response headers, JSON INTO and paths, INTO anywhere, 404 →
 ERROR, network error, TIMEOUT, unknown command, SAVE bytes, HEAD), run under
 Node by `qualify-node-cli.sh` and in the browser by `web-api.py`
@@ -380,7 +380,7 @@ nothing, -5 a JavaScript error (FAILURE).
 
 ### Tests and samples
 
-`wasm/tests/dom.rex`, 76 checks in Chromium (events made from Rexx, so
+`tests/wasm/dom.rex`, 76 checks in Chromium (events made from Rexx, so
 nobody is needed at the page), plus 3 cases in `web-api.py` (no page realm
 → RC -1; default root = body; `dom: {root: "#log"}`). The playground has a
 group "The page, the classic way (ADDRESS)" with three samples: A form

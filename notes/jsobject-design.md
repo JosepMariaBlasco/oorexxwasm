@@ -239,7 +239,7 @@ runtime thread), the page side in `wasm/web/ooRexx.js`, and
 Files: `wasm/web-js.cpp`, `wasm/js-bridge.js`, `wasm/web/js.cls`,
 `wasm/extra-packages.cpp` (the hook lists jdor and js through weak symbols,
 since Node links js but not jdor), `ooRexx.js`/worker option
-`js: {worker, page}`, docs in `wasm/README.md`. Tests at this stage:
+`js: {worker, page}`, docs in `docs/wasm-port.md`. Tests at this stage:
 `web-api.py` +5 cases (35), `qualify-node-cli.sh` +1 check (15: npm
 `require` from the cwd, `import` of an .mjs, await, errors). The playground
 grants both realms and has a "JavaScript" sample group. `qualify.sh` 35/35.

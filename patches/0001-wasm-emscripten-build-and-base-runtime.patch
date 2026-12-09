@@ -3,8 +3,8 @@ From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Sun, 4 Oct 2026 11:46:20 +0200
 Subject: [PATCH 01/12] WebAssembly port, Emscripten: build and base runtime
 
-Build ooRexx for WebAssembly with Emscripten 6.0.12 (wasm/build-wasm.sh,
-cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
+Build ooRexx for WebAssembly with Emscripten 6.0.12 (item 5 of
+CMake-build-readme.txt, cmake/wasm-emscripten-6.0.12-cache.cmake), on the common WebAssembly layer
 (ORX_WASM, platform/hosted).  The code is under if (EMSCRIPTEN)
 (cmake/wasm-emscripten.cmake, included by CMakeLists.txt) and
 #if defined(__EMSCRIPTEN__), but for the native stack check, which
@@ -38,11 +38,14 @@ is generic (below); native builds are unchanged.
 - rxsock over Emscripten's WebSocket socket emulation, with blocking
   connect/recv/select semantics restored by polling
   (extensions/rxsock/platform/emscripten);
-- wasm/tests/qualify-node.sh: Node qualification with assertions.
+- how to build: item 5 of CMake-build-readme.txt.  The port's own tests
+  (a Node qualification with assertions, among others) are kept outside
+  ooRexx.
 
 Based on Tom Dyer's (Alchemy) dev1 WebAssembly port, contributed under the
 Common Public License 1.0.
 ---
+ CMake-build-readme.txt                        |  26 +++
  CMakeLists.txt                                |   4 +
  cmake/wasm-emscripten-6.0.12-cache.cmake      |  84 ++++++++++
  cmake/wasm-emscripten.cmake                   |  70 ++++++++
@@ -59,14 +62,7 @@ Common Public License 1.0.
  interpreter/parser/LanguageParser.hpp         |   3 +
  .../emscripten/NativeStackEmscripten.cpp      |  75 +++++++++
  .../emscripten/TimeSupportEmscripten.cpp      |  40 +++++
- wasm/README.md                                | 150 +++++++++++++++++
- wasm/build-wasm.sh                            |  79 +++++++++
- wasm/node-ws-compat/index.js                  |  73 +++++++++
- wasm/tests/browser-index.html                 |  76 +++++++++
- wasm/tests/http_isolated.py                   |  48 ++++++
- wasm/tests/qualify-node.sh                    | 114 +++++++++++++
- wasm/tests/ws_echo.py                         |  46 ++++++
- 23 files changed, 1292 insertions(+)
+ 17 files changed, 732 insertions(+)
  create mode 100644 cmake/wasm-emscripten-6.0.12-cache.cmake
  create mode 100644 cmake/wasm-emscripten.cmake
  create mode 100644 common/platform/emscripten/SysProcessEmscripten.cpp
@@ -74,14 +70,41 @@ Common Public License 1.0.
  create mode 100644 extensions/rxsock/platform/emscripten/RxSockEmscripten.hpp
  create mode 100644 interpreter/platform/emscripten/NativeStackEmscripten.cpp
  create mode 100644 interpreter/platform/emscripten/TimeSupportEmscripten.cpp
- create mode 100644 wasm/README.md
- create mode 100755 wasm/build-wasm.sh
- create mode 100644 wasm/node-ws-compat/index.js
- create mode 100644 wasm/tests/browser-index.html
- create mode 100755 wasm/tests/http_isolated.py
- create mode 100755 wasm/tests/qualify-node.sh
- create mode 100755 wasm/tests/ws_echo.py
 
+diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
+index e26eb68..00155d1 100644
+--- a/CMake-build-readme.txt
++++ b/CMake-build-readme.txt
+@@ -144,3 +144,29 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
+    Note, once you have issued the cmake command, you should not have to
+    issue this again for that build directory.  Use nmake or make to build the code,
+    and cpack to create the package files or the shell script for macOS.
++
++5. ooRexx can also be built for WebAssembly with Emscripten, to run under
++   Node and in web browsers. Install Emscripten 6.0.12 with emsdk
++   (https://emscripten.org/docs/getting_started/downloads.html):
++
++     ./emsdk install 6.0.12
++     ./emsdk activate 6.0.12
++     source ./emsdk_env.sh
++
++   Then configure with emcmake and the initial cache file, which records
++   what Emscripten's C library offers and so avoids slow generic Unix
++   probes, and build:
++
++     emcmake cmake -C /ooRexx/source/location/cmake/wasm-emscripten-6.0.12-cache.cmake \
++         -DCMAKE_BUILD_TYPE=Release -DORX_ENABLE_IPO=OFF /ooRexx/source/location
++     cmake --build . --target rexx_exe
++
++   The bin subdirectory then has rexx.js and rexx.wasm, the interpreter,
++   rexx.data, the files it finds in its own file system (the image and the
++   .cls files it needs), and rexx.img. Under Node (22 or later):
++
++     node bin/rexx.js -e 'say "Hello from" .RexxInfo~platform'
++
++   The same rexx.js runs in a web browser, on a worker: the page must be
++   served cross-origin isolated (COOP: same-origin, COEP: require-corp),
++   which the threads need.
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 5bb2a7b..28a851f 100644
 --- a/CMakeLists.txt
@@ -997,631 +1020,3 @@ index 0000000..b50e9f4
 +    int64_t ns = (int64_t)((ms - (double)*seconds * 1000) * 1000000);
 +    *nanoseconds = ns < 0 ? 0 : (ns > 999999999 ? 999999999 : ns);
 +}
-diff --git a/wasm/README.md b/wasm/README.md
-new file mode 100644
-index 0000000..081e293
---- /dev/null
-+++ b/wasm/README.md
-@@ -0,0 +1,150 @@
-+# ooRexx 5.3 WebAssembly / RxSock development port
-+
-+Baseline: ooRexx 5.3.0, trunk r13254.  Toolchain qualification: Emscripten 6.0.12.
-+
-+This development port compiles the ooRexx interpreter and API statically to
-+WebAssembly, builds `rexx.img` with the WASM `rexximage` executable, embeds the
-+image into the runtime MEMFS, and embeds the stock RxSock package into the
-+interpreter.  RxSock keeps its Rexx API; Emscripten SOCKFS supplies a WebSocket
-+transport for stream sockets.
-+
-+## Two layers
-+
-+The changes to ooRexx come in two layers.  The first is common to every
-+WebAssembly build, Emscripten or WASI (`ORX_WASM`, defined by CMakeLists.txt
-+for both; `ORX_WASI` too for WASI): static `rexx` and `rexxapi`, the API
-+server in-process, the embedded extension packages, libraries linked in
-+instead of `dlopen()` (`orx_wasm_static_libraries()`), the Linux errno values
-+Rexx programs see (`HOST_ERRNO`), HALT from the host (`orxWasmSignal()`),
-+`rexxc`, `rxqueue` and `rxsubcom` in the `rexx` executable (multi-call,
-+`--orx-wasm-TOOL`), and no IPO.  What the interpreter needs from its host,
-+external commands, the paths of `.RexxInfo` and the platform's name
-+(`orxWasmPlatformName()`), goes through the host
-+functions declared in `common/platform/hosted/SysWasmHost.hpp`: weak symbols
-+that a runtime defines when it has the facility.  This layer's code is in the
-+`platform/hosted` directories (`common/`, `interpreter/`, `rexxapi/common/`,
-+`utilities/rexx/`), in sources of its own that every `ORX_WASM` build
-+compiles, whatever its platform directory; the platform's files call them
-+under a short `#if defined(ORX_WASM)`, and nothing else in `platform/unix`
-+tells one host from another.  A host whose file names, command shell or
-+RexxAPI daemon are its own gives an object that answers for them
-+(`HostFileNames`, `HostShell`, `HostApiDaemon`); what a Windows host answers
-+is there too, for any host that can run on one.  The second layer is
-+Emscripten's: this directory's build, the browser and Node runtimes, and the
-+sources in the `platform/emscripten` (Node and the browsers) and
-+`platform/node` directories, which answer the first layer's questions.
-+
-+## WASM platform policy
-+
-+* the platform name (`PARSE SOURCE`, `.RexxInfo~platform`) is what runs the
-+  interpreter, not what it was compiled for: `NODE` under Node, `BROWSER` in
-+  a browser (a page or a worker) and `EMSCRIPTEN` anywhere else.  The same
-+  `rexx.wasm` serves them all, so it is asked at run time; whatever says it
-+  is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
-+  name and version;
-+* no curses / orxncurses;
-+* no child process spawning from ADDRESS handlers;
-+* no external rxapi daemon: the API server (external data queues, function
-+  and subcom registration, macrospace) is linked in and reached through an
-+  in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-+* user identity: Emscripten has no passwd database, so `getpwnam()` and
-+  `getpwuid()` are wrapped to return the user the process runs as (the host
-+  user under Node, the synthetic user `wasm` in the browser), for `USERID()`,
-+  `cd ~user` and the RexxAPI;
-+* static `rexx` (linked `--whole-archive`, so the `_rexx_init()` constructor
-+  that creates the interpreter locks is kept) and `rexxapi`;
-+* extension packages embedded in the interpreter (no dlopen):
-+  rxsock, rxregexp, rxmath (registered in the image), hostemu and rxunixsys
-+  (registered on first request) — see `PackageManager::embeddedPackages`;
-+* the interpreter runs on a pthread (`-sPROXY_TO_PTHREAD`), so the JS main
-+  thread stays free to start workers and deliver WebSocket events; a pool of
-+  4 workers is pre-started (`-sPTHREAD_POOL_SIZE=4`);
-+* no Asyncify: blocking is legal on the interpreter thread;
-+* native WebAssembly exceptions in the standardized encoding
-+  (`-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0`, exnref; the legacy one is
-+  deprecated, and it makes WebKit before 26.6 miss C++ exceptions far more
-+  often, see the comment in cmake/wasm-emscripten.cmake): Chrome 137, Firefox 131,
-+  Safari 18.4, Node 22 or later;
-+* deep recursion raises Error 11 (Control stack full): besides the usual
-+  linear-stack check, `Activity::checkStackSpace()` probes the JS engine's
-+  native stack (where the frames really live) every few activation levels,
-+  with a call that recurses through wasm frames, calibrated on each thread to
-+  a quarter of its stack, so it works whatever the engine's frame and stack
-+  sizes (a JS-only probe misses Firefox's wasm stack limit);
-+* 8 MiB WASM stack, growable memory;
-+* the wall clock (`TIME`, `.DateTime`, elapsed times) with sub-millisecond
-+  resolution: `performance.timeOrigin + performance.now()`, where Emscripten's
-+  `gettimeofday()`/`CLOCK_REALTIME` are `Date.now()`, whole milliseconds;
-+* `rexx.img`, `socket.cls`, `streamsocket.cls` and `rxregexp.cls` preloaded
-+  into MEMFS.
-+
-+Blocking `SockConnect`, `SockRecv`, and timed `SockSelect` preserve the native
-+RxSock contract by polling Emscripten readiness with zero-time syscalls and
-+sleeping between attempts (socket syscalls are proxied to the main thread).
-+Nonblocking sockets preserve `EINPROGRESS` and readiness/SO_ERROR completion
-+semantics. Emscripten's fake-DNS lookup (`gethostbyname`) also runs on the
-+main thread (proxied since Emscripten 6.0.12), so host names resolve
-+consistently.
-+
-+## Build
-+
-+With Emscripten 6.0.12 installed through emsdk
-+(`./emsdk install 6.0.12 && ./emsdk activate 6.0.12`):
-+
-+    ./wasm/build-wasm.sh /path/to/emsdk/upstream /tmp/oorexx-wasm-build
-+
-+The first argument can also be an extracted official `wasm-binaries.tar.xz`
-+(whose top level contains `install/`).  The runtime is built into
-+`/tmp/oorexx-wasm-build/bin` (`rexx.js`, `rexx.wasm`, `rexx.data`).
-+
-+The initial CMake cache `cmake/wasm-emscripten-6.0.12-cache.cmake` records the
-+qualified Emscripten libc capabilities and avoids slow generic Unix probes.
-+
-+## Node qualification
-+
-+For offline qualification Node 22 needs a `require('ws')` provider because
-+Emscripten SOCKFS uses that API in Node. `wasm/node-ws-compat/index.js` adapts
-+Node 22's built-in WHATWG WebSocket client for that purpose.
-+
-+The qualification server uses Python `websockets` and accepts the Emscripten
-+`binary` WebSocket subprotocol:
-+
-+    ./wasm/tests/qualify-node.sh /tmp/oorexx-wasm-build
-+
-+It needs Python 3 with `websockets` (`python3 -m pip install websockets`;
-+where pip refuses to change the system Python, PEP 668, as with Homebrew's,
-+use a virtual environment: `python3 -m venv .venv && . .venv/bin/activate &&
-+python3 -m pip install websockets`) and GNU `timeout` (on macOS:
-+`brew install coreutils`; `gtimeout` is accepted too).
-+
-+Qualified behaviours include core Rexx execution, RxSock create/close,
-+connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
-+finite select timeout/readiness, nonblocking EINPROGRESS completion,
-+connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
-+
-+## Browser status
-+
-+The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
-+browser deployment must be served from a cross-origin isolated origin (COOP:
-+`same-origin`, COEP: `require-corp`). `wasm/tests/http_isolated.py` is a minimal
-+local server for that.
-+
-+Exercised in headless Chromium: core Rexx, START/REPLY/.Alarm and concurrent
-+threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
-+queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
-+browser; see the limits below).
-+
-+## Known limitations / deliberate non-claims
-+
-+* Listening sockets are not supported (browser: Emscripten SOCKFS; Node: the
-+  client-only `ws` shim makes `listen()` fail with EOPNOTSUPP).
-+* UDP/datagram semantics are not qualified.
-+* Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
-+  server can be addressed directly.
-+* ADDRESS commands requiring an OS child process fail closed (RC 127).
-+* Maximum recursion depth is set by the JS engine's native stack (internal
-+  CALL / internal function calls / method calls): Node about 7,100 / 5,400 /
-+  4,000; browser workers about 900 / 700 / 500 in Chromium, 1,300 / 900 / 700
-+  in Firefox, 5,100 / 3,500 / 2,800 in WebKit.
-+* Pthreads + growable memory carries an Emscripten performance warning; it is a
-+  correctness-first development setting, not a final performance profile.
-diff --git a/wasm/build-wasm.sh b/wasm/build-wasm.sh
-new file mode 100755
-index 0000000..6d8aec7
---- /dev/null
-+++ b/wasm/build-wasm.sh
-@@ -0,0 +1,79 @@
-+#!/usr/bin/env bash
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+set -euo pipefail
-+
-+# TOOLCHAIN: the "upstream" directory of an emsdk installation (with
-+# emscripten/ and bin/), or an extracted official wasm-binaries.tar.xz (whose
-+# top level contains install/)
-+if [[ $# -lt 1 || $# -gt 2 ]]; then
-+  echo "usage: $0 TOOLCHAIN [build-dir]   (TOOLCHAIN: emsdk/upstream or extracted wasm-binaries)" >&2
-+  exit 2
-+fi
-+
-+TC=$(cd "$1" && pwd)
-+[[ -x "$TC/emscripten/emcc" ]] || TC=$TC/install
-+SRC=$(cd "$(dirname "$0")/.." && pwd)
-+BUILD=${2:-"$SRC/build-wasm"}
-+mkdir -p "$BUILD"
-+BUILD=$(cd "$BUILD" && pwd)
-+NODE=$(command -v node)
-+
-+if [[ ! -x "$TC/emscripten/emcc" ]]; then
-+  echo "no emscripten/emcc under $1 (or $1/install)" >&2
-+  exit 2
-+fi
-+
-+cat > "$BUILD/.emscripten" <<CFG
-+LLVM_ROOT = '$TC/bin'
-+BINARYEN_ROOT = '$TC'
-+EMSCRIPTEN_ROOT = '$TC/emscripten'
-+NODE_JS = ['$NODE']
-+CFG
-+
-+export EM_CONFIG="$BUILD/.emscripten"
-+export PATH="$TC/bin:$TC/emscripten:$PATH"
-+
-+emcmake cmake -S "$SRC" -B "$BUILD" \
-+  -C "$SRC/cmake/wasm-emscripten-6.0.12-cache.cmake" \
-+  -DCMAKE_BUILD_TYPE=Release \
-+  -DORX_ENABLE_IPO=OFF
-+cmake --build "$BUILD" --target rexx_exe -j"${JOBS:-4}"
-+
-+echo
-+echo "WASM runtime built in $BUILD/bin"
-+ls -lh "$BUILD/bin/rexx.js" "$BUILD/bin/rexx.wasm" "$BUILD/bin/rexx.data" "$BUILD/bin/rexx.img"
-diff --git a/wasm/node-ws-compat/index.js b/wasm/node-ws-compat/index.js
-new file mode 100644
-index 0000000..a3ff269
---- /dev/null
-+++ b/wasm/node-ws-compat/index.js
-@@ -0,0 +1,73 @@
-+/*----------------------------------------------------------------------------*/
-+/*                                                                            */
-+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+/*                                                                            */
-+/* This program and the accompanying materials are made available under       */
-+/* the terms of the Common Public License v1.0 which accompanies this         */
-+/* distribution. A copy is also available at the following address:           */
-+/* https://www.oorexx.org/license.html                                        */
-+/*                                                                            */
-+/* Redistribution and use in source and binary forms, with or                 */
-+/* without modification, are permitted provided that the following            */
-+/* conditions are met:                                                        */
-+/*                                                                            */
-+/* Redistributions of source code must retain the above copyright             */
-+/* notice, this list of conditions and the following disclaimer.              */
-+/* Redistributions in binary form must reproduce the above copyright          */
-+/* notice, this list of conditions and the following disclaimer in            */
-+/* the documentation and/or other materials provided with the distribution.   */
-+/*                                                                            */
-+/* Neither the name of Rexx Language Association nor the names                */
-+/* of its contributors may be used to endorse or promote products             */
-+/* derived from this software without specific prior written permission.      */
-+/*                                                                            */
-+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+/*                                                                            */
-+/*----------------------------------------------------------------------------*/
-+'use strict';
-+// Minimal client-only compatibility layer for Emscripten SOCKFS under Node 22.
-+// Emscripten calls require('ws'); Node 22 already has a WHATWG WebSocket client.
-+const NativeWebSocket = globalThis.WebSocket;
-+if (typeof NativeWebSocket !== 'function') throw new Error('Node built-in WebSocket unavailable');
-+class WsCompat {
-+  constructor(url, protocols) { this._ws = new NativeWebSocket(url, protocols); }
-+  static get CONNECTING(){return NativeWebSocket.CONNECTING} static get OPEN(){return NativeWebSocket.OPEN}
-+  static get CLOSING(){return NativeWebSocket.CLOSING} static get CLOSED(){return NativeWebSocket.CLOSED}
-+  get CONNECTING(){return NativeWebSocket.CONNECTING} get OPEN(){return NativeWebSocket.OPEN}
-+  get CLOSING(){return NativeWebSocket.CLOSING} get CLOSED(){return NativeWebSocket.CLOSED}
-+  get readyState(){return this._ws.readyState} get url(){return this._ws.url}
-+  set binaryType(v){this._ws.binaryType=v} get binaryType(){return this._ws.binaryType}
-+  send(data){return this._ws.send(data)} close(...args){return this._ws.close(...args)}
-+  on(event, handler) {
-+    if (event === 'message') this._ws.addEventListener('message', async ev => {
-+      let d=ev.data;
-+      if (d instanceof ArrayBuffer) handler(Buffer.from(d), true);
-+      else if (ArrayBuffer.isView(d)) handler(Buffer.from(d.buffer,d.byteOffset,d.byteLength), true);
-+      else if (typeof d === 'string') handler(Buffer.from(d), false);
-+      else if (d?.arrayBuffer) handler(Buffer.from(await d.arrayBuffer()), true);
-+    });
-+    else if (event === 'open') this._ws.addEventListener('open', ()=>handler());
-+    else if (event === 'close') this._ws.addEventListener('close', ()=>handler());
-+    else if (event === 'error') this._ws.addEventListener('error', ev=>handler(ev));
-+    return this;
-+  }
-+}
-+// Listening sockets are not supported (as in the browser): make SOCKFS's
-+// listen() fail with EOPNOTSUPP instead of crashing the runtime with
-+// "WebSocketServer is not a constructor".  Emscripten's syscall wrappers turn
-+// an exception named ErrnoError into -errno.
-+class WsServerUnsupported {
-+  constructor() { const e = new Error('listening sockets are not supported'); e.name = 'ErrnoError'; e.errno = 138; throw e; }
-+}
-+WsCompat.Server = WsServerUnsupported;
-+module.exports=WsCompat;
-diff --git a/wasm/tests/browser-index.html b/wasm/tests/browser-index.html
-new file mode 100644
-index 0000000..8625a0b
---- /dev/null
-+++ b/wasm/tests/browser-index.html
-@@ -0,0 +1,76 @@
-+<!doctype html>
-+<!--
-+/*============================================================================*/
-+/*                                                                            */
-+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+/*                                                                            */
-+/* This program and the accompanying materials are made available under       */
-+/* the terms of the Common Public License v1.0 which accompanies this         */
-+/* distribution. A copy is also available at the following address:           */
-+/* https://www.oorexx.org/license.html                                        */
-+/*                                                                            */
-+/* Redistribution and use in source and binary forms, with or                 */
-+/* without modification, are permitted provided that the following            */
-+/* conditions are met:                                                        */
-+/*                                                                            */
-+/* Redistributions of source code must retain the above copyright             */
-+/* notice, this list of conditions and the following disclaimer.              */
-+/* Redistributions in binary form must reproduce the above copyright          */
-+/* notice, this list of conditions and the following disclaimer in            */
-+/* the documentation and/or other materials provided with the distribution.   */
-+/*                                                                            */
-+/* Neither the name of Rexx Language Association nor the names                */
-+/* of its contributors may be used to endorse or promote products             */
-+/* derived from this software without specific prior written permission.      */
-+/*                                                                            */
-+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+/*                                                                            */
-+/*============================================================================*/
-+-->
-+<meta charset="utf-8">
-+<title>ooRexx/WASM RxSock browser qualification</title>
-+<style>
-+  body { font-family: monospace; white-space: pre-wrap; }
-+  #status { font-weight: bold; }
-+</style>
-+<div id="status">starting ooRexx/WASM…</div>
-+<pre id="output"></pre>
-+<script>
-+const output = document.getElementById('output');
-+const status = document.getElementById('status');
-+
-+// Run a low-level RxSock echo test. Change the port/host to a WebSocket endpoint
-+// reachable from the browser. The server must accept the `binary` subprotocol
-+// used by Emscripten SOCKFS by default.
-+const rexxProgram = [
-+  's=SockSocket("AF_INET","SOCK_STREAM","IPPROTO_TCP")',
-+  'h.!family="AF_INET"',
-+  'h.!addr="127.0.0.1"',
-+  'h.!port="50010"',
-+  'rc=SockConnect(s,"h.!")',
-+  'msg="Hello from ooRexx/WASM browser RxSock"',
-+  'n1=SockSend(s,msg)',
-+  'n2=SockRecv(s,"back",4096)',
-+  'say "connect=" rc "send=" n1 "recv=" n2 "same=" (back==msg)',
-+  'call SockClose s'
-+].join('; ');
-+
-+var Module = {
-+  arguments: ['-e', rexxProgram],
-+  print: (text) => { output.textContent += text + '\n'; },
-+  printErr: (text) => { output.textContent += '[stderr] ' + text + '\n'; },
-+  onRuntimeInitialized: () => { status.textContent = 'ooRexx/WASM runtime initialized'; },
-+  onExit: (code) => { status.textContent = 'ooRexx/WASM exited rc=' + code; }
-+};
-+</script>
-+<script src="rexx.js"></script>
-diff --git a/wasm/tests/http_isolated.py b/wasm/tests/http_isolated.py
-new file mode 100755
-index 0000000..2affc11
---- /dev/null
-+++ b/wasm/tests/http_isolated.py
-@@ -0,0 +1,48 @@
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-+import os, sys
-+root=sys.argv[1] if len(sys.argv)>1 else '.'
-+os.chdir(root)
-+class Handler(SimpleHTTPRequestHandler):
-+    def end_headers(self):
-+        self.send_header('Cross-Origin-Opener-Policy','same-origin')
-+        self.send_header('Cross-Origin-Embedder-Policy','require-corp')
-+        self.send_header('Cross-Origin-Resource-Policy','same-origin')
-+        self.send_header('Cache-Control','no-store')
-+        super().end_headers()
-+ThreadingHTTPServer(('127.0.0.1',8000),Handler).serve_forever()
-diff --git a/wasm/tests/qualify-node.sh b/wasm/tests/qualify-node.sh
-new file mode 100755
-index 0000000..87eaaab
---- /dev/null
-+++ b/wasm/tests/qualify-node.sh
-@@ -0,0 +1,114 @@
-+#!/usr/bin/env bash
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+set -uo pipefail
-+# Node qualification of the MEMFS build (BUILD/bin, WebSocket sockets against
-+# a local RFC6455 echo server).  Every check asserts its expected output;
-+# exit status 1 and "QUALIFICATION FAIL (n): ..." if any check fails.
-+BUILD=${1:?usage: qualify-node.sh /path/to/build-dir}
-+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-+BIN="$BUILD/bin"
-+PORT=${OOREXX_WASM_TEST_PORT:-50010}
-+mkdir -p "$BIN/node_modules/ws"
-+cp "$ROOT/wasm/node-ws-compat/index.js" "$BIN/node_modules/ws/index.js"
-+# GNU timeout (Linux coreutils); on macOS Homebrew's coreutils also has gtimeout
-+TIMEOUT=$(command -v timeout || command -v gtimeout) || { echo 'qualification needs GNU timeout (macOS: brew install coreutils)' >&2; exit 2; }
-+python3 -c 'import websockets' >/dev/null || { echo 'python package websockets is required for qualification' >&2; exit 2; }
-+OOREXX_WASM_TEST_PORT="$PORT" python3 "$ROOT/wasm/tests/ws_echo.py" >"$BUILD/ws_echo.log" 2>&1 &
-+SERVER=$!
-+trap 'kill "$SERVER" 2>/dev/null || true' EXIT
-+# wait until the echo server accepts connections (slow on a loaded machine)
-+python3 - "$PORT" <<'PY' || { echo 'WebSocket echo server did not start' >&2; cat "$BUILD/ws_echo.log" >&2; exit 2; }
-+import socket, sys, time
-+deadline = time.time() + 15
-+while True:
-+    try:
-+        socket.create_connection(('127.0.0.1', int(sys.argv[1])), 0.5).close()
-+        break
-+    except OSError:
-+        if time.time() > deadline: sys.exit(1)
-+        time.sleep(0.1)
-+PY
-+cd "$BIN"
-+
-+# check TITLE REGEX... -- COMMAND...
-+# Runs COMMAND, prints its output, and requires
-+# every REGEX to match some output line and the exit status to be 0.
-+FAILED=()
-+check() {
-+  local title=$1; shift
-+  local pats=() p miss=() out rc
-+  while [[ $1 != -- ]]; do pats+=("$1"); shift; done; shift
-+  echo "== $title =="
-+  out=$("$TIMEOUT" 60 "$@" 2>&1); rc=$?
-+  printf '%s\n' "$out"
-+  for p in "${pats[@]}"; do grep -Eq -- "$p" <<<"$out" || miss+=("/$p/"); done
-+  (( rc == 0 )) || miss+=("exit status $rc")
-+  if (( ${#miss[@]} )); then
-+    FAILED+=("$title"); printf 'FAIL: %s: expected %s\n' "$title" "${miss[*]}"
-+  fi
-+}
-+
-+check 'version' '^Open Object Rexx Version 5\.3\.0' '^Addressing mode: 32$' -- node ./rexx.js -v
-+
-+# what runs the interpreter, not what it was compiled for
-+check 'platform name' '^NODE NODE$' -- node ./rexx.js -e 'parse source name .; say name .RexxInfo~platform'
-+
-+check 'core' '^1267650600228229401496703205376$' '^ananab$' -- node ./rexx.js -e 'numeric digits 50; say 2 ** 100; say "banana"~reverse'
-+
-+check 'RxSock primitive' '^5\.3\.0$' '^socket=[0-9]+$' '^close=0$' -- node ./rexx.js -e 'say SockVersion(); s=SockSocket("AF_INET","SOCK_STREAM","IPPROTO_TCP"); say "socket="s; say "close="SockClose(s)'
-+
-+check 'WebSocket echo' '^connect= 0 send= 29 recv= 29 same= 1$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$PORT\"; rc=SockConnect(s,\"h.!\"); msg=\"Hello from ooRexx/WASM RxSock\"; n1=SockSend(s,msg); n2=SockRecv(s,\"back\",4096); say \"connect=\" rc \"send=\" n1 \"recv=\" n2 \"same=\" (back==msg); call SockClose s"
-+
-+check 'stream semantics 5000 bytes' '^len= 5000 same= 1$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$PORT\"; call SockConnect s,\"h.!\"; msg=copies(\"X\",5000); call SockSend s,msg; all=\"\"; do i=1 to 5; n=SockRecv(s,\"part\",1000); all=all||part; end; say \"len=\" length(all) \"same=\" (all==msg); call SockClose s"
-+
-+check 'binary transparency' '^len= 15 same= 1 hex= 00010D0A7F80FEFF41004200FF1020$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$PORT\"; call SockConnect s,\"h.!\"; msg=\"00010D0A7F80FEFF41004200FF1020\"x; call SockSend s,msg; n=SockRecv(s,\"back\",100); say \"len=\" n \"same=\" (back==msg) \"hex=\" c2x(back); call SockClose s"
-+
-+check 'select timeout/readiness' '^timeout=0 elapsed=0\.(09|[1-4][0-9])' '^ready=1 data=ready$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$PORT\"; call SockConnect s,\"h.!\"; r.0=1;r.1=s;w.0=0;e.0=0;call time \"R\";rc=SockSelect(\"r.\",\"w.\",\"e.\",0.10); say \"timeout=\"rc \"elapsed=\"time(\"E\"); call SockSend s,\"ready\"; r.0=1;r.1=s;rc=SockSelect(\"r.\",\"w.\",\"e.\",1); n=SockRecv(s,\"back\",10); say \"ready=\"rc \"data=\"back; call SockClose s"
-+
-+check 'nonblocking connect' '^connect=-1 errno=EINPROGRESS select=1 so_error=0$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); call SockIoctl s,\"FIONBIO\",1; h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$PORT\"; rc=SockConnect(s,\"h.!\"); saved=errno; r.0=0;w.0=1;w.1=s;e.0=0; sr=SockSelect(\"r.\",\"w.\",\"e.\",1); call SockGetSockOpt s,\"SOL_SOCKET\",\"SO_ERROR\",\"soerr\"; say \"connect=\"rc \"errno=\"saved \"select=\"sr \"so_error=\"soerr; call SockClose s"
-+
-+BADPORT=$((PORT+1))
-+check 'refused blocking connect' '^connect= -1 errno= ECONNREFUSED$' -- node ./rexx.js -e "s=SockSocket(\"AF_INET\",\"SOCK_STREAM\",\"IPPROTO_TCP\"); h.!family=\"AF_INET\"; h.!addr=\"127.0.0.1\"; h.!port=\"$BADPORT\"; rc=SockConnect(s,\"h.!\"); say \"connect=\" rc \"errno=\" errno; call SockClose s"
-+
-+check 'high level StreamSocket / DNS' '^localhost_addr= [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' '^open= READY: out= 0 in= Hello from StreamSocket state= READY$' '^close= READY:$' -- node ./rexx.js -e "call SockGetHostByName \"localhost\",\"hi.!\"; say \"localhost_addr=\" hi.!addr; s=.StreamSocket~new(\"localhost\",$PORT); o=s~open; n=s~lineOut(\"Hello from StreamSocket\"); b=s~lineIn; say \"open=\" o \"out=\" n \"in=\" b \"state=\" s~state; say \"close=\" s~close; ::requires \"/streamsocket.cls\""
-+
-+if (( ${#FAILED[@]} )); then
-+  echo "QUALIFICATION FAIL (${#FAILED[@]}): ${FAILED[*]}"
-+  exit 1
-+fi
-+echo 'QUALIFICATION PASS'
-diff --git a/wasm/tests/ws_echo.py b/wasm/tests/ws_echo.py
-new file mode 100755
-index 0000000..31563ad
---- /dev/null
-+++ b/wasm/tests/ws_echo.py
-@@ -0,0 +1,46 @@
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+import asyncio, os
-+import websockets
-+PORT=int(os.environ.get('OOREXX_WASM_TEST_PORT','50010'))
-+async def echo(ws):
-+    async for message in ws:
-+        await ws.send(message)
-+async def main():
-+    async with websockets.serve(echo, '127.0.0.1', PORT, subprotocols=['binary']):
-+        await asyncio.Future()
-+asyncio.run(main())

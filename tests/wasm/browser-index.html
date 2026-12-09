@@ -1,0 +1,76 @@
+<!doctype html>
+<!--
+/*============================================================================*/
+/*                                                                            */
+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
+/*                                                                            */
+/* This program and the accompanying materials are made available under       */
+/* the terms of the Common Public License v1.0 which accompanies this         */
+/* distribution. A copy is also available at the following address:           */
+/* https://www.oorexx.org/license.html                                        */
+/*                                                                            */
+/* Redistribution and use in source and binary forms, with or                 */
+/* without modification, are permitted provided that the following            */
+/* conditions are met:                                                        */
+/*                                                                            */
+/* Redistributions of source code must retain the above copyright             */
+/* notice, this list of conditions and the following disclaimer.              */
+/* Redistributions in binary form must reproduce the above copyright          */
+/* notice, this list of conditions and the following disclaimer in            */
+/* the documentation and/or other materials provided with the distribution.   */
+/*                                                                            */
+/* Neither the name of Rexx Language Association nor the names                */
+/* of its contributors may be used to endorse or promote products             */
+/* derived from this software without specific prior written permission.      */
+/*                                                                            */
+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
+/*                                                                            */
+/*============================================================================*/
+-->
+<meta charset="utf-8">
+<title>ooRexx/WASM RxSock browser qualification</title>
+<style>
+  body { font-family: monospace; white-space: pre-wrap; }
+  #status { font-weight: bold; }
+</style>
+<div id="status">starting ooRexx/WASM…</div>
+<pre id="output"></pre>
+<script>
+const output = document.getElementById('output');
+const status = document.getElementById('status');
+
+// Run a low-level RxSock echo test. Change the port/host to a WebSocket endpoint
+// reachable from the browser. The server must accept the `binary` subprotocol
+// used by Emscripten SOCKFS by default.
+const rexxProgram = [
+  's=SockSocket("AF_INET","SOCK_STREAM","IPPROTO_TCP")',
+  'h.!family="AF_INET"',
+  'h.!addr="127.0.0.1"',
+  'h.!port="50010"',
+  'rc=SockConnect(s,"h.!")',
+  'msg="Hello from ooRexx/WASM browser RxSock"',
+  'n1=SockSend(s,msg)',
+  'n2=SockRecv(s,"back",4096)',
+  'say "connect=" rc "send=" n1 "recv=" n2 "same=" (back==msg)',
+  'call SockClose s'
+].join('; ');
+
+var Module = {
+  arguments: ['-e', rexxProgram],
+  print: (text) => { output.textContent += text + '\n'; },
+  printErr: (text) => { output.textContent += '[stderr] ' + text + '\n'; },
+  onRuntimeInitialized: () => { status.textContent = 'ooRexx/WASM runtime initialized'; },
+  onExit: (code) => { status.textContent = 'ooRexx/WASM exited rc=' + code; }
+};
+</script>
+<script src="rexx.js"></script>

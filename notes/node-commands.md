@@ -87,7 +87,7 @@ values; SysGetErrortext(n) maps back. Common code uses a `HOST_ERRNO()` macro
 
 ## 5. Build: samples support files
 
-`wasm/build-wasm.sh` built only `rexx_exe`; the build tree's `samples/` had
+`scripts/build-wasm.sh` built only `rexx_exe`; the build tree's `samples/` had
 the .rex but not `complex.cls`, `pipe.cls`, `jabberwocky.txt`… Now it also
 builds `class_files`. `scripts/save-build.sh` saves `samples/` and `rexxc`;
 `scripts/setup-env.sh` installs `samples/`.

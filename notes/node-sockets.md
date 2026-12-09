@@ -9,7 +9,7 @@ below lives in `extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp`,
 which rxsockfn.cpp calls), `wasm/node-sockets-pre.js` (new),
 `wasm/node-resolve.js` (was `wasm/emscripten-dns-proxy.js`), `CMakeLists.txt`
 (now `cmake/wasm-emscripten.cmake`), `wasm/build-node.sh`,
-`wasm/README.md`, `wasm/tests/qualify-node-cli.sh`. `wasm/build-node.sh`
+`docs/wasm-port.md`, `tests/wasm/qualify-node-cli.sh`. `wasm/build-node.sh`
 links the Node CLI (`bin-node`) with real sockets.
 
 ## Starting point
@@ -33,7 +33,7 @@ otherwise), so:
   Interoperates with any TCP/UDP peer (native programs, Python, other WASM
   processes). The `ws` shim is no longer installed there.
 - `bin` (MEMFS build, node+web+worker): unchanged, WebSocket transport —
-  required in the browser, and still what `wasm/tests/qualify-node.sh`
+  required in the browser, and still what `tests/wasm/qualify-node.sh`
   exercises.
 
 Threading: socket syscalls are proxied to the JS main thread (Emscripten
@@ -102,7 +102,7 @@ not describe the generated code: `__syscall_*` are proxied with
   thread, used in another); `SockSelect` on a listening socket (0 idle,
   1 with a pending client); UDP sendto/recvfrom with a Python peer; WASM
   server ↔ WASM client in separate processes (samples).
-- Regression: `bin` (WebSocket) — `wasm/tests/qualify-node.sh` output
+- Regression: `bin` (WebSocket) — `tests/wasm/qualify-node.sh` output
   identical to the previous reference run, `tests/probe-node.sh` and
   `tests/probe-browser.sh` (socket, streamsock over WebSocket) unchanged.
 - Native build unaffected: all C changes are inside `#if defined(__EMSCRIPTEN__)`.

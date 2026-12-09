@@ -1,0 +1,91 @@
+<!doctype html><meta charset="utf-8"><title>ooRexx/WASM web API test</title>
+<!--
+/*============================================================================*/
+/*                                                                            */
+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
+/*                                                                            */
+/* This program and the accompanying materials are made available under       */
+/* the terms of the Common Public License v1.0 which accompanies this         */
+/* distribution. A copy is also available at the following address:           */
+/* https://www.oorexx.org/license.html                                        */
+/*                                                                            */
+/* Redistribution and use in source and binary forms, with or                 */
+/* without modification, are permitted provided that the following            */
+/* conditions are met:                                                        */
+/*                                                                            */
+/* Redistributions of source code must retain the above copyright             */
+/* notice, this list of conditions and the following disclaimer.              */
+/* Redistributions in binary form must reproduce the above copyright          */
+/* notice, this list of conditions and the following disclaimer in            */
+/* the documentation and/or other materials provided with the distribution.   */
+/*                                                                            */
+/* Neither the name of Rexx Language Association nor the names                */
+/* of its contributors may be used to endorse or promote products             */
+/* derived from this software without specific prior written permission.      */
+/*                                                                            */
+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
+/*                                                                            */
+/*============================================================================*/
+-->
+<pre id="log"></pre>
+<script src="ooRexx.js"></script>
+<script>
+// window.rexxRun(source, {stdin, inputs, stopAfterMs, args, files}) -> result
+// (trace: the output marked as trace, errmsg: marked as an error message,
+// debug: one flag per input request, true when .debugInput asked)
+// inputs: lines typed one per input request (interactive stdin); then EOF
+// prefixes: passed on; console: no onOut / onErr, the console lines are
+// collected instead (out: console.log, err: console.error, one per line)
+// jdor: JDOR windows {win: {title, visible, frames, probe: [r,g,b,a] at o.probe}}
+let rexx = null;
+window.rexxReady = ooRexx.load().then((r) => { rexx = r; window.rexxLib = r; return true; }, (e) => String(e));
+window.rexxRun = async (source, o = {}) => {
+  let out = '', err = '', asks = 0, trace = '', errmsg = '';
+  const debug = [];
+  const mark = (t, kind) => { if (kind === 'trace') trace += t; else if (kind === 'error') errmsg += t; };
+  const inputs = (o.inputs || []).slice();
+  const files = Object.assign({ '/home/rexx/prog.rex': source }, o.files || {});
+  const jdor = {};
+  const onJdor = (m) => {
+    const w = jdor[m.win] = jdor[m.win] || { frames: 0 };
+    if (m.op === 'window') Object.assign(w, { title: m.title, visible: m.visible, frame: m.frame, width: m.width, height: m.height });
+    else if (m.op === 'frame') {
+      w.frames++;
+      if (o.probe) {
+        const c = new OffscreenCanvas(m.bitmap.width, m.bitmap.height), x = c.getContext('2d');
+        x.drawImage(m.bitmap, 0, 0);
+        w.probe = Array.from(x.getImageData(o.probe[0], o.probe[1], 1, 1).data);
+      }
+      m.bitmap.close();
+    }
+  };
+  const saved = { log: console.log, error: console.error };
+  if (o.console) {
+    console.log = (l) => { out += l + '\n'; };
+    console.error = (l) => { err += l + '\n'; };
+  }
+  const run = rexx.run({
+    args: ['prog.rex'].concat(o.args || []), files, stdin: o.stdin, prefixes: o.prefixes, js: o.js, dom: o.dom,
+    onOut: o.console ? undefined : (t, kind) => { out += t; mark(t, kind); },
+    onErr: o.console ? undefined : (t, kind) => { err += t; mark(t, kind); }, onJdor,
+    onInput: (info) => { asks++; debug.push(!!(info && info.debug));
+      if (inputs.length) run.write(inputs.shift() + '\n'); else run.close(); },
+  });
+  if (o.stopAfterMs) setTimeout(() => run.stop(), o.stopAfterMs);
+  const r = await run.done;
+  console.log = saved.log; console.error = saved.error;
+  const files2 = {};
+  for (const [p, b] of Object.entries(r.files)) files2[p] = /\.png$/i.test(p) ? 'PNG ' + b.length : new TextDecoder().decode(b);
+  return { out, err, asks, trace, errmsg, debug, jdor, rc: r.rc, stopped: r.stopped, error: r.error, ms: Math.round(r.ms), files: files2 };
+};
+</script>

@@ -63,7 +63,7 @@ Workbench, a separate page.
 W=$ORX_WASM_WORK
 $W/oorexx/wasm/build-web.sh $W/build-wasm                # -> build-wasm/bin-web (setup-env.sh does it)
 playground/build-site.sh                                 # -> $W/site
-python3 $W/oorexx/wasm/tests/web-api.py $W/build-wasm/bin-web   # API assertions (in-tree)
+python3 tests/wasm/web-api.py $W/build-wasm/bin-web   # API assertions (in-tree)
 tests/playground_check.py $W/site                        # page driven like a user
 BASE=http://host/path/ tests/playground_check.py         # against a real server
 ```

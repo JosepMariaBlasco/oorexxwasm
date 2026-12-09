@@ -2,8 +2,8 @@
 
 Setup (from the build's bin/ directory):
     cp <project>/tests/t.html <bin>/
-    python3 <oorexx>/wasm/tests/http_isolated.py <bin> &      # COOP/COEP on :8000
-    OOREXX_WASM_TEST_PORT=50010 python3 <oorexx>/wasm/tests/ws_echo.py &   # for socket tests
+    python3 tests/wasm/http_isolated.py <bin> &      # COOP/COEP on :8000
+    OOREXX_WASM_TEST_PORT=50010 python3 tests/wasm/ws_echo.py &   # for socket tests
 
 Usage:
     timeout 40 python3 browser_run.py 'say "hello"' || echo HANG

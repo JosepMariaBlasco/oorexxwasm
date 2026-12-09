@@ -19,28 +19,22 @@ INTO var (a stem gets lines), else to WITH OUTPUT (a body never to the
 console).  RC 0; the HTTP status, 1 (no such JSON path) or 2 (no JSON
 body) with ERROR; -1 network error, -3 wrong command, -4 SAVE cannot
 write, with FAILURE.  Copied into bin-node, preloaded in bin-web.  Test:
-wasm/tests/fetch.rex with fetch-server.py (44 checks), in
+the port's tests/wasm/fetch.rex with fetch-server.py (44 checks), in
 qualify-node-cli.sh and web-api.py.  Not part of the posted RFE.
 ---
- wasm/build-node.sh             |   2 +-
- wasm/build-web.sh              |   2 +
- wasm/tests/fetch-server.py     |  36 ++++
- wasm/tests/fetch.rex           | 143 +++++++++++++
- wasm/tests/qualify-node-cli.sh |   7 +
- wasm/tests/web-api.py          |   6 +
- wasm/web/commandwords.cls      | 172 ++++++++++++++++
- wasm/web/fetch.cls             | 356 +++++++++++++++++++++++++++++++++
- 8 files changed, 723 insertions(+), 1 deletion(-)
- create mode 100644 wasm/tests/fetch-server.py
- create mode 100644 wasm/tests/fetch.rex
+ wasm/build-node.sh        |   2 +-
+ wasm/build-web.sh         |   2 +
+ wasm/web/commandwords.cls | 172 ++++++++++++++++++
+ wasm/web/fetch.cls        | 356 ++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 531 insertions(+), 1 deletion(-)
  create mode 100644 wasm/web/commandwords.cls
  create mode 100644 wasm/web/fetch.cls
 
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index fe58d28..1e6b55c 100755
+index 3021722..26f6743 100755
 --- a/wasm/build-node.sh
 +++ b/wasm/build-node.sh
-@@ -91,7 +91,7 @@ rm -rf "$OUT/parser" && cp -R "$SRC/extensions/parser/parser" "$OUT/parser"
+@@ -92,7 +92,7 @@ rm -rf "$OUT/parser" && cp -R "$SRC/extensions/parser/parser" "$OUT/parser"
  for u in highlight rexxcheck fencedcode; do
    if [[ -f "$BUILD/bin/$u.rex" ]]; then cp "$BUILD/bin/$u.rex" "$OUT/"; fi
  done
@@ -50,10 +44,10 @@ index fe58d28..1e6b55c 100755
  launcher() {   # launcher NAME [rexx.js option]
    cat > "$OUT/$1" <<SH
 diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index c22b11f..e0c1be3 100755
+index 23ca7e6..4810161 100755
 --- a/wasm/build-web.sh
 +++ b/wasm/build-web.sh
-@@ -86,6 +86,8 @@ for u in highlight rexxcheck fencedcode; do
+@@ -87,6 +87,8 @@ for u in highlight rexxcheck fencedcode; do
  done
  # JDOR's classes; BSF.CLS (also as bsf.cls) lets BSF4ooRexx's JDOR programs run unchanged
  PRELOAD+=("--preload-file" "$SRC/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
@@ -62,239 +56,6 @@ index c22b11f..e0c1be3 100755
            "--preload-file" "$SRC/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
            "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
            "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
-diff --git a/wasm/tests/fetch-server.py b/wasm/tests/fetch-server.py
-new file mode 100644
-index 0000000..1d84ec7
---- /dev/null
-+++ b/wasm/tests/fetch-server.py
-@@ -0,0 +1,36 @@
-+# ADDRESS FETCH test server (wasm/tests/fetch.rex): python3 fetch-server.py PORT
-+import sys, time, json
-+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-+class H(BaseHTTPRequestHandler):
-+    def log_message(self, *a): pass
-+    def send(self, code, body, ctype="text/plain", extra=()):
-+        b = body if isinstance(body, bytes) else body.encode()
-+        self.send_response(code); self.send_header("Content-Type", ctype)
-+        self.send_header("Content-Length", str(len(b))); self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Access-Control-Expose-Headers", "X-Answer")
-+        for k, v in extra: self.send_header(k, v)
-+        self.end_headers()
-+        if self.command != "HEAD":
-+            try: self.wfile.write(b)
-+            except (BrokenPipeError, ConnectionResetError): pass   # the client gave up (TIMEOUT)
-+    def route(self):
-+        n = int(self.headers.get("Content-Length") or 0)
-+        body = self.rfile.read(n).decode() if n else ""
-+        p = self.path
-+        if p == "/data.json":
-+            self.send(200, json.dumps({"items": [{"name": "uno"}, {"name": "dos", "tags": ["a", "b"]}],
-+                "count": 2, "ok": True, "none": None, "Mixed Case": "yes"}), "application/json", [("X-Answer", "42")])
-+        elif p == "/text": self.send(200, "l1\r\nl2\r\n")
-+        elif p == "/echo": self.send(200, self.command + "|" + (self.headers.get("X-Test") or "-") + "|" + body)
-+        elif p == "/ctype": self.send(200, (self.headers.get("Content-Type") or "-") + "|" + body)
-+        elif p == "/slow": time.sleep(3); self.send(200, "late")
-+        elif p == "/bin": self.send(200, bytes(range(256)), "application/octet-stream")
-+        else: self.send(404, "not here")
-+    def do_OPTIONS(self):
-+        self.send_response(204)
-+        for k, v in (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Headers", "*"),
-+                     ("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE"),
-+                     ("Access-Control-Expose-Headers", "X-Answer")):
-+            self.send_header(k, v)
-+        self.end_headers()
-+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = route
-+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
-diff --git a/wasm/tests/fetch.rex b/wasm/tests/fetch.rex
-new file mode 100644
-index 0000000..35a39a6
---- /dev/null
-+++ b/wasm/tests/fetch.rex
-@@ -0,0 +1,143 @@
-+/* fetch.rex: tests of ADDRESS FETCH (wasm/web/fetch.cls), Node and browser.  */
-+/* Needs the server wasm/tests/fetch-server.py:                              */
-+/*   python3 fetch-server.py 8123 &  rexx fetch.rex http://127.0.0.1:8123     */
-+/* Prints one line per check; exits 1 if any fails.                          */
-+parse arg base
-+if base == "" then base = "http://127.0.0.1:8123"
-+.local~ok = 0; .local~bad = 0
-+address fetch
-+
-+address fetch "GET" base"/data.json" with output stem body.
-+call check "GET: RC 0, body to WITH OUTPUT", rc == 0 & body.0 == 1 & body.1~pos('"count"') > 0
-+"GET" base"/data.json INTO page"
-+call check "GET INTO var: the body", rc == 0 & page~pos('"count"') > 0
-+"GET INTO page2" base"/data.json"
-+call check "INTO anywhere: before the URL", rc == 0 & page2 == page
-+"STATUS INTO s";           call check "STATUS INTO", rc == 0 & s == 200
-+"JSON INTO data"
-+call check "JSON INTO: a Directory", rc == 0 & data~isA(.Directory) & data["count"] == 2
-+call check "JSON INTO: arrays are Arrays", data["items"]~isA(.Array) & data["items"][2]["name"] == "dos"
-+call check "JSON INTO: booleans and null", data["ok"] == .json~true & data["none"] == .nil & data~hasIndex("none")
-+"JSON items.2.name INTO v";   call check "JSON path INTO, 1-based index", v == "dos"
-+"JSON items.2.tags.1 INTO v"; call check "JSON nested array", v == "a"
-+"JSON items INTO v";          call check "JSON path INTO: an Array", v~isA(.Array) & v~items == 2
-+"JSON 'Mixed Case' INTO v";   call check "JSON quoted path, case kept", v == "yes"
-+"JSON ok INTO v";             call check "JSON true: .JsonBoolean", v == .json~true
-+names = ""
-+do item over data["items"]; names = names item["name"]; end
-+call check "DO OVER a JSON array", names == " uno dos"
-+address fetch "JSON items.2.name" with output stem o.
-+call check "JSON without INTO: to WITH OUTPUT", o.0 == 1 & o.1 == "dos"
-+address fetch "JSON items.2" with output stem o.
-+call check "JSON without INTO: objects as JSON text", o.1 == '{"name":"dos","tags":["a","b"]}'
-+address fetch "JSON none" with output stem o.
-+call check "JSON without INTO: null", o.1 == "null"
-+"HEADERS X-Answer INTO v";   call check "HEADERS name INTO", v == 42
-+"HEADERS X-Nothing INTO v";  call check "HEADERS absent name: empty", rc == 0 & v == ""
-+"HEADERS INTO h"
-+call check "HEADERS INTO: a StringTable", h~isA(.StringTable) & h["x-answer"] == 42
-+address fetch "HEADERS" with output stem h.
-+found = 0
-+do i = 1 to h.0; if h.i~caselessPos("x-answer: 42") == 1 then found = 1; end
-+call check "HEADERS to WITH OUTPUT", found
-+"HEADERS INTO h."
-+found = 0
-+do i = 1 to h.0; if h.i~caselessPos("x-answer: 42") == 1 then found = 1; end
-+call check "HEADERS INTO stem", found
-+
-+address fetch "GET" base"/text" with output stem t.
-+call check "CRLF body: lines without CR", t.0 == 2 & t.1 == "l1" & t.2 == "l2"
-+t.9 = "stale"
-+"GET" base"/text INTO t."
-+call check "GET INTO stem: lines, stem dropped first", t.0 == 2 & t.2 == "l2" & t.9 == "T.9"
-+
-+in.1 = "line one"; in.2 = "line two"; in.0 = 2
-+"HEADER X-Test hello"
-+address fetch "POST" base"/echo" with input stem in. output stem e.
-+call check "POST: WITH INPUT body, request header", e.1 == "POST|hello|line one" & e.2 == "line two"
-+"HEADER X-Test"
-+address fetch "PUT" base"/echo" with input stem in. output stem e.
-+call check "PUT; HEADER name drops it", e.1 == "PUT|-|line one"
-+"HEADER X-Test 'two words'"
-+"POST" base"/echo 'a body' INTO e"
-+call check "POST quoted body; quoted header value", e == "POST|two words|a body"
-+msg = "from a variable"
-+"PATCH" base"/echo FROM msg INTO e"
-+call check "PATCH FROM var", e == "PATCH|two words|from a variable"
-+"HEADER RESET"
-+d = .directory~new; d["name"] = "Ana"; d["n"] = 3
-+"POST" base"/ctype JSON FROM d INTO e"
-+call check "POST JSON FROM: json.cls text, Content-Type", e == 'application/json|{"n":3,"name":"Ana"}'
-+"HEADER Content-Type 'application/vnd.x+json'"
-+"POST" base"/ctype JSON FROM d INTO e"
-+call check "POST JSON FROM: a HEADER Content-Type wins", e~left(23) == "application/vnd.x+json|"
-+"HEADER RESET"
-+address fetch "DELETE" base"/echo" with output stem e.
-+call check "DELETE; HEADER RESET", e.1 == "DELETE|-|"
-+"POST" base"/ctype INTO e JSON FROM d"
-+call check "INTO anywhere: before JSON FROM", e == 'application/json|{"n":3,"name":"Ana"}'
-+"POST" base"/echo 'INTO' INTO e"
-+call check "a quoted INTO is a word, not a keyword", e == "POST|-|INTO"
-+
-+call on error name onError
-+errorRc = ""
-+address fetch "GET" base"/nope" with output stem n.
-+call check "404: RC and ERROR", rc == 404 & errorRc == 404 & n.1 == "not here"
-+
-+errorRc = ""
-+address fetch "JSON x" with error stem err.
-+call check "JSON on a non-JSON body: RC 2, ERROR", rc == 2 & errorRc == 2 & err.1~pos("not JSON") > 0
-+"GET" base"/data.json"
-+errorRc = ""
-+address fetch "JSON items.7.name" with error stem err.
-+call check "JSON missing path: RC 1, ERROR, a message", rc == 1 & errorRc == 1 & err.1~pos("items.7") > 0
-+call off error
-+
-+call on failure name onFailure
-+failureRc = ""
-+address fetch "GET http://127.0.0.1:1/x" with error stem err.
-+call check "network error: RC -1, FAILURE, reason", rc == -1 & failureRc == -1 & err.0 == 1
-+"TIMEOUT 0.5"
-+address fetch "GET" base"/slow" with error stem err.
-+call check "TIMEOUT", rc == -1 & err.0 == 1
-+"TIMEOUT 0"
-+address fetch "FROB x" with error stem err.
-+call check "unknown command: RC -3, FAILURE", rc == -3 & err.1~pos("FROB") > 0
-+address fetch '"GET HEAD" x' with error stem err.
-+call check "a quoted verb with blanks is one word: unknown", rc == -3 & err.1~pos("GET HEAD") > 0
-+address fetch "GET" base"/x extra" with error stem err.
-+call check "extra words: RC -3", rc == -3 & err.1~pos("extra") > 0
-+address fetch 'GET "unclosed' with error stem err.
-+call check "quote not closed: RC -3", rc == -3 & err.1~pos("not closed") > 0
-+address fetch "STATUS INTO a INTO b" with error stem err.
-+call check "two INTO: RC -3", rc == -3
-+drop nothing
-+address fetch "POST" base"/echo FROM nothing" with error stem err.
-+call check "FROM an unset variable: RC -3", rc == -3
-+call off failure
-+
-+file = "fetch-test.bin"
-+do
-+  "SAVE" base"/bin" file
-+  data = charin(file, 1, 300); call stream file, "c", "close"
-+  call check "SAVE: bytes to a file", rc == 0 & data == xrange("00"x, "ff"x)
-+finally
-+  call SysFileDelete file
-+end
-+address fetch "HEAD" base"/data.json" with output stem hd.
-+call check "HEAD: no body", rc == 0 & hd.0 == 0
-+
-+say
-+say .ok "passed," .bad "failed"
-+exit .bad > 0
-+
-+onError:   errorRc = rc; return
-+onFailure: failureRc = rc; return
-+
-+check: procedure
-+  use arg name, ok
-+  if ok then do; .local~ok += 1; say "ok   " name; end
-+  else do; .local~bad += 1; say "FAIL " name; end
-+  return
-+
-+::requires "fetch.cls"
-diff --git a/wasm/tests/qualify-node-cli.sh b/wasm/tests/qualify-node-cli.sh
-index 18f5532..0024da5 100755
---- a/wasm/tests/qualify-node-cli.sh
-+++ b/wasm/tests/qualify-node-cli.sh
-@@ -505,6 +505,13 @@ check "JavaScript objects: the RexxAPI while JavaScript waits for a handler" '^s
- check "a logic error ends the process with a non-zero status" '^Logic error: cannot locate startup image' '^status=[1-9]' -- \
-   "mkdir noimg && cp '$NB/rexx.js' '$NB/rexx.wasm' noimg/ && cd noimg && PATH=/usr/bin:/bin '$(command -v node)' rexx.js -e 'say 1'; echo status=\$?"
- 
-+# --- ADDRESS FETCH (wasm/web/fetch.cls over .CommandHandler and js.cls), portable test
-+"$TIMEOUT" 120 python3 "$(cd "$(dirname "$0")" && pwd)/fetch-server.py" 50125 >/dev/null 2>&1 &
-+FETCH_SRV=$!; sleep 0.5
-+check "ADDRESS FETCH: requests, JSON, headers, errors, SAVE" '^45 passed, 0 failed$' '!^FAIL ' -- \
-+  "$X '$(cd "$(dirname "$0")" && pwd)/fetch.rex' http://127.0.0.1:50125"
-+kill $FETCH_SRV 2>/dev/null
-+
- echo
- if (( ${#FAILED[@]} )); then
-   echo "QUALIFICATION FAIL (${#FAILED[@]}): ${FAILED[*]}"
-diff --git a/wasm/tests/web-api.py b/wasm/tests/web-api.py
-index df328c9..d580419 100755
---- a/wasm/tests/web-api.py
-+++ b/wasm/tests/web-api.py
-@@ -67,6 +67,9 @@ class H(SimpleHTTPRequestHandler):
- ThreadingHTTPServer(('127.0.0.1',8001),H).serve_forever()
- """])
- import atexit; atexit.register(srv.terminate)
-+# ADDRESS FETCH's test server (another origin: CORS as on the web)
-+fsrv = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetch-server.py"), "8124"])
-+atexit.register(fsrv.terminate)
- time.sleep(0.7)
- 
- CASES = [
-@@ -259,6 +262,9 @@ CASES = [
-                    'catch failure; say "FAILURE" rc; end\n'
-                    '::requires "jdor.cls"\n::class Mine subclass CommandHandler\n::method command\n  return "mine"', {},
-      lambda r: r["out"] == "30 40 3\n100 100\nmine\n100 100\nmine\nFAILURE 30\n"),
-+  # ADDRESS FETCH (wasm/web/fetch.cls over .CommandHandler and js.cls): the portable test
-+  ("fetch", open(f"{SRC}/wasm/tests/fetch.rex").read(), {"js": {"worker": True}, "args": ["http://127.0.0.1:8124"]},
-+     lambda r: "45 passed, 0 failed" in r["out"] and r["rc"] == 0),
-   # .JSObject: JavaScript objects as Rexx objects (wasm/web-js.cpp, wasm/js-bridge.js, wasm/web/js.cls)
-   ("js not granted", 'say .js~Math~max(1, 2)\n::requires "js.cls"', {},
-      lambda r: "did not grant the worker realm" in r["errmsg"] and r["rc"] != 0),
 diff --git a/wasm/web/commandwords.cls b/wasm/web/commandwords.cls
 new file mode 100644
 index 0000000..84327b4

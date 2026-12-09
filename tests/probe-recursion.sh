@@ -11,7 +11,7 @@ if [[ $MODE != node ]]; then
   # same servers as probe-browser.sh, started here if not running
   cp "$HERE/t.html" "$BIN/"
   if ! (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null; then
-    python3 "${OOREXX:-$ORX_WASM_WORK/oorexx}/wasm/tests/http_isolated.py" "$BIN" >/dev/null 2>&1 & pids+=($!); sleep 1
+    python3 "$HERE/wasm/http_isolated.py" "$BIN" >/dev/null 2>&1 & pids+=($!); sleep 1
   fi
 fi
 pat='depth [0-9]+|trapped[^|]*|parsed[^|]*|Error 11 [^|]*|RangeError[^|]*|HANG|exited rc=-?[0-9]+'

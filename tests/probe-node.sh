@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Probes for behaviour NOT covered by wasm/tests/qualify-node.sh.
+# Probes for behaviour NOT covered by tests/wasm/qualify-node.sh.
 # Usage: probe-node.sh /path/to/build-wasm/bin
 BIN=${1:?usage: probe-node.sh /path/to/bin}
 cd "$BIN"

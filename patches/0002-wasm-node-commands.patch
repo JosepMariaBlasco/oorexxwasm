@@ -23,27 +23,40 @@ command-line ooRexx that sees the host file system and environment
   as natively, instead of ending the Node process: node-pre.js calls
   orxWasmSignal();
 - samples/rexxtry.rex copied next to rexx (`rexx rexxtry`);
-- wasm/tests/qualify-node-cli.sh: qualification of the Node command-line
+- the port's tests/wasm/qualify-node-cli.sh: qualification of the Node command-line
   build, with assertions.
 ---
+ CMake-build-readme.txt                        |   5 +-
  cmake/wasm-emscripten.cmake                   |   8 +-
  .../emscripten/SysProcessEmscripten.cpp       |  30 ++++
  .../emscripten/SysProcessEmscripten.hpp       |  25 +++
  common/platform/node/SysProcessNode.cpp       |  33 ++++
  .../platform/node/SystemCommandsNode.cpp      | 157 ++++++++++++++++++
- wasm/README.md                                |  31 +++-
- wasm/build-node.sh                            |  93 +++++++++++
- wasm/build-wasm.sh                            |   4 +-
+ wasm/build-node.sh                            |  94 +++++++++++
  wasm/node-pre.js                              | 101 +++++++++++
- wasm/tests/qualify-node-cli.sh                | 133 +++++++++++++++
- 10 files changed, 609 insertions(+), 6 deletions(-)
+ 8 files changed, 449 insertions(+), 4 deletions(-)
  create mode 100644 common/platform/emscripten/SysProcessEmscripten.hpp
  create mode 100644 common/platform/node/SysProcessNode.cpp
  create mode 100644 interpreter/platform/node/SystemCommandsNode.cpp
  create mode 100755 wasm/build-node.sh
  create mode 100644 wasm/node-pre.js
- create mode 100755 wasm/tests/qualify-node-cli.sh
 
+diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
+index 00155d1..0bc8213 100644
+--- a/CMake-build-readme.txt
++++ b/CMake-build-readme.txt
+@@ -159,7 +159,10 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
+ 
+      emcmake cmake -C /ooRexx/source/location/cmake/wasm-emscripten-6.0.12-cache.cmake \
+          -DCMAKE_BUILD_TYPE=Release -DORX_ENABLE_IPO=OFF /ooRexx/source/location
+-     cmake --build . --target rexx_exe
++     cmake --build . --target rexx_exe class_files
++
++   (class_files: the .cls files of the extensions and the support files of
++   the samples, which the test suite expects in the bin subdirectory).
+ 
+    The bin subdirectory then has rexx.js and rexx.wasm, the interpreter,
+    rexx.data, the files it finds in its own file system (the image and the
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
 index b49ddab..3c86aeb 100644
 --- a/cmake/wasm-emscripten.cmake
@@ -349,68 +362,12 @@ index 0000000..0fccc45
 +{
 +    wasmNodeCommandResultCopy(which, buf);
 +}
-diff --git a/wasm/README.md b/wasm/README.md
-index 081e293..01ca9f1 100644
---- a/wasm/README.md
-+++ b/wasm/README.md
-@@ -43,7 +43,8 @@ sources in the `platform/emscripten` (Node and the browsers) and
-   is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
-   name and version;
- * no curses / orxncurses;
--* no child process spawning from ADDRESS handlers;
-+* external commands: under Node run as host processes (`child_process`); in
-+  the browser they fail closed (RC 127);
- * no external rxapi daemon: the API server (external data queues, function
-   and subcom registration, macrospace) is linked in and reached through an
-   in-process transport (`rexxapi/common/platform/unix/SysLoopbackConnection`);
-@@ -122,6 +123,32 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
- finite select timeout/readiness, nonblocking EINPROGRESS completion,
- connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
- 
-+## Node command-line build (`wasm/build-node.sh`)
-+
-+`wasm/build-node.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
-+`BUILD_DIR/bin-node` as a Node-only command-line ooRexx (`-sNODERAWFS=1
-+-sENVIRONMENT=node`, `wasm/node-pre.js`): it sees the host file system and
-+the host environment variables, and ADDRESS commands run as host processes
-+(`child_process.spawnSync` on the interpreter thread, so concurrent Rexx
-+threads can run commands; ADDRESS ... WITH redirection is supported).
-+`bin-node/rexx` and `bin-node/rexxc` are launchers; `rexxc` is a multi-call
-+entry of the same `rexx.js`
-+(`utilities/rexx/platform/hosted/rexxc-main.cpp`).  Error numbers seen by
-+Rexx programs (RC of CD, stream `ERROR:n`, SysMkDir, ...) are the Linux ones,
-+not the WASI ones of the Emscripten libc (`HOST_ERRNO`).
-+Next to `rexx.js` are the portable extension classes and the Rexx Parser
-+(`parser.cls`, its `parser/` directory, and its utilities `highlight.rex`,
-+`rexxcheck.rex` and `fencedcode.rex`), as in a native installation's bin
-+directory.
-+Ctrl-C (SIGINT), SIGTERM and SIGHUP raise HALT in the running program, as
-+natively, instead of ending the Node process: `wasm/node-pre.js` catches them
-+on the JS main thread and calls `orxWasmSignal()`, which does what the native
-+signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
-+SIGQUIT (Ctrl-\) still ends the process.
-+
-+    ./wasm/build-node.sh /tmp/oorexx-wasm-build
-+    ./wasm/tests/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
-+
- ## Browser status
- 
- The generated `rexx.js/rexx.wasm/rexx.data` target `node,web,worker`. A pthread
-@@ -141,7 +168,7 @@ browser; see the limits below).
- * UDP/datagram semantics are not qualified.
- * Native TCP servers need a WebSocket-facing endpoint/proxy; a real WebSocket
-   server can be addressed directly.
--* ADDRESS commands requiring an OS child process fail closed (RC 127).
-+* Browser: ADDRESS commands requiring an OS child process fail closed (RC 127).
- * Maximum recursion depth is set by the JS engine's native stack (internal
-   CALL / internal function calls / method calls): Node about 7,100 / 5,400 /
-   4,000; browser workers about 900 / 700 / 500 in Chromium, 1,300 / 900 / 700
 diff --git a/wasm/build-node.sh b/wasm/build-node.sh
 new file mode 100755
-index 0000000..bed11e2
+index 0000000..82aa481
 --- /dev/null
 +++ b/wasm/build-node.sh
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,94 @@
 +#!/usr/bin/env bash
 +#/*----------------------------------------------------------------------------*/
 +#/*                                                                            */
@@ -453,7 +410,8 @@ index 0000000..bed11e2
 +# environment variables and external commands as host processes.
 +#
 +# Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
-+#   (BUILD_DIR: a build made by wasm/build-wasm.sh; EM_CONFIG from it)
++#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
++#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
 +#   EXTRA_LDFLAGS="--profiling-funcs" wasm/build-node.sh ...  (wasm function names)
 +# Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
 +#   rexx, rexxc (shell scripts running node rexx.js)
@@ -504,21 +462,6 @@ index 0000000..bed11e2
 +  launcher $tool --orx-wasm-$tool
 +done
 +ls -l "$OUT" | awk 'NR>1 && $9 !~ /\.cls$/ {print $5, $9}'
-diff --git a/wasm/build-wasm.sh b/wasm/build-wasm.sh
-index 6d8aec7..fb9d3f9 100755
---- a/wasm/build-wasm.sh
-+++ b/wasm/build-wasm.sh
-@@ -72,7 +72,9 @@ emcmake cmake -S "$SRC" -B "$BUILD" \
-   -C "$SRC/cmake/wasm-emscripten-6.0.12-cache.cmake" \
-   -DCMAKE_BUILD_TYPE=Release \
-   -DORX_ENABLE_IPO=OFF
--cmake --build "$BUILD" --target rexx_exe -j"${JOBS:-4}"
-+# class_files: the .cls of the extensions and the samples support files
-+# (complex.cls, pipe.cls, jabberwocky.txt, ...) the test suite expects
-+cmake --build "$BUILD" --target rexx_exe class_files -j"${JOBS:-4}"
- 
- echo
- echo "WASM runtime built in $BUILD/bin"
 diff --git a/wasm/node-pre.js b/wasm/node-pre.js
 new file mode 100644
 index 0000000..b5eef88
@@ -626,142 +569,3 @@ index 0000000..b5eef88
 +    return origRead(stream, buffer, offset, length, position);
 +  };
 +}]);
-diff --git a/wasm/tests/qualify-node-cli.sh b/wasm/tests/qualify-node-cli.sh
-new file mode 100755
-index 0000000..0c6c433
---- /dev/null
-+++ b/wasm/tests/qualify-node-cli.sh
-@@ -0,0 +1,133 @@
-+#!/usr/bin/env bash
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+# Qualification of the Node command-line build (wasm/build-node.sh), with
-+# assertions: exit status 0 and "QUALIFICATION PASS" only if every check
-+# passes; otherwise "QUALIFICATION FAIL (n): ..." and exit status 1.
-+#
-+# Usage: wasm/tests/qualify-node-cli.sh BIN_NODE
-+#   BIN_NODE: the output directory of wasm/build-node.sh (with the rexx,
-+#   rexxc, rxqueue and rxsubcom launchers), e.g. /tmp/oorexx-wasm-build/bin-node
-+# Needs node and python3.  Uses the TCP/UDP ports 50110-50119 on 127.0.0.1.
-+set -uo pipefail
-+NB=$(cd "${1:?usage: qualify-node-cli.sh BIN_NODE}" && pwd)
-+[[ -x $NB/rexx ]] || { echo "no $NB/rexx (run wasm/build-node.sh)" >&2; exit 2; }
-+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-+# GNU timeout (Linux coreutils); on macOS Homebrew's coreutils also has gtimeout
-+TIMEOUT=$(command -v timeout || command -v gtimeout) || { echo 'qualification needs GNU timeout (macOS: brew install coreutils)' >&2; exit 2; }
-+export NB
-+X="\"$NB/rexx\""
-+PASSED=0; FAILED=()
-+
-+# check TITLE REGEX... -- SHELL-SNIPPET
-+# Runs the snippet (bash, in a scratch directory, 90 s timeout) and prints
-+# its output; every REGEX must match some line of the output (stdout+stderr)
-+# and the exit status must be 0.  A REGEX starting with '!' must match no line.
-+check() {
-+  local title=$1; shift
-+  local pats=() p miss=() out rc
-+  while [[ $1 != -- ]]; do pats+=("$1"); shift; done; shift
-+  out=$(cd "$T" && "$TIMEOUT" 90 bash -c "$1" 2>&1); rc=$?
-+  for p in "${pats[@]}"; do
-+    if [[ $p == !* ]]; then grep -Eq -- "${p:1}" <<<"$out" && miss+=("no /${p:1}/")
-+    else grep -Eq -- "$p" <<<"$out" || miss+=("/$p/"); fi
-+  done
-+  (( rc == 0 )) || miss+=("exit status $rc")
-+  if (( ${#miss[@]} )); then
-+    FAILED+=("$title"); printf 'FAIL  %s\n      expected: %s\n' "$title" "${miss[*]}"
-+    tail -n 8 <<<"$out" | sed 's/^/      | /'
-+  else
-+    PASSED=$((PASSED+1)); printf 'ok    %s\n' "$title"
-+  fi
-+}
-+
-+# --- host files, environment, external commands, rexxc
-+cat > "$T/cmds.rex" <<'EOF'
-+'echo hi'; say 'rc='rc
-+address system 'exit 3'; say 'rc='rc
-+address system 'printf "a\nb\n"' with output stem o.; say 'stem='o.0 o.2
-+EOF
-+check "host files + environment" '^hola$' '^env=xyz$' -- \
-+  "QTEST_VAR=xyz $X -e 'call lineout \"$T/h.txt\",\"hola\"; call lineout \"$T/h.txt\"; say linein(\"$T/h.txt\"); say \"env=\"value(\"QTEST_VAR\",,\"ENVIRONMENT\")' && test -f '$T/h.txt'"
-+check "external commands: output, rc, ADDRESS WITH" '^hi$' '^rc=0$' '^rc=3$' '^stem=2 b$' -- "$X cmds.rex"
-+check "host errno values (stream ERROR:2)" '^ERROR:2$' -- \
-+  "$X -e 'say stream(\"$T/no/such/dir/x\", \"c\", \"open read\")'"
-+# --- LINES() / CHARS() on the host's stdin (ioctl FIONREAD answered in node-pre.js)
-+printf 'uno\ndos\ntres\n' > "$T/in3.txt"
-+check "LINES() on stdin: terminal-less, empty, pipe, file, loop" '^devnull=0$' '^empty=0$' '^pipe=1$' '^file=1 chars=13$' '^loop=3$' -- \
-+  "printf 'devnull='; $X -e 'say lines()' </dev/null; printf 'empty='; true | $X -e 'say lines()'; printf 'pipe='; cat in3.txt | $X -e 'say lines()'; printf 'file='; $X -e 'say lines() \"chars=\"chars()' < in3.txt; printf 'loop='; cat in3.txt | $X -e 'n = 0; do while lines() > 0; parse pull l; n = n + 1; end; say n'"
-+check "rexxtry next to rexx (rexx rexxtry)" '^42$' -- "cd / && printf 'say 6*7\\nexit\\n' | $X rexxtry"
-+check ".RexxInfo~executable" "^$NB/rexx\$" -- "$X -e 'say .RexxInfo~executable'"
-+check "rexxc compile + run" '^compiled ok$' -- \
-+  "echo 'say \"compiled ok\"' > c.rex && \"$NB/rexxc\" c.rex c.rxc >/dev/null && $X c.rxc"
-+# --- SIGINT, SIGTERM: a HALT, as natively (node-pre.js, orxWasmSignal());
-+# each program writes the file named by its argument once it runs
-+cat > "$T/halt1.rex" <<'EOF'
-+signal on halt name halted
-+call time 'R'
-+call lineout arg(1), 'ready'; call lineout arg(1)
-+call SysSleep 30
-+say 'not halted'
-+exit 1
-+halted:
-+  say 'HALT result='result 'quick=' || (time('E') < 10)
-+  exit 0
-+EOF
-+cat > "$T/halt2.rex" <<'EOF'
-+call lineout arg(1), 'ready'; call lineout arg(1)
-+do forever; nop; end
-+EOF
-+sig() {  # sig SIGNAL PROGRAM: runs it, sends it SIGNAL once it runs, waits
-+  rm -f "$T/ready"; "$NB/rexx" "$T/$2" "$T/ready" & local p=$!
-+  while [[ ! -s $T/ready ]]; do sleep 0.1; done
-+  kill -$1 $p; wait $p
-+}
-+export -f sig; export T
-+check "SIGINT and SIGTERM raise HALT, which ends a SysSleep at once" '^HALT result=4 quick=1$' '^term: HALT result=4 quick=1$' -- \
-+  "sig INT halt1.rex; printf 'term: '; sig TERM halt1.rex"
-+check "an untrapped HALT ends the program (Error 4); SIGQUIT still ends the process" \
-+  '^Error 4\.1: +Program interrupted with HALT condition\.$' '^status=252$' '^quit=131$' -- \
-+  "sig INT halt2.rex; echo status=\$?; sig QUIT halt2.rex; echo quit=\$?"
-+
-+
-+
-+echo
-+if (( ${#FAILED[@]} )); then
-+  echo "QUALIFICATION FAIL (${#FAILED[@]}): ${FAILED[*]}"
-+  exit 1
-+fi
-+echo "QUALIFICATION PASS ($PASSED checks)"
