@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Sun, 4 Oct 2026 12:06:15 +0200
-Subject: [PATCH 03/12] WebAssembly port, Node: RexxAPI shared between
+Subject: [PATCH 02/11] WebAssembly port, Node: RexxAPI shared between
  processes
 
 Under Node the API server runs as a daemon (rexx.js --orx-wasm-rxapi,

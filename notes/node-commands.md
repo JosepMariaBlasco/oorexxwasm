@@ -1,13 +1,14 @@
 # External commands under Node
 
-*Written 04/10/2026; describes what is now patch 0002 of the current series
-(`patches/0002-wasm-node-commands.patch`; it was 0002 until 01/11/2026, when
+*Written 04/10/2026; describes what is now patch 0001 of the current series
+(`patches/0001-wasm-node-commands.patch`; it was 0002 until 01/11/2026, when
 the errno mapping, `rexxc`, `orxWasmSignal()` and the C side of commands
 moved to 0001, the layer common to every WebAssembly build, and the
 JavaScript side became the host functions of `SysWasmHost.hpp`; 0003 from
-then until 09/12/2026, when that layer went into trunk, r13881).*
+then until 09/12/2026, when that layer went into trunk, r13881; 0002 until
+r13890, when Emscripten's base runtime did too).*
 
-The changes described here are part of the generic layer (trunk r13881) and patch 0002 (the stdin
+The changes described here are part of the generic layer (trunk r13881) and patch 0001 (the stdin
 `LINES()`/`CHARS()` and `rexxtry` parts of that patch are not covered in this
 note). A native build of the same tree compiles and gives the same results as
 before on the affected test groups (ADDRESS, OPTIONS, STREAM, Stream,
@@ -121,8 +122,8 @@ The 23 groups that still failed at that point:
 | listening sockets (SockListen EOPNOTSUPP) | socketClass (9 F), samples/scclient, scserver, sfclient, sfserver — the last four were "ok" before only because the sample was never launched |
 | timing-flaky (also native under load) | TRACE |
 
-The RexxAPI groups are addressed by patch 0003 (see `node-rxapi.md`) and
-the socket groups by patch 0004 (see `node-sockets.md`).
+The RexxAPI groups are addressed by patch 0002 (see `node-rxapi.md`) and
+the socket groups by patch 0003 (see `node-sockets.md`).
 
 ## 7. Minor native observation
 

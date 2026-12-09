@@ -6,7 +6,7 @@
 # not run there) or REVIEW (what differs).  Nothing is compiled; a few
 # minutes per platform.
 #
-#   gh workflow run native-unchanged.yml -f rev=13881 -f main_patch=patches -f count=1
+#   gh workflow run native-unchanged.yml -f rev=13890 -f main_patch=patches -f count=1
 name: native-unchanged
 
 on:

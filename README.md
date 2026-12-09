@@ -31,23 +31,22 @@ the series is cut as the work needs.
 
 ## The patch series
 
-Applied in order on top of ooRexx SVN trunk **r13881** (the minimum)
+Applied in order on top of ooRexx SVN trunk **r13890** (the minimum)
 (`https://svn.code.sf.net/p/oorexx/code-0/main/trunk`):
 
 | Patch | What it adds |
 |---|---|
-| 0001 | Emscripten: the WASM build (`cmake/wasm-emscripten.cmake`, CMake cache; `scripts/build-wasm.sh` here) and the base runtime: threads as pthreads, stack checks, the clock, the user, rxsock over WebSockets, MEMFS |
-| 0002 | Node command line: external commands as host processes, `.RexxInfo` paths, signals, stdin `LINES()`, `rexxtry` |
-| 0003 | Node: the RexxAPI (queues, registrations, macrospace) shared between processes through a daemon, like native `rxapi` |
-| 0004 | Node: real TCP/UDP sockets and DNS |
-| 0005 | The browser runtime: `wasm/web/ooRexx.js`, one Web Worker per run, interactive stdin, output streams marked as plain / trace / error |
-| 0006 | Build variants with the test suite's native libraries linked in (`wasm/build-test.sh`), so the API test groups run under Node and in the browsers |
-| 0007 | `.JSObject`: JavaScript objects from Rexx (the worker's and the page's), events, Rexx objects in JavaScript, Rexx from the page |
-| 0008 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
-| 0009 | `ADDRESS JDOR`: Rony G. Flatscher's JDOR drawing commands on the browser's canvas (an example environment) |
-| 0010 | `ADDRESS FETCH`: HTTP from Rexx commands (an example environment) |
-| 0011 | `ADDRESS DOM`: building and driving the page from Rexx commands (an example environment) |
-| 0012 | Command environments written in JavaScript: `.JSCommandHandler`, a JavaScript function as one of the interpreter's `.CommandHandler`s |
+| 0001 | Node command line: external commands as host processes, `.RexxInfo` paths, signals, stdin `LINES()`, `rexxtry` |
+| 0002 | Node: the RexxAPI (queues, registrations, macrospace) shared between processes through a daemon, like native `rxapi` |
+| 0003 | Node: real TCP/UDP sockets and DNS |
+| 0004 | The browser runtime: `wasm/web/ooRexx.js`, one Web Worker per run, interactive stdin, output streams marked as plain / trace / error |
+| 0005 | Build variants with the test suite's native libraries linked in (`wasm/build-test.sh`), so the API test groups run under Node and in the browsers |
+| 0006 | `.JSObject`: JavaScript objects from Rexx (the worker's and the page's), events, Rexx objects in JavaScript, Rexx from the page |
+| 0007 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
+| 0008 | `ADDRESS JDOR`: Rony G. Flatscher's JDOR drawing commands on the browser's canvas (an example environment) |
+| 0009 | `ADDRESS FETCH`: HTTP from Rexx commands (an example environment) |
+| 0010 | `ADDRESS DOM`: building and driving the page from Rexx commands (an example environment) |
+| 0011 | Command environments written in JavaScript: `.JSCommandHandler`, a JavaScript function as one of the interpreter's `.CommandHandler`s |
 
 What every WebAssembly build needs, Emscripten or WASI (`ORX_WASM`), is in
 ooRexx itself since trunk r13881: static libraries, the RexxAPI in-process,
@@ -63,21 +62,25 @@ for the file names, the command shell and the RexxAPI daemon), and it has
 what a Windows host answers too. A WASI build needs nothing from this
 series (ooRexx on the JVM,
 [`oorexxjava`](https://github.com/JosepMariaBlasco/oorexxjava), adds what is
-WASI's alone). The series is Emscripten's; its
+WASI's alone). Emscripten's build and base runtime (threads as pthreads,
+the native stack check, the clock, the user, rxsock over WebSockets, MEMFS;
+how to build: item 5 of `CMake-build-readme.txt`) are in ooRexx too, since
+trunk r13890. The series is the rest of Emscripten's port; its
 platform code is in `platform/emscripten` (what Node and the browsers
-share) and `platform/node`, and `platform/unix` has none of it. 0001–0008
+share) and `platform/node`, and `platform/unix` has none of it. 0001–0007
 are the port and `.JSObject`, which
 [`docs/ooRexx-WASM-and-JavaScript.md`](docs/ooRexx-WASM-and-JavaScript.md)
-specifies. 0009, 0010 and 0011 are example command environments built on
-them; 0010 and 0011 are written in Rexx on the interpreter's own command
+specifies. 0008, 0009 and 0010 are example command environments built on
+them; 0009 and 0010 are written in Rexx on the interpreter's own command
 environments written in Rexx (`.CommandHandler`, since trunk r13288:
 [RFE #882](https://sourceforge.net/p/oorexx/feature-requests/882/)), and
-0012 makes JavaScript functions command environments of the same kind, as
+0011 makes JavaScript functions command environments of the same kind, as
 `.JSObject`'s specification describes. (Until r13288 the series carried
 that mechanism as a patch of its own, `cmdhandler`; the core's version
 replaced it. Until 01/11/2026 the first two patches were one, and from
-then until 09/12/2026 the series began with the generic layer, 0001, so
-that every patch had a number one higher than now.) The
+then until 09/12/2026 the series began with the generic layer, so that
+every patch had a number two higher than now; until r13890 (09/12/2026) it
+began with Emscripten's build and base runtime, one higher.) The
 patches are in git format and apply with `svn patch` or `git am`;
 `patches/SHA256SUMS` lists their hashes.
 
@@ -95,7 +98,7 @@ and installs a build. Everything goes into the directory that contains your
 clone (`$ORX_WASM_WORK`, overridable), next to it:
 
 ```
-oorexx/        ooRexx trunk r13881 + patches
+oorexx/        ooRexx trunk r13890 + patches
 build-wasm/    bin/ (Node and browser, MEMFS), bin-node/ (Node CLI), bin-web/ (pages)
 saved-build/   the prebuilt binaries it downloaded
 emsdk/         Emscripten, only when compiling
@@ -152,7 +155,9 @@ interpreter) runs with `tests/run-suite.sh` under Node and with
 with the test suite's native libraries (`build-wasm/bin-node-test`,
 `bin-web-test`, from `wasm/build-test.sh`: the API test groups need them).
 Results on
-r13881 (test/trunk r13881),
+r13881 with the series as it was then (test/trunk r13881; r13890 with
+today's series is the same code but for trunk's own changes since,
+the fix of bug #2210 and ooSockets),
 443 test groups (all in GitHub Actions; native is the same patched tree):
 
 | | groups passing |

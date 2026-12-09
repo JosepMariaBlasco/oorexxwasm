@@ -1,10 +1,11 @@
 # Provenance of the patches
 
-## Tom Dyer's dev1 patch (now in trunk and inside 0001)
+## Tom Dyer's dev1 patch (now in trunk)
 
 The port started from Tom Dyer's "dev1" patch. It lives on in the generic layer
 (`0001-wasm-generic-layer.patch` until 09/12/2026, in trunk since r13881)
-and in `0001-wasm-emscripten-build-and-base-runtime.patch` (0002 until
+and in Emscripten's build and base runtime
+(`0001-wasm-emscripten-build-and-base-runtime.patch` until r13890, 0002 until
 09/12/2026; the two were one patch,
 `0001-wasm-build-and-base-runtime.patch`, until 01/11/2026): about four
 fifths of its code lines (measured 04/10/2026). Its QUALIFICATION.md and evidence log were not
