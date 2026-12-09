@@ -20,11 +20,11 @@ sessions by pid).  qualify-node-cli.sh checks queues across processes.
  CMake-build-readme.txt                        |   2 +-
  CMakeLists.txt                                |   6 +-
  cmake/wasm-emscripten.cmake                   |   9 +-
- .../emscripten/SysProcessEmscripten.cpp       |  30 +
- .../platform/node/SysNodeConnection.cpp       | 895 ++++++++++++++++++
- .../platform/node/SysNodeConnection.hpp       |  89 ++
- utilities/rexx/platform/hosted/RexxTools.cpp  |  11 +
- 7 files changed, 1036 insertions(+), 6 deletions(-)
+ common/platform/node/SysProcessNode.cpp       |  32 +
+ .../platform/node/SysNodeConnection.cpp       | 891 ++++++++++++++++++
+ .../platform/node/SysNodeConnection.hpp       |  86 ++
+ utilities/rexx/platform/hosted/RexxTools.cpp  |   8 +
+ 7 files changed, 1028 insertions(+), 6 deletions(-)
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.cpp
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
@@ -99,19 +99,30 @@ index a719c36..3bd4b53 100644
    if (ORX_NODE_TOOL STREQUAL "rexx")
      set(ORX_NODE_OPTION "")
    else ()
-diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index fea076b..c473f65 100644
---- a/common/platform/emscripten/SysProcessEmscripten.cpp
-+++ b/common/platform/emscripten/SysProcessEmscripten.cpp
-@@ -54,6 +54,36 @@ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
+diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
+index 2561b8e..7f22d12 100644
+--- a/common/platform/node/SysProcessNode.cpp
++++ b/common/platform/node/SysProcessNode.cpp
+@@ -17,6 +17,7 @@
+ #include "SysWasmHost.hpp"
+ #include <emscripten.h>
+ #include <string.h>
++#include <unistd.h>
+ 
+ /**
+  * The host function for .RexxInfo~executable (SysWasmHost.hpp): the `rexx`
+@@ -31,3 +32,34 @@ extern "C" int orxWasmExecutablePath(char *buf, int size)
+     strcat(buf, "rexx");
+     return 1;
  }
- 
- 
++
++
 +/*
-+ * WASM: getpid()/getppid() return Emscripten's constants (42/41).  Under
-+ * Node use the real process ids: the rxapi daemon keys sessions by pid, so
-+ * all WASM processes would otherwise share one session; SysQueryProcess and
-+ * friends report them too.  These override weak definitions in libc.
++ * getpid()/getppid(): Emscripten's runtime answers constants (42/41).  Under
++ * Node they are the real process ids: the RexxAPI daemon keys sessions by
++ * pid, so all the processes would otherwise share one session;
++ * SysQueryProcess and friends report them too.  Anywhere else, the
++ * constants.  These override weak definitions in Emscripten's libc.
 + */
 +EM_JS(int, wasmProcessId, (int parent), {
 +    if (typeof process === 'object' && process.versions && process.versions.node)
@@ -135,17 +146,12 @@ index fea076b..c473f65 100644
 +{
 +    return (pid_t)wasmProcessId(1);
 +}
-+
-+
- /**
-  * What runs this module: 1 Node (anything that says it is Node, as Deno and
-  * Bun do), 2 a browser (a page or a worker), 0 something else.
 diff --git a/rexxapi/common/platform/node/SysNodeConnection.cpp b/rexxapi/common/platform/node/SysNodeConnection.cpp
 new file mode 100644
-index 0000000..92ff4fa
+index 0000000..ccd812d
 --- /dev/null
 +++ b/rexxapi/common/platform/node/SysNodeConnection.cpp
-@@ -0,0 +1,895 @@
+@@ -0,0 +1,891 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -171,7 +177,7 @@ index 0000000..92ff4fa
 +/* Sockets live on an I/O thread of their own: a pthread that stays in its   */
 +/* event loop (Node's net is asynchronous and needs one).  Not the JS main   */
 +/* thread: that one may be busy waiting for a Rexx thread (a synchronous     */
-+/* JavaScript handler, wasm/web-js.cpp), and the Rexx thread may be waiting  */
++/* JavaScript handler of .JSObject), and the Rexx thread may be waiting      */
 +/* for rxapi (a queue, the macrospace lookup of any external call), whose    */
 +/* reply would then never arrive.  The I/O thread is started at the first   */
 +/* operation, or earlier by the JavaScript bridge (orxNetIoStart), as it     */
@@ -193,8 +199,6 @@ index 0000000..92ff4fa
 +/* daemon cannot be reached, the in-process server is used as before.         */
 +/*                                                                            */
 +/*----------------------------------------------------------------------------*/
-+
-+#if defined(__EMSCRIPTEN__)
 +
 +#include "SysNodeConnection.hpp"
 +#include "SysHostApiDaemon.hpp"
@@ -1039,14 +1043,12 @@ index 0000000..92ff4fa
 +    static NodeApiDaemon daemon;
 +    return &daemon;
 +}
-+
-+#endif
 diff --git a/rexxapi/common/platform/node/SysNodeConnection.hpp b/rexxapi/common/platform/node/SysNodeConnection.hpp
 new file mode 100644
-index 0000000..79186a0
+index 0000000..5f585d6
 --- /dev/null
 +++ b/rexxapi/common/platform/node/SysNodeConnection.hpp
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,86 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -1069,8 +1071,6 @@ index 0000000..79186a0
 +
 +#ifndef SysNodeConnection_Included
 +#define SysNodeConnection_Included
-+
-+#if defined(__EMSCRIPTEN__)
 +
 +#include <stddef.h>
 +#include <stdlib.h>
@@ -1135,33 +1135,29 @@ index 0000000..79186a0
 +int orxWasmRxapiMain();
 +
 +#endif
-+#endif
 diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
-index 77ccf6d..c97d6b9 100644
+index 77ccf6d..b658d1d 100644
 --- a/utilities/rexx/platform/hosted/RexxTools.cpp
 +++ b/utilities/rexx/platform/hosted/RexxTools.cpp
-@@ -21,6 +21,10 @@ int orxWasmRexxcMain(int argc, char **argv);
+@@ -21,6 +21,9 @@ int orxWasmRexxcMain(int argc, char **argv);
  int orxWasmRxqueueMain(int argc, char **argv);
  int orxWasmRxsubcomMain(int argc, char **argv, char **envp);
  extern char **environ;
-+#if defined(__EMSCRIPTEN__)
-+// the WASM rxapi daemon under Node (rexxapi/common/platform/node/SysNodeConnection.cpp)
-+int orxWasmRxapiMain();
-+#endif
++// the host's RexxAPI daemon, run as a process of its own: rexx --orx-wasm-rxapi
++// (SysHostApiDaemon.hpp); a weak symbol, NULL where the host has no daemon
++int orxWasmRxapiMain() __attribute__((weak));
  // more tools a particular build links in (wasm/build-test.sh: the test
  // suite's rexxinstance); a weak symbol, NULL in the builds that have none.
  // Returns true, with the tool's return code in *rc, if it knows the tool.
-@@ -57,6 +61,13 @@ bool orxWasmTool(int argc, char **argv, int *rc)
+@@ -57,6 +60,11 @@ bool orxWasmTool(int argc, char **argv, int *rc)
              *rc = orxWasmRxsubcomMain(argc - 1, argv + 1, environ);
              return true;
          }
-+#if defined(__EMSCRIPTEN__)
-+        if (strcmp(tool, "rxapi") == 0)
++        if (strcmp(tool, "rxapi") == 0 && orxWasmRxapiMain != NULL)
 +        {
 +            *rc = orxWasmRxapiMain();
 +            return true;
 +        }
-+#endif
          if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, rc))
          {
              return true;

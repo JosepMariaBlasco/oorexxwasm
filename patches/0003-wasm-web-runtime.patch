@@ -54,7 +54,7 @@ onInput}) -> {write, close, stop, done}.
  create mode 100644 wasm/web/ooRexx.js
 
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index c473f65..a66febf 100644
+index fea076b..40e4e19 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
 +++ b/common/platform/emscripten/SysProcessEmscripten.cpp
 @@ -50,7 +50,22 @@ EM_JS(int, wasmScriptDirectory, (char *buf, int size), {

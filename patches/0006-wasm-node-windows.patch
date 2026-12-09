@@ -103,7 +103,7 @@ index 1b5b003..663c46a 100644
 +  configure_file(platform/node/launcher.cmd.in ${ORX_NODE_DIR}/${ORX_NODE_TOOL}.cmd @ONLY NEWLINE_STYLE CRLF)
  endforeach ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index a66febf..6a03314 100644
+index 40e4e19..f93e0eb 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
 +++ b/common/platform/emscripten/SysProcessEmscripten.cpp
 @@ -33,13 +33,21 @@
@@ -133,7 +133,7 @@ index a66febf..6a03314 100644
  });
  
 diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
-index 2561b8e..928da9f 100644
+index 7f22d12..2aaa241 100644
 --- a/common/platform/node/SysProcessNode.cpp
 +++ b/common/platform/node/SysProcessNode.cpp
 @@ -9,10 +9,11 @@
@@ -150,7 +150,7 @@ index 2561b8e..928da9f 100644
  #include "SysProcessEmscripten.hpp"
  #include "SysWasmHost.hpp"
  #include <emscripten.h>
-@@ -24,10 +25,83 @@
+@@ -25,15 +26,88 @@
   */
  extern "C" int orxWasmExecutablePath(char *buf, int size)
  {
@@ -164,8 +164,8 @@ index 2561b8e..928da9f 100644
 +    strcat(buf, nodeWindowsHost() ? "rexx.cmd" : "rexx");
      return 1;
  }
-+
-+
+ 
+ 
 +EM_JS(int, wasmWindowsHost, (void), {
 +    return (typeof process === 'object' && process.versions && process.versions.node &&
 +            process.platform === 'win32') ? 1 : 0;
@@ -236,6 +236,11 @@ index 2561b8e..928da9f 100644
 +{
 +    return nodeWindowsHost() ? 0 : 1;
 +}
++
++
+ /*
+  * getpid()/getppid(): Emscripten's runtime answers constants (42/41).  Under
+  * Node they are the real process ids: the RexxAPI daemon keys sessions by
 diff --git a/common/platform/node/SysProcessNode.hpp b/common/platform/node/SysProcessNode.hpp
 new file mode 100644
 index 0000000..7327b7c
@@ -539,10 +544,10 @@ index 0000000..d93f379
 +set "REXX_PATH=%~dp0;%REXX_PATH%"
 +node "%~dp0rexx.js" @ORX_NODE_OPTION@%*
 diff --git a/rexxapi/common/platform/node/SysNodeConnection.cpp b/rexxapi/common/platform/node/SysNodeConnection.cpp
-index 92ff4fa..26d983e 100644
+index ccd812d..e15c3ba 100644
 --- a/rexxapi/common/platform/node/SysNodeConnection.cpp
 +++ b/rexxapi/common/platform/node/SysNodeConnection.cpp
-@@ -272,6 +272,10 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -270,6 +270,10 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
          {
              var path = UTF8ToString(i32()[p + 2]);
              var lock = path + '.lock';
@@ -553,7 +558,7 @@ index 92ff4fa..26d983e 100644
              var listen = function() {
                  // single daemon per service: a lock file holding our pid
                  try
-@@ -307,7 +311,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -305,7 +309,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
                      try { fs.writeFileSync(lock, String(process.pid), { mode: 0o600 }); }
                      catch (e4) { done(-1); return; }
                  }
@@ -562,7 +567,7 @@ index 92ff4fa..26d983e 100644
                  var srv = { server: null, pending: [], waiter: null, path: path, lock: lock };
                  var server = net.createServer(function(sock) {
                      var sid = addSocket(sock);
-@@ -320,6 +324,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -318,6 +322,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
                      done(-1);
                  });
                  server.listen(path, function() {
@@ -570,7 +575,7 @@ index 92ff4fa..26d983e 100644
                      try { fs.chmodSync(path, 0o600); } catch (e) {}
                      var ino = 0;
                      try { ino = fs.statSync(path).ino; } catch (e) {}
-@@ -364,7 +369,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -362,7 +367,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
              {
                  st.servers.delete(id);
                  try { srv.server.close(); } catch (e) {}
@@ -579,7 +584,7 @@ index 92ff4fa..26d983e 100644
                  try { fs.unlinkSync(srv.lock); } catch (e) {}
                  if (srv.waiter) { var w = srv.waiter; srv.waiter = null; w(-1); }
              }
-@@ -386,7 +391,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
+@@ -384,7 +389,7 @@ EM_JS(void, orxNetStart, (em_proxying_ctx *ctx, void *op), {
                  }
                  var child = mod('child_process').spawn(process.execPath,
                      [script, '--orx-wasm-rxapi'],
@@ -588,7 +593,7 @@ index 92ff4fa..26d983e 100644
                  if (typeof err === 'number') fs.closeSync(err);
                  child.on('error', function() {});
                  child.unref();
-@@ -572,6 +577,13 @@ EM_JS(int, orxNetServiceName, (char *buf, int size, int ver, int rel, int mod),
+@@ -570,6 +575,13 @@ EM_JS(int, orxNetServiceName, (char *buf, int size, int ver, int rel, int mod),
      var user;
      try { user = os.userInfo().username; } catch (e) { user = String(process.getuid ? process.getuid() : 0); }
      var name = dir + '/.ooRexx-' + ver + '.' + rel + '.' + mod + '-wasm-' + user + '.service';
