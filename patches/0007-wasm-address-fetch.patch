@@ -31,7 +31,7 @@ qualify-node-cli.sh and web-api.py.  Not part of the posted RFE.
  create mode 100644 wasm/web/fetch.cls
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 663c46a..89f782b 100644
+index 158c72a..7bb12bb 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -135,7 +135,9 @@ set(orx_node_files

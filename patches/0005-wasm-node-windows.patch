@@ -73,7 +73,7 @@ index 7bab334..9a38ac8 100644
  
       cmake --build . --target rexx_node
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 1b5b003..663c46a 100644
+index 305435c..158c72a 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -13,6 +13,7 @@ target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEm

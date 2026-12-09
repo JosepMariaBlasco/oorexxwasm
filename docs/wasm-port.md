@@ -175,12 +175,13 @@ while that thread waits for a Rexx thread.
 Sockets are real host sockets (NODERAWSOCKETS: TCP and UDP over
 `node:net`/`node:dgram`), so RxSock talks to any TCP peer and listening
 sockets work (bind/listen/accept, servers in other processes or threads).
-`wasm/node-sockets-pre.js` completes the backend where RxSock needs it
+`common/platform/node/node-sockets-pre.js` completes the backend where RxSock needs it
 (`SO_RCVTIMEO`/`SO_SNDTIMEO` and options Node cannot apply are remembered and
 reported back).  Host names are resolved by the host (`dns.lookup`, so
 `/etc/hosts` and the system resolver; reverse names with `getnameinfo`), the
 host name and interface address come from `node:os`
-(`orxNodeResolve` in `wasm/node-resolve.js`, used by RxSock).
+(`orxNodeResolve` in `extensions/rxsock/platform/emscripten/node-resolve.js`,
+used by RxSock through `RxSockEmscripten.cpp`).
 
     cmake --build /tmp/oorexx-wasm-build --target rexx_node
     ./tests/wasm/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node

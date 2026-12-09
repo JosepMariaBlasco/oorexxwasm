@@ -7,8 +7,11 @@ until r13914).*
 
 Files: `extensions/rxsock/rxsockfn.cpp` (since 09/12/2026 the code described
 below lives in `extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp`,
-which rxsockfn.cpp calls), `wasm/node-sockets-pre.js` (new),
-`wasm/node-resolve.js` (was `wasm/emscripten-dns-proxy.js`), `CMakeLists.txt`
+which rxsockfn.cpp calls), `wasm/node-sockets-pre.js` (new; since
+09/12/2026 `common/platform/node/node-sockets-pre.js`),
+`wasm/node-resolve.js` (was `wasm/emscripten-dns-proxy.js`; since
+09/12/2026 `extensions/rxsock/platform/emscripten/node-resolve.js`, and
+SockGetHostId asks it through `wasmGetHostId()`), `CMakeLists.txt`
 (now `cmake/wasm-emscripten.cmake`), `wasm/build-node.sh` (now the target
 `rexx_node`),
 `docs/wasm-port.md`, `tests/wasm/qualify-node-cli.sh`. The target
