@@ -8,8 +8,9 @@ Files: `extensions/rxsock/rxsockfn.cpp` (since 09/12/2026 the code described
 below lives in `extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp`,
 which rxsockfn.cpp calls), `wasm/node-sockets-pre.js` (new),
 `wasm/node-resolve.js` (was `wasm/emscripten-dns-proxy.js`), `CMakeLists.txt`
-(now `cmake/wasm-emscripten.cmake`), `wasm/build-node.sh`,
-`docs/wasm-port.md`, `tests/wasm/qualify-node-cli.sh`. `wasm/build-node.sh`
+(now `cmake/wasm-emscripten.cmake`), `wasm/build-node.sh` (now the target
+`rexx_node`),
+`docs/wasm-port.md`, `tests/wasm/qualify-node-cli.sh`. The target
 links the Node CLI (`bin-node`) with real sockets.
 
 ## Starting point

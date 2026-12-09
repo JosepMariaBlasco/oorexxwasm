@@ -13,21 +13,34 @@ processes, as natively.  The data path writes to the socket fd directly
 and reads through a receive ring, without round trips to the JS main
 thread.  ORX_WASM_RXAPI=inprocess keeps the in-process server; it is also
 the fallback if the daemon cannot be reached.  rxqueue and rxsubcom are
-multi-call tools of the rexx executable (launchers from wasm/build-node.sh);
+multi-call tools of the rexx executable (launchers made by the target rexx_node);
 getpid()/getppid() return the real process ids under Node (the daemon keys
 sessions by pid).  qualify-node-cli.sh checks queues across processes.
 ---
+ CMake-build-readme.txt                        |   2 +-
  CMakeLists.txt                                |   6 +-
- cmake/wasm-emscripten.cmake                   |   7 +-
+ cmake/wasm-emscripten.cmake                   |   9 +-
  .../emscripten/SysProcessEmscripten.cpp       |  30 +
  .../platform/node/SysNodeConnection.cpp       | 895 ++++++++++++++++++
  .../platform/node/SysNodeConnection.hpp       |  89 ++
  utilities/rexx/platform/hosted/RexxTools.cpp  |  11 +
- wasm/build-node.sh                            |   7 +-
- 7 files changed, 1038 insertions(+), 7 deletions(-)
+ 7 files changed, 1036 insertions(+), 6 deletions(-)
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.cpp
  create mode 100644 rexxapi/common/platform/node/SysNodeConnection.hpp
 
+diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
+index 940cd3f..7bab334 100644
+--- a/CMake-build-readme.txt
++++ b/CMake-build-readme.txt
+@@ -175,7 +175,7 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
+    which the threads need.
+ 
+    The Node command line, a rexx that sees the host's files, environment
+-   and processes, with rexxc next to it (launchers
++   and processes, with rexxc, rxqueue and rxsubcom next to it (launchers
+    that run node rexx.js), is a target of its
+    own, in the bin-node subdirectory:
+ 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 28a851f..e7a1701 100644
 --- a/CMakeLists.txt
@@ -46,7 +59,7 @@ index 28a851f..e7a1701 100644
                ${common_rexxapi_sources}
                ${platform_rexxapi_sources}
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 3c86aeb..5602ca1 100644
+index a719c36..3bd4b53 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -4,7 +4,7 @@
@@ -77,6 +90,15 @@ index 3c86aeb..5602ca1 100644
  target_compile_options(rexxapi PRIVATE -pthread ${ORX_WASM_EH})
  
  target_compile_options(rexximage PRIVATE -pthread ${ORX_WASM_EH})
+@@ -122,7 +125,7 @@ add_custom_command(TARGET rexx_node POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser ${ORX_NODE_DIR}/parser)
+ # the launchers: rexx, and the tools of the same rexx.js (rexx.js
+ # --orx-wasm-TOOL, see utilities/rexx/platform/hosted/rexxc-main.cpp)
+-foreach (ORX_NODE_TOOL rexx rexxc)
++foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
+   if (ORX_NODE_TOOL STREQUAL "rexx")
+     set(ORX_NODE_OPTION "")
+   else ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 index fea076b..c473f65 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
@@ -1143,34 +1165,3 @@ index 77ccf6d..c97d6b9 100644
          if (orxWasmExtraTool != NULL && orxWasmExtraTool(tool, argc - 1, argv + 1, rc))
          {
              return true;
-diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 82aa481..dcff28f 100755
---- a/wasm/build-node.sh
-+++ b/wasm/build-node.sh
-@@ -37,14 +37,15 @@
- #/*----------------------------------------------------------------------------*/
- # Relink the WASM runtime (no recompilation of the interpreter) as a
- # Node-only command-line ooRexx: the host file system (NODERAWFS), the host
--# environment variables and external commands as host processes.
-+# environment variables, external commands as host processes and the
-+# RexxAPI daemon shared by all WASM processes.
- #
- # Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
- #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
- #   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
- #   EXTRA_LDFLAGS="--profiling-funcs" wasm/build-node.sh ...  (wasm function names)
- # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
--#   rexx, rexxc (shell scripts running node rexx.js)
-+#   rexx, rexxc, rxqueue, rxsubcom (shell scripts running node rexx.js)
- set -euo pipefail
- SRC=$(cd "$(dirname "$0")/.." && pwd)
- BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-@@ -88,7 +89,7 @@ SH
- }
- launcher rexx
- # multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
--for tool in rexxc; do
-+for tool in rexxc rxqueue rxsubcom; do
-   launcher $tool --orx-wasm-$tool
- done
- ls -l "$OUT" | awk 'NR>1 && $9 !~ /\.cls$/ {print $5, $9}'

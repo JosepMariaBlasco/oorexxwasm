@@ -57,7 +57,7 @@ SysFileXXX, RexxInfo, rexxc).
 
 `utilities/rexx/platform/hosted/rexxc-main.cpp` compiles `RexxCompiler.cpp` into `rexx_exe` with
 `main` renamed; `rexx.cpp` dispatches when `argv[1]` is `--orx-wasm-rexxc`.
-`wasm/build-node.sh` writes a `rexxc` launcher next to `rexx`. No second
+`wasm/build-node.sh` (since 09/12/2026 the target `rexx_node`) writes a `rexxc` launcher next to `rexx`. No second
 1 MB wasm. Compiled programs run with `rexx`; error exits match native.
 
 ## 3. `.RexxInfo~executable` / `~libraryPath`

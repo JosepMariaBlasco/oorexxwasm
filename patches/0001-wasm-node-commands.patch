@@ -4,9 +4,12 @@ Date: Sun, 4 Oct 2026 11:46:28 +0200
 Subject: [PATCH 01/11] WebAssembly port, Node: external commands, host paths,
  signals
 
-wasm/build-node.sh relinks the runtime (no recompilation) as a Node-only
-command-line ooRexx that sees the host file system and environment
-(NODERAWFS, wasm/node-pre.js), with rexx and rexxc launchers.
+The target rexx_node (cmake/wasm-emscripten.cmake; item 5 of
+CMake-build-readme.txt) links rexx_exe's objects again as a Node-only
+command-line ooRexx in bin-node, that sees the host file system and
+environment (NODERAWFS, common/platform/node/node-pre.js), with the
+classes, rexxtry and the Rexx Parser's utilities next to it, and rexx
+and rexxc launchers (from platform/node/launcher.in).
 
 - ADDRESS commands under Node run as host processes (child_process.spawnSync
   on the interpreter thread), with ADDRESS ... WITH redirection: the host
@@ -14,7 +17,7 @@ command-line ooRexx that sees the host file system and environment
   interpreter/platform/node; in the browser they still fail closed;
 - .RexxInfo~executable and ~libraryPath from the location of rexx.js (the
   host functions orxWasmExecutablePath() and orxWasmLibraryDirectory());
-- the class files installed in the build;
+- the class files installed in the build (the target class_files);
 - LINES() / CHARS() on the host's stdin: SysFile::hasData() asks
   ioctl(FIONREAD), which Emscripten answers 0 without writing the count;
   node-pre.js answers it (a file: the bytes left; a terminal, /dev/null:
@@ -22,27 +25,27 @@ command-line ooRexx that sees the host file system and environment
 - SIGINT (Ctrl-C), SIGTERM and SIGHUP raise HALT in the running program,
   as natively, instead of ending the Node process: node-pre.js calls
   orxWasmSignal();
-- samples/rexxtry.rex copied next to rexx (`rexx rexxtry`);
-- the port's tests/wasm/qualify-node-cli.sh: qualification of the Node command-line
-  build, with assertions.
+- samples/rexxtry.rex copied next to rexx (`rexx rexxtry`).
 ---
- CMake-build-readme.txt                        |   5 +-
- cmake/wasm-emscripten.cmake                   |   8 +-
+ CMake-build-readme.txt                        |  13 +-
+ cmake/wasm-emscripten.cmake                   |  70 +++++++-
  .../emscripten/SysProcessEmscripten.cpp       |  30 ++++
  .../emscripten/SysProcessEmscripten.hpp       |  25 +++
+ common/platform/hosted/SysThreadHosted.cpp    |   2 +-
  common/platform/node/SysProcessNode.cpp       |  33 ++++
+ common/platform/node/node-pre.js              | 102 ++++++++++++
+ .../hosted/SystemInterpreterHosted.cpp        |   2 +-
  .../platform/node/SystemCommandsNode.cpp      | 157 ++++++++++++++++++
- wasm/build-node.sh                            |  94 +++++++++++
- wasm/node-pre.js                              | 101 +++++++++++
- 8 files changed, 449 insertions(+), 4 deletions(-)
+ platform/node/launcher.in                     |   4 +
+ 10 files changed, 432 insertions(+), 6 deletions(-)
  create mode 100644 common/platform/emscripten/SysProcessEmscripten.hpp
  create mode 100644 common/platform/node/SysProcessNode.cpp
+ create mode 100644 common/platform/node/node-pre.js
  create mode 100644 interpreter/platform/node/SystemCommandsNode.cpp
- create mode 100755 wasm/build-node.sh
- create mode 100644 wasm/node-pre.js
+ create mode 100644 platform/node/launcher.in
 
 diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
-index 00155d1..0bc8213 100644
+index 00155d1..940cd3f 100644
 --- a/CMake-build-readme.txt
 +++ b/CMake-build-readme.txt
 @@ -159,7 +159,10 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
@@ -57,8 +60,20 @@ index 00155d1..0bc8213 100644
  
     The bin subdirectory then has rexx.js and rexx.wasm, the interpreter,
     rexx.data, the files it finds in its own file system (the image and the
+@@ -170,3 +173,11 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
+    The same rexx.js runs in a web browser, on a worker: the page must be
+    served cross-origin isolated (COOP: same-origin, COEP: require-corp),
+    which the threads need.
++
++   The Node command line, a rexx that sees the host's files, environment
++   and processes, with rexxc next to it (launchers
++   that run node rexx.js), is a target of its
++   own, in the bin-node subdirectory:
++
++     cmake --build . --target rexx_node
++     bin-node/rexx program.rex
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index b49ddab..3c86aeb 100644
+index b49ddab..a719c36 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -4,14 +4,16 @@
@@ -81,6 +96,72 @@ index b49ddab..3c86aeb 100644
  
  # native WebAssembly exceptions, the standardized ones (exnref): the legacy
  # encoding is deprecated (Firefox warns).  WebKit's wasm interpreter before
+@@ -68,3 +70,65 @@ target_link_options(rexx_exe PRIVATE
+ if (ORX_WASM_SYSTEM_PACKAGES)
+   target_sources(rexx PRIVATE ${build_extensions_rxsock_dir}/platform/emscripten/RxSockEmscripten.cpp)
+ endif ()
++
++# The Node command line (bin-node): rexx, and the tools of the same
++# rexx.js, that see the host's files (NODERAWFS), environment and processes
++# (common/platform/node/node-pre.js), next to the classes, rexxtry and the
++# Rexx Parser's utilities, as a native installation has them.  rexx_exe
++# linked again, without its file system image: its sources, libraries and
++# options, the same objects.
++set(ORX_NODE_DIR ${CMAKE_BINARY_DIR}/bin-node)
++get_target_property(orx_node_sources rexx_exe SOURCES)
++add_executable(rexx_node ${orx_node_sources})
++set_target_properties(rexx_node PROPERTIES OUTPUT_NAME rexx RUNTIME_OUTPUT_DIRECTORY ${ORX_NODE_DIR})
++foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES)
++  get_target_property(orx_value rexx_exe ${orx_property})
++  if (orx_value)
++    set_target_properties(rexx_node PROPERTIES ${orx_property} "${orx_value}")
++  endif ()
++endforeach ()
++get_target_property(orx_node_link rexx_exe LINK_OPTIONS)
++list(FILTER orx_node_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=|^-sFORCE_FILESYSTEM=")
++target_link_options(rexx_node PRIVATE ${orx_node_link} -sNODERAWFS=1 -sENVIRONMENT=node
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-pre.js")
++add_dependencies(rexx_node rexx_img)
++set(orx_node_files
++    ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img
++    # rexxtry, as native installs have it next to rexx (rexx rexxtry)
++    ${CMAKE_CURRENT_SOURCE_DIR}/samples/rexxtry.rex
++    # the portable extension classes (::REQUIRES finds them next to rexx.img
++    # via PATH): not the Windows ones, not ncurses (no native library here)
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/mime.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/smtp.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxftp/rxftp.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxregexp/rxregexp.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/json/json.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/yaml/yaml.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/logicalwrapper/logicalwrapper.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/csvStream/csvStream.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/dateparser/dateparser.cls
++    # the Rexx Parser (parser.cls and its parser/ directory, below)
++    ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser.cls
++    # and its utilities, as a native installation has them in its bin
++    # directory
++    ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex
++    ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
++    ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex)
++add_custom_command(TARGET rexx_node POST_BUILD
++    COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
++    COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
++    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser ${ORX_NODE_DIR}/parser)
++# the launchers: rexx, and the tools of the same rexx.js (rexx.js
++# --orx-wasm-TOOL, see utilities/rexx/platform/hosted/rexxc-main.cpp)
++foreach (ORX_NODE_TOOL rexx rexxc)
++  if (ORX_NODE_TOOL STREQUAL "rexx")
++    set(ORX_NODE_OPTION "")
++  else ()
++    set(ORX_NODE_OPTION "--orx-wasm-${ORX_NODE_TOOL} ")
++  endif ()
++  configure_file(platform/node/launcher.in ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} @ONLY)
++  file(COPY ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} DESTINATION ${ORX_NODE_DIR}
++       FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
++endforeach ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 index f30e4f2..fea076b 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
@@ -160,6 +241,19 @@ index 0000000..a695c06
 +}
 +
 +#endif
+diff --git a/common/platform/hosted/SysThreadHosted.cpp b/common/platform/hosted/SysThreadHosted.cpp
+index e77c15a..fc2b5b4 100644
+--- a/common/platform/hosted/SysThreadHosted.cpp
++++ b/common/platform/hosted/SysThreadHosted.cpp
+@@ -20,7 +20,7 @@
+ 
+ // WebAssembly has no signals: the host turns SIGINT, SIGTERM and SIGHUP into
+ // a HALT itself (orxWasmSignal(), SystemInterpreter.cpp; under Node,
+-// wasm/node-pre.js).
++// common/platform/node/node-pre.js).
+ // Natively such a signal also ends a nanosleep() with EINTR, so that SysSleep
+ // returns at once; here hostLongSleep() waits on this counter instead, and
+ // interruptSleeps() wakes every sleeper.
 diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
 new file mode 100644
 index 0000000..2561b8e
@@ -199,6 +293,127 @@ index 0000000..2561b8e
 +    strcat(buf, "rexx");
 +    return 1;
 +}
+diff --git a/common/platform/node/node-pre.js b/common/platform/node/node-pre.js
+new file mode 100644
+index 0000000..9867321
+--- /dev/null
++++ b/common/platform/node/node-pre.js
+@@ -0,0 +1,102 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++// Pre-js of the Node command line (the target rexx_node,
++// cmake/wasm-emscripten.cmake).
++
++// SIGINT (Ctrl-C), SIGTERM and SIGHUP become a HALT in the running program,
++// as natively (signalHandler() in SystemInterpreter.cpp), instead of Node's
++// default, which ends the process: orxWasmSignal() posts the HALT.  As
++// natively, they never end the process once the runtime is up (SIGQUIT,
++// Ctrl-\, still does); before that, Node's default.  Only for rexx itself:
++// rexxc, rxqueue, rxsubcom and the rxapi daemon (--orx-wasm-*) keep Node's
++// default.
++if (!ENVIRONMENT_IS_PTHREAD && !/^--orx-wasm-/.test(process.argv[2] || ''))
++{
++  var orxSignals = { SIGINT: 2, SIGTERM: 15, SIGHUP: 1 };
++  var orxOnSignal = function(name) {
++    if (typeof _orxWasmSignal === 'function' && runtimeInitialized)
++    {
++      _orxWasmSignal(orxSignals[name]);
++      return;
++    }
++    for (var s in orxSignals) process.removeAllListeners(s);
++    process.kill(process.pid, name);
++  };
++  for (var s in orxSignals) process.on(s, orxOnSignal);
++}
++
++Module['preRun'] = (Module['preRun'] || []).concat([function() {
++  // the host environment is the environment of the Rexx process
++  for (var k in process.env) ENV[k] = process.env[k];
++  // LINES()/CHARS() on STDIN: SysFile::hasData() asks ioctl(FIONREAD), which
++  // Emscripten answers 0 (success) without writing the count, so the caller
++  // saw whatever its variable held (LINES() was always 1).  Answer it for the
++  // host's fd 0: a regular file, the bytes left; a terminal, /dev/null or any
++  // other device, 0; a pipe or socket, Node cannot ask without reading, so
++  // the bytes are read ahead (this waits for the writer, where native ooRexx
++  // would answer 0 if it has not written yet) and served to the next reads.
++  var FIONREAD = 0x541B, stdinAhead = null, origIoctl = FS.ioctl, origRead = FS.read;
++  function stdinAvailable(stream) {
++    if (stdinAhead && stdinAhead.length) return stdinAhead.length;
++    var st;
++    try { st = fs.fstatSync(0); } catch (e) { return 0; }
++    if (st.isFile()) return Math.max(0, st.size - stream.position);
++    if (!st.isFIFO() && !st.isSocket()) return 0;
++    var buf = Buffer.alloc(65536), n = 0;
++    try { n = fs.readSync(0, buf, 0, buf.length, null); }
++    catch (e) { if (e.code !== 'EAGAIN' && e.code !== 'EOF') throw e; }
++    stdinAhead = buf.subarray(0, n);
++    return n;
++  }
++  FS.ioctl = function(stream, cmd, arg) {
++    if (cmd === FIONREAD && stream.nfd === 0) {
++      HEAP32[arg >> 2] = stdinAvailable(stream);
++      return 0;
++    }
++    return origIoctl(stream, cmd, arg);
++  };
++  FS.read = function(stream, buffer, offset, length, position) {
++    if (stream.nfd === 0 && stdinAhead && stdinAhead.length && position === undefined) {
++      var n = Math.min(length, stdinAhead.length);
++      buffer.set(stdinAhead.subarray(0, n), offset);
++      stdinAhead = stdinAhead.subarray(n);
++      stream.position += n;
++      return n;
++    }
++    return origRead(stream, buffer, offset, length, position);
++  };
++}]);
+diff --git a/interpreter/platform/hosted/SystemInterpreterHosted.cpp b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
+index 2ffed4f..3a48782 100644
+--- a/interpreter/platform/hosted/SystemInterpreterHosted.cpp
++++ b/interpreter/platform/hosted/SystemInterpreterHosted.cpp
+@@ -28,7 +28,7 @@
+ 
+ /**
+  * WebAssembly has no signals.  The host catches SIGINT, SIGTERM and SIGHUP
+- * (under Node, wasm/node-pre.js, on the JavaScript main thread) and calls this,
++ * (under Node, common/platform/node/node-pre.js, on the JavaScript main thread) and calls this,
+  * which does what signalHandler() does natively: a HALT in every running
+  * activity; and a sleep ends early (EINTR), as nanosleep() would.
+  *
 diff --git a/interpreter/platform/node/SystemCommandsNode.cpp b/interpreter/platform/node/SystemCommandsNode.cpp
 new file mode 100644
 index 0000000..0fccc45
@@ -362,210 +577,13 @@ index 0000000..0fccc45
 +{
 +    wasmNodeCommandResultCopy(which, buf);
 +}
-diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-new file mode 100755
-index 0000000..82aa481
---- /dev/null
-+++ b/wasm/build-node.sh
-@@ -0,0 +1,94 @@
-+#!/usr/bin/env bash
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+# Relink the WASM runtime (no recompilation of the interpreter) as a
-+# Node-only command-line ooRexx: the host file system (NODERAWFS), the host
-+# environment variables and external commands as host processes.
-+#
-+# Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
-+#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
-+#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
-+#   EXTRA_LDFLAGS="--profiling-funcs" wasm/build-node.sh ...  (wasm function names)
-+# Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
-+#   rexx, rexxc (shell scripts running node rexx.js)
-+set -euo pipefail
-+SRC=$(cd "$(dirname "$0")/.." && pwd)
-+BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-+OUT=${2:-$BUILD/bin-node}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-+export EM_CONFIG="$BUILD/.emscripten"
-+
-+cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
-+cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//; s/-sFORCE_FILESYSTEM=1//' <<<"$cmd")
-+cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
-+(cd "$BUILD" && eval "$cmd" -sNODERAWFS=1 -sENVIRONMENT=node \
-+   --pre-js "$SRC/wasm/node-pre.js" ${EXTRA_LDFLAGS:-})
-+cp "$BUILD/bin/rexx.img" "$OUT/"
-+# rexxtry, as native installs have it next to rexx (rexx rexxtry)
-+cp "$SRC/samples/rexxtry.rex" "$OUT/"
-+# the portable extension classes (::REQUIRES finds them next to rexx.img via
-+# PATH), as wasm/build-web.sh: not the Windows ones (ooDialog, OLE, winsystm),
-+# not ncurses (no native library here)
-+for cls in rxsock/socket.cls rxsock/streamsocket.cls rxsock/mime.cls rxsock/smtp.cls \
-+           rxftp/rxftp.cls rxregexp/rxregexp.cls json/json.cls yaml/yaml.cls \
-+           logicalwrapper/logicalwrapper.cls \
-+           csvStream/csvStream.cls dateparser/dateparser.cls; do
-+  cp "$SRC/extensions/$cls" "$OUT/"
-+done
-+# the Rexx Parser and Highlighter: parser.cls and its parser/ directory, and
-+# its utilities (highlight.rex, rexxcheck.rex, fencedcode.rex), as a native
-+# installation has them in its bin directory
-+cp "$SRC/extensions/parser/parser.cls" "$OUT/"
-+rm -rf "$OUT/parser" && cp -R "$SRC/extensions/parser/parser" "$OUT/parser"
-+for u in highlight rexxcheck fencedcode; do
-+  if [[ -f "$BUILD/bin/$u.rex" ]]; then cp "$BUILD/bin/$u.rex" "$OUT/"; fi
-+done
-+
-+launcher() {   # launcher NAME [rexx.js option]
-+  cat > "$OUT/$1" <<SH
-+#!/usr/bin/env bash
-+# ooRexx/WASM $1 (Node, host file system); rexx.img and the classes via PATH
-+DIR=\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)
-+PATH="\$DIR:\$PATH" exec node "\$DIR/rexx.js" ${2:+$2 }"\$@"
-+SH
-+  chmod +x "$OUT/$1"
-+}
-+launcher rexx
-+# multi-call tools of the same rexx.js/rexx.wasm (see utilities/rexx/platform/hosted/rexxc-main.cpp)
-+for tool in rexxc; do
-+  launcher $tool --orx-wasm-$tool
-+done
-+ls -l "$OUT" | awk 'NR>1 && $9 !~ /\.cls$/ {print $5, $9}'
-diff --git a/wasm/node-pre.js b/wasm/node-pre.js
+diff --git a/platform/node/launcher.in b/platform/node/launcher.in
 new file mode 100644
-index 0000000..b5eef88
+index 0000000..50badb9
 --- /dev/null
-+++ b/wasm/node-pre.js
-@@ -0,0 +1,101 @@
-+/*----------------------------------------------------------------------------*/
-+/*                                                                            */
-+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+/*                                                                            */
-+/* This program and the accompanying materials are made available under       */
-+/* the terms of the Common Public License v1.0 which accompanies this         */
-+/* distribution. A copy is also available at the following address:           */
-+/* https://www.oorexx.org/license.html                                        */
-+/*                                                                            */
-+/* Redistribution and use in source and binary forms, with or                 */
-+/* without modification, are permitted provided that the following            */
-+/* conditions are met:                                                        */
-+/*                                                                            */
-+/* Redistributions of source code must retain the above copyright             */
-+/* notice, this list of conditions and the following disclaimer.              */
-+/* Redistributions in binary form must reproduce the above copyright          */
-+/* notice, this list of conditions and the following disclaimer in            */
-+/* the documentation and/or other materials provided with the distribution.   */
-+/*                                                                            */
-+/* Neither the name of Rexx Language Association nor the names                */
-+/* of its contributors may be used to endorse or promote products             */
-+/* derived from this software without specific prior written permission.      */
-+/*                                                                            */
-+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+/*                                                                            */
-+/*----------------------------------------------------------------------------*/
-+// Pre-js of the Node command-line build (wasm/build-node.sh).
-+
-+// SIGINT (Ctrl-C), SIGTERM and SIGHUP become a HALT in the running program,
-+// as natively (signalHandler() in SystemInterpreter.cpp), instead of Node's
-+// default, which ends the process: orxWasmSignal() posts the HALT.  As
-+// natively, they never end the process once the runtime is up (SIGQUIT,
-+// Ctrl-\, still does); before that, Node's default.  Only for rexx itself:
-+// rexxc, rxqueue, rxsubcom and the rxapi daemon (--orx-wasm-*) keep Node's
-+// default.
-+if (!ENVIRONMENT_IS_PTHREAD && !/^--orx-wasm-/.test(process.argv[2] || ''))
-+{
-+  var orxSignals = { SIGINT: 2, SIGTERM: 15, SIGHUP: 1 };
-+  var orxOnSignal = function(name) {
-+    if (typeof _orxWasmSignal === 'function' && runtimeInitialized)
-+    {
-+      _orxWasmSignal(orxSignals[name]);
-+      return;
-+    }
-+    for (var s in orxSignals) process.removeAllListeners(s);
-+    process.kill(process.pid, name);
-+  };
-+  for (var s in orxSignals) process.on(s, orxOnSignal);
-+}
-+
-+Module['preRun'] = (Module['preRun'] || []).concat([function() {
-+  // the host environment is the environment of the Rexx process
-+  for (var k in process.env) ENV[k] = process.env[k];
-+  // LINES()/CHARS() on STDIN: SysFile::hasData() asks ioctl(FIONREAD), which
-+  // Emscripten answers 0 (success) without writing the count, so the caller
-+  // saw whatever its variable held (LINES() was always 1).  Answer it for the
-+  // host's fd 0: a regular file, the bytes left; a terminal, /dev/null or any
-+  // other device, 0; a pipe or socket, Node cannot ask without reading, so
-+  // the bytes are read ahead (this waits for the writer, where native ooRexx
-+  // would answer 0 if it has not written yet) and served to the next reads.
-+  var FIONREAD = 0x541B, stdinAhead = null, origIoctl = FS.ioctl, origRead = FS.read;
-+  function stdinAvailable(stream) {
-+    if (stdinAhead && stdinAhead.length) return stdinAhead.length;
-+    var st;
-+    try { st = fs.fstatSync(0); } catch (e) { return 0; }
-+    if (st.isFile()) return Math.max(0, st.size - stream.position);
-+    if (!st.isFIFO() && !st.isSocket()) return 0;
-+    var buf = Buffer.alloc(65536), n = 0;
-+    try { n = fs.readSync(0, buf, 0, buf.length, null); }
-+    catch (e) { if (e.code !== 'EAGAIN' && e.code !== 'EOF') throw e; }
-+    stdinAhead = buf.subarray(0, n);
-+    return n;
-+  }
-+  FS.ioctl = function(stream, cmd, arg) {
-+    if (cmd === FIONREAD && stream.nfd === 0) {
-+      HEAP32[arg >> 2] = stdinAvailable(stream);
-+      return 0;
-+    }
-+    return origIoctl(stream, cmd, arg);
-+  };
-+  FS.read = function(stream, buffer, offset, length, position) {
-+    if (stream.nfd === 0 && stdinAhead && stdinAhead.length && position === undefined) {
-+      var n = Math.min(length, stdinAhead.length);
-+      buffer.set(stdinAhead.subarray(0, n), offset);
-+      stdinAhead = stdinAhead.subarray(n);
-+      stream.position += n;
-+      return n;
-+    }
-+    return origRead(stream, buffer, offset, length, position);
-+  };
-+}]);
++++ b/platform/node/launcher.in
+@@ -0,0 +1,4 @@
++#!/usr/bin/env bash
++# ooRexx/WASM @ORX_NODE_TOOL@ (Node, host file system); rexx.img and the classes via PATH
++DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
++PATH="$DIR:$PATH" exec node "$DIR/rexx.js" @ORX_NODE_OPTION@"$@"

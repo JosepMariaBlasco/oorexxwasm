@@ -120,7 +120,8 @@ reported as ooRexx bug #2096 and fixed in trunk r13254.
 
 ## 6. Node command-line variant for real scripts / the test suite
 
-A relink script (now `wasm/build-node.sh`, patch 0001) builds, without
+A relink script (`wasm/build-node.sh` until 09/12/2026, now the target
+`rexx_node`, patch 0001) builds, without
 recompilation, a Node-only runtime with NODERAWFS (host files), the host
 environment copied into `ENV`, and a `rexx` launcher. It works around an
 Emscripten 6.0.9 NODERAWFS bug: `FS.fstat()` dereferences `stream.node`, which

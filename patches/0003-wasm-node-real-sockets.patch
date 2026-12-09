@@ -4,7 +4,7 @@ Date: Sun, 11 Oct 2026 11:18:26 +0200
 Subject: [PATCH 03/11] WebAssembly port, Node: real TCP/UDP sockets and name
  resolution
 
-The Node command-line build (wasm/build-node.sh, now with NODERAWSOCKETS)
+The Node command line (the target rexx_node, now with NODERAWSOCKETS)
 gives rxsock real host sockets: listening sockets, UDP, blocking
 accept/recv/recvfrom with SO_RCVTIMEO, socket options
 (wasm/node-sockets-pre.js), and real name resolution through the host
@@ -14,19 +14,18 @@ the WebSocket transport.  qualify-node-cli.sh checks TCP between processes
 and threads, SO_RCVTIMEO, interoperation with a non-Rexx peer, UDP and
 name resolution.
 ---
- cmake/wasm-emscripten.cmake                   |   4 +
+ cmake/wasm-emscripten.cmake                   |   9 +-
  .../platform/emscripten/RxSockEmscripten.cpp  | 128 +++++++++++++++-
  .../platform/emscripten/RxSockEmscripten.hpp  |  14 +-
  extensions/rxsock/rxsockfn.cpp                |  32 +++-
- wasm/build-node.sh                            |  10 +-
  wasm/node-resolve.js                          |  89 +++++++++++
  wasm/node-sockets-pre.js                      | 138 ++++++++++++++++++
- 7 files changed, 400 insertions(+), 15 deletions(-)
+ 6 files changed, 397 insertions(+), 13 deletions(-)
  create mode 100644 wasm/node-resolve.js
  create mode 100644 wasm/node-sockets-pre.js
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 5602ca1..3b99dbd 100644
+index 3bd4b53..a9a7587 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -37,6 +37,8 @@ target_link_options(rexximage PRIVATE
@@ -47,6 +46,18 @@ index 5602ca1..3b99dbd 100644
      -sFORCE_FILESYSTEM=1
      -sEXIT_RUNTIME=1
      -sSTACK_SIZE=8388608
+@@ -92,8 +96,9 @@ foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LI
+ endforeach ()
+ get_target_property(orx_node_link rexx_exe LINK_OPTIONS)
+ list(FILTER orx_node_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=|^-sFORCE_FILESYSTEM=")
+-target_link_options(rexx_node PRIVATE ${orx_node_link} -sNODERAWFS=1 -sENVIRONMENT=node
+-    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-pre.js")
++target_link_options(rexx_node PRIVATE ${orx_node_link} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-pre.js"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/node-sockets-pre.js")
+ add_dependencies(rexx_node rexx_img)
+ set(orx_node_files
+     ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img
 diff --git a/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp b/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp
 index 5a81c64..c4c370e 100644
 --- a/extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp
@@ -299,34 +310,6 @@ index 676997d..55dda7a 100644
  
      // set the errno information
      setErrno(context, rc >= 0);
-diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index dcff28f..87b2562 100755
---- a/wasm/build-node.sh
-+++ b/wasm/build-node.sh
-@@ -37,8 +37,10 @@
- #/*----------------------------------------------------------------------------*/
- # Relink the WASM runtime (no recompilation of the interpreter) as a
- # Node-only command-line ooRexx: the host file system (NODERAWFS), the host
--# environment variables, external commands as host processes and the
--# RexxAPI daemon shared by all WASM processes.
-+# environment variables, external commands as host processes, the RexxAPI
-+# daemon shared by all WASM processes, and real TCP/UDP sockets
-+# (NODERAWSOCKETS: node:net/node:dgram instead of the WebSocket emulation of
-+# the MEMFS build).
- #
- # Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
- #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
-@@ -55,8 +57,8 @@ export EM_CONFIG="$BUILD/.emscripten"
- cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
- cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//; s/-sFORCE_FILESYSTEM=1//' <<<"$cmd")
- cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
--(cd "$BUILD" && eval "$cmd" -sNODERAWFS=1 -sENVIRONMENT=node \
--   --pre-js "$SRC/wasm/node-pre.js" ${EXTRA_LDFLAGS:-})
-+(cd "$BUILD" && eval "$cmd" -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node \
-+   --pre-js "$SRC/wasm/node-pre.js" --pre-js "$SRC/wasm/node-sockets-pre.js" ${EXTRA_LDFLAGS:-})
- cp "$BUILD/bin/rexx.img" "$OUT/"
- # rexxtry, as native installs have it next to rexx (rexx rexxtry)
- cp "$SRC/samples/rexxtry.rex" "$OUT/"
 diff --git a/wasm/node-resolve.js b/wasm/node-resolve.js
 new file mode 100644
 index 0000000..48e4f02

@@ -22,27 +22,29 @@ write, with FAILURE.  Copied into bin-node, preloaded in bin-web.  Test:
 the port's tests/wasm/fetch.rex with fetch-server.py (44 checks), in
 qualify-node-cli.sh and web-api.py.  Not part of the posted RFE.
 ---
- wasm/build-node.sh        |   2 +-
- wasm/build-web.sh         |   2 +
- wasm/web/commandwords.cls | 172 ++++++++++++++++++
- wasm/web/fetch.cls        | 356 ++++++++++++++++++++++++++++++++++++++
- 4 files changed, 531 insertions(+), 1 deletion(-)
+ cmake/wasm-emscripten.cmake |   4 +-
+ wasm/build-web.sh           |   2 +
+ wasm/web/commandwords.cls   | 172 +++++++++++++++++
+ wasm/web/fetch.cls          | 356 ++++++++++++++++++++++++++++++++++++
+ 4 files changed, 533 insertions(+), 1 deletion(-)
  create mode 100644 wasm/web/commandwords.cls
  create mode 100644 wasm/web/fetch.cls
 
-diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 3021722..26f6743 100755
---- a/wasm/build-node.sh
-+++ b/wasm/build-node.sh
-@@ -92,7 +92,7 @@ rm -rf "$OUT/parser" && cp -R "$SRC/extensions/parser/parser" "$OUT/parser"
- for u in highlight rexxcheck fencedcode; do
-   if [[ -f "$BUILD/bin/$u.rex" ]]; then cp "$BUILD/bin/$u.rex" "$OUT/"; fi
- done
--cp "$SRC/wasm/web/js.cls" "$OUT/"
-+cp "$SRC/wasm/web/js.cls" "$SRC/wasm/web/commandwords.cls" "$SRC/wasm/web/fetch.cls" "$OUT/"
- 
- launcher() {   # launcher NAME [rexx.js option]
-   cat > "$OUT/$1" <<SH
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 663c46a..89f782b 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -135,7 +135,9 @@ set(orx_node_files
+     ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
+     ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex
+     # the JavaScript bridge's classes
+-    ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls)
++    ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/commandwords.cls
++    ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/fetch.cls)
+ add_custom_command(TARGET rexx_node POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
+     COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
 diff --git a/wasm/build-web.sh b/wasm/build-web.sh
 index 23ca7e6..4810161 100755
 --- a/wasm/build-web.sh

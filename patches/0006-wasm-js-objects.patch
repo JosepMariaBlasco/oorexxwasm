@@ -155,8 +155,8 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
   at the call and the clause goes on, untrapped it is SYNTAX 4.1).
   js-errors.rex: 50 checks.
 ---
+ cmake/wasm-emscripten.cmake            |   15 +-
  interpreter/package/PackageManager.cpp |   16 +
- wasm/build-node.sh                     |   17 +-
  wasm/build-web.sh                      |   17 +-
  wasm/extra-packages.cpp                |   66 +
  wasm/js-bridge.js                      |  241 +++
@@ -165,13 +165,48 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
  wasm/web/js.cls                        |  797 +++++++++
  wasm/web/ooRexx-worker.js              |   19 +-
  wasm/web/ooRexx.js                     |  217 +++
- 10 files changed, 4570 insertions(+), 9 deletions(-)
+ 10 files changed, 4569 insertions(+), 8 deletions(-)
  create mode 100644 wasm/extra-packages.cpp
  create mode 100644 wasm/js-bridge.js
  create mode 100644 wasm/js-realm.js
  create mode 100644 wasm/web-js.cpp
  create mode 100644 wasm/web/js.cls
 
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index a9a7587..1b5b003 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -96,9 +96,18 @@ foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LI
+ endforeach ()
+ get_target_property(orx_node_link rexx_exe LINK_OPTIONS)
+ list(FILTER orx_node_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=|^-sFORCE_FILESYSTEM=")
++# the JavaScript bridge (package "js", .JSObject) and the list of the extra
++# packages, linked whole after the libraries
++add_library(rexx_node_extra STATIC wasm/web-js.cpp wasm/extra-packages.cpp)
++target_include_directories(rexx_node_extra PRIVATE ${build_api_dir} ${build_api_platform_dir} ${CMAKE_BINARY_DIR})
++target_compile_definitions(rexx_node_extra PRIVATE HAVE_CONFIG_H OPSYS_EMSCRIPTEN)
++target_compile_options(rexx_node_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${ORX_WASM_EH})
++target_link_libraries(rexx_node "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_node_extra>")
+ target_link_options(rexx_node PRIVATE ${orx_node_link} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-pre.js"
+-    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/node-sockets-pre.js")
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/node-sockets-pre.js"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js")
+ add_dependencies(rexx_node rexx_img)
+ set(orx_node_files
+     ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img
+@@ -123,7 +132,9 @@ set(orx_node_files
+     # directory
+     ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex
+     ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
+-    ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex)
++    ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex
++    # the JavaScript bridge's classes
++    ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls)
+ add_custom_command(TARGET rexx_node POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
+     COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
 index f8b9c8d..70bb645 100644
 --- a/interpreter/package/PackageManager.cpp
@@ -206,51 +241,6 @@ index f8b9c8d..70bb645 100644
      }
  #endif
      if (package == NULL)
-diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 473469a..b452ce5 100755
---- a/wasm/build-node.sh
-+++ b/wasm/build-node.sh
-@@ -40,7 +40,8 @@
- # environment variables, external commands as host processes, the RexxAPI
- # daemon shared by all WASM processes, and real TCP/UDP sockets
- # (NODERAWSOCKETS: node:net/node:dgram instead of the WebSocket emulation of
--# the MEMFS build).
-+# the MEMFS build), and JavaScript objects as Rexx objects (js.cls, realm
-+# "node": require() and npm modules from Rexx).
- #
- # Usage: wasm/build-node.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-node]
- #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
-@@ -56,11 +57,20 @@ BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
- OUT=${2:-$BUILD/bin-node}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
- export EM_CONFIG="$BUILD/.emscripten"
- 
-+EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
-+# the JavaScript bridge (package "js", .JSObject, see web/js.cls) and the list
-+# of extra packages; exceptions as in CMakeLists.txt
-+for f in web-js extra-packages; do
-+  "$EMXX" -O3 -std=gnu++11 -pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -DHAVE_CONFIG_H -DOPSYS_EMSCRIPTEN \
-+    -I"$SRC/api" -I"$SRC/api/platform/unix" -I"$BUILD" -c "$SRC/wasm/$f.cpp" -o "$BUILD/$f.o"
-+done
-+
- cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
- cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//; s/-sFORCE_FILESYSTEM=1//' <<<"$cmd")
- cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
--(cd "$BUILD" && eval "$cmd" ${EXTRA_OBJECTS:-} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node \
--   --pre-js "$SRC/wasm/node-pre.js" --pre-js "$SRC/wasm/node-sockets-pre.js" ${EXTRA_LDFLAGS:-})
-+(cd "$BUILD" && eval "$cmd" "$BUILD/web-js.o" "$BUILD/extra-packages.o" ${EXTRA_OBJECTS:-} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node \
-+   --pre-js "$SRC/wasm/node-pre.js" --pre-js "$SRC/wasm/node-sockets-pre.js" \
-+   --pre-js "$SRC/wasm/js-realm.js" --pre-js "$SRC/wasm/js-bridge.js" ${EXTRA_LDFLAGS:-})
- cp "$BUILD/bin/rexx.img" "$OUT/"
- # rexxtry, as native installs have it next to rexx (rexx rexxtry)
- cp "$SRC/samples/rexxtry.rex" "$OUT/"
-@@ -81,6 +91,7 @@ rm -rf "$OUT/parser" && cp -R "$SRC/extensions/parser/parser" "$OUT/parser"
- for u in highlight rexxcheck fencedcode; do
-   if [[ -f "$BUILD/bin/$u.rex" ]]; then cp "$BUILD/bin/$u.rex" "$OUT/"; fi
- done
-+cp "$SRC/wasm/web/js.cls" "$OUT/"
- 
- launcher() {   # launcher NAME [rexx.js option]
-   cat > "$OUT/$1" <<SH
 diff --git a/wasm/build-web.sh b/wasm/build-web.sh
 index 36389c8..3a3846e 100755
 --- a/wasm/build-web.sh

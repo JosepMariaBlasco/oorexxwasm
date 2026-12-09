@@ -136,11 +136,12 @@ connect/send/recv, 5,000-byte partial stream reads, arbitrary binary strings,
 finite select timeout/readiness, nonblocking EINPROGRESS completion,
 connection refusal, DNS/localhost, and the unchanged `.StreamSocket` wrapper.
 
-## Node command-line build (`wasm/build-node.sh`)
+## Node command-line build (the target `rexx_node`)
 
-`wasm/build-node.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
+The target `rexx_node` (`cmake/wasm-emscripten.cmake`; `wasm/build-node.sh`
+until 09/12/2026) links `rexx_exe`'s objects again into
 `BUILD_DIR/bin-node` as a Node-only command-line ooRexx (`-sNODERAWFS=1
--sNODERAWSOCKETS=1 -sENVIRONMENT=node`, `wasm/node-pre.js`): it sees the host
+-sNODERAWSOCKETS=1 -sENVIRONMENT=node`, `common/platform/node/node-pre.js`): it sees the host
 file system and the host environment variables, and ADDRESS commands run as
 host processes (`child_process.spawnSync` on the interpreter thread, so
 concurrent Rexx threads can run commands; ADDRESS ... WITH redirection is
@@ -155,7 +156,7 @@ Next to `rexx.js` are the portable extension classes and the Rexx Parser
 `rexxcheck.rex` and `fencedcode.rex`), as in a native installation's bin
 directory.
 Ctrl-C (SIGINT), SIGTERM and SIGHUP raise HALT in the running program, as
-natively, instead of ending the Node process: `wasm/node-pre.js` catches them
+natively, instead of ending the Node process: `node-pre.js` catches them
 on the JS main thread and calls `orxWasmSignal()`, which does what the native
 signal handler does; a SysSleep in progress ends at once (result 4, EINTR).
 SIGQUIT (Ctrl-\) still ends the process.
@@ -181,7 +182,7 @@ reported back).  Host names are resolved by the host (`dns.lookup`, so
 host name and interface address come from `node:os`
 (`orxNodeResolve` in `wasm/node-resolve.js`, used by RxSock).
 
-    ./wasm/build-node.sh /tmp/oorexx-wasm-build
+    cmake --build /tmp/oorexx-wasm-build --target rexx_node
     ./tests/wasm/qualify-node-cli.sh /tmp/oorexx-wasm-build/bin-node
 
 The same `rexx.js` runs under Node on Windows (`nodeWindowsHost()`;

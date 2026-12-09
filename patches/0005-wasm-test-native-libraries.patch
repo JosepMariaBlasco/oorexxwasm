@@ -22,45 +22,23 @@ BUILD_DIR/bin-web-test):
   hook in rexx.cpp's dispatcher (patch 1), orxWasmExtraTool(); so is
   detach_root_terminate, which ProcessInvocation's Terminate() tests run
   as a command (when the tree has it, trunk r13349 and later);
-- build-node.sh and build-web.sh link EXTRA_OBJECTS.
+- the Node variant links rexx_node's command again with them (bin-node-test),
+  build-web.sh links EXTRA_OBJECTS.
 
 With them, the eight API groups pass under Node and in the browsers, as
 natively (796 tests).  The standard builds are unchanged.
 ---
- wasm/build-node.sh |   4 +-
- wasm/build-test.sh | 223 +++++++++++++++++++++++++++++++++++++++++++++
+ wasm/build-test.sh | 228 +++++++++++++++++++++++++++++++++++++++++++++
  wasm/build-web.sh  |   4 +-
- 3 files changed, 229 insertions(+), 2 deletions(-)
+ 2 files changed, 231 insertions(+), 1 deletion(-)
  create mode 100755 wasm/build-test.sh
 
-diff --git a/wasm/build-node.sh b/wasm/build-node.sh
-index 87b2562..473469a 100755
---- a/wasm/build-node.sh
-+++ b/wasm/build-node.sh
-@@ -46,6 +46,8 @@
- #   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
- #   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
- #   EXTRA_LDFLAGS="--profiling-funcs" wasm/build-node.sh ...  (wasm function names)
-+#   EXTRA_OBJECTS="a.o b.o" wasm/build-node.sh ...  (more objects to link in:
-+#   wasm/build-test.sh)
- # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.img,*.cls} and the launchers
- #   rexx, rexxc, rxqueue, rxsubcom (shell scripts running node rexx.js)
- set -euo pipefail
-@@ -57,7 +59,7 @@ export EM_CONFIG="$BUILD/.emscripten"
- cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
- cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//; s/-sFORCE_FILESYSTEM=1//' <<<"$cmd")
- cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
--(cd "$BUILD" && eval "$cmd" -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node \
-+(cd "$BUILD" && eval "$cmd" ${EXTRA_OBJECTS:-} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node \
-    --pre-js "$SRC/wasm/node-pre.js" --pre-js "$SRC/wasm/node-sockets-pre.js" ${EXTRA_LDFLAGS:-})
- cp "$BUILD/bin/rexx.img" "$OUT/"
- # rexxtry, as native installs have it next to rexx (rexx rexxtry)
 diff --git a/wasm/build-test.sh b/wasm/build-test.sh
 new file mode 100755
-index 0000000..44cec0c
+index 0000000..8e42edf
 --- /dev/null
 +++ b/wasm/build-test.sh
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,228 @@
 +#!/usr/bin/env bash
 +#/*----------------------------------------------------------------------------*/
 +#/*                                                                            */
@@ -122,7 +100,7 @@ index 0000000..44cec0c
 +# Usage: wasm/build-test.sh [BUILD_DIR=build-wasm] [node|web|both=both]
 +#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
 +#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
-+# Output: BUILD_DIR/bin-node-test (build-node.sh's bin-node, plus the
++# Output: BUILD_DIR/bin-node-test (bin-node, the target rexx_node, plus the
 +#   rexxinstance and detach_root_terminate launchers) and/or
 +#   BUILD_DIR/bin-web-test (build-web.sh's bin-web)
 +set -euo pipefail
@@ -264,8 +242,13 @@ index 0000000..44cec0c
 +}
 +CPP
 +  compile "$WORK/extra-tool.cpp" "$WORK/extra-tool.o"
-+  EXTRA_OBJECTS="${objects[*]} $WORK/rexxinstance.o ${extra[*]} $WORK/extra-tool.o" \
-+    "$SRC/wasm/build-node.sh" "$BUILD" "$BUILD/bin-node-test"
++  # bin-node (the target rexx_node) with these objects linked in: its link
++  # command again, to bin-node-test, and its other files
++  cmake --build "$BUILD" --target rexx_node >/dev/null
++  NT=$BUILD/bin-node-test; rm -rf "$NT"; cp -R "$BUILD/bin-node" "$NT"
++  cmd=$(cat "$BUILD/CMakeFiles/rexx_node.dir/link.txt")
++  cmd=$(sed -E "s# -o [^ ]*rexx\.js # -o $NT/rexx.js #" <<<"$cmd")
++  (cd "$BUILD" && eval "$cmd" "${objects[@]}" "$WORK/rexxinstance.o" ${extra[@]+"${extra[@]}"} "$WORK/extra-tool.o")
 +  cat > "$BUILD/bin-node-test/rexxinstance" <<'SH'
 +#!/usr/bin/env bash
 +DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

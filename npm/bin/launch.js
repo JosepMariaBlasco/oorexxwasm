@@ -1,6 +1,6 @@
 // oorexxwasm: run a tool of ooRexx/WASM (lib/rexx.js, one multi-call
 // WebAssembly module) with Node, as the shell launchers of
-// wasm/build-node.sh do: lib/ first in PATH (REXX_PATH on Windows), so that
+// of the target rexx_node do: lib/ first in PATH (REXX_PATH on Windows), so that
 // the interpreter finds the extension classes, and the arguments passed on.
 'use strict';
 const path = require('node:path');

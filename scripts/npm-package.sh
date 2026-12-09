@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the npm package oorexxwasm from the Node command-line build
-# (wasm/build-node.sh's bin-node): npm/bin (launchers in JavaScript, so that
+# (bin-node, the target rexx_node): npm/bin (launchers in JavaScript, so that
 # npm makes the commands on every platform), lib/ = bin-node without its
 # shell launchers, the README, ooRexx's license.  Writes the package
 # directory and the tarball npm pack makes.

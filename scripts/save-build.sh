@@ -4,7 +4,7 @@
 # setup-env.sh reuses such a pack, instead of installing Emscripten and
 # compiling, when its MANIFEST matches the current patches: from OUT if it is
 # there, else from the branch saved-build (scripts/publish-build.sh).
-# Run after the final build (and oorexx/wasm/build-node.sh, build-web.sh,
+# Run after the final build (and the target rexx_node, oorexx/wasm/build-web.sh,
 # build-test.sh).
 # Usage: save-build.sh [BUILD_DIR=$ORX_WASM_WORK/build-wasm] [OUT=$ORX_WASM_WORK/saved-build]
 set -euo pipefail

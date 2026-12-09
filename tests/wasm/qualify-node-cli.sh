@@ -35,17 +35,17 @@
 #/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
 #/*                                                                            */
 #/*----------------------------------------------------------------------------*/
-# Qualification of the Node command-line build (wasm/build-node.sh), with
+# Qualification of the Node command line (the target rexx_node), with
 # assertions: exit status 0 and "QUALIFICATION PASS" only if every check
 # passes; otherwise "QUALIFICATION FAIL (n): ..." and exit status 1.
 #
 # Usage: tests/wasm/qualify-node-cli.sh BIN_NODE
-#   BIN_NODE: the output directory of wasm/build-node.sh (with the rexx,
+#   BIN_NODE: bin-node, the output of the target rexx_node (with the rexx,
 #   rexxc, rxqueue and rxsubcom launchers), e.g. /tmp/oorexx-wasm-build/bin-node
 # Needs node and python3.  Uses the TCP/UDP ports 50110-50119 on 127.0.0.1.
 set -uo pipefail
 NB=$(cd "${1:?usage: qualify-node-cli.sh BIN_NODE}" && pwd)
-[[ -x $NB/rexx ]] || { echo "no $NB/rexx (run wasm/build-node.sh)" >&2; exit 2; }
+[[ -x $NB/rexx ]] || { echo "no $NB/rexx (build the target rexx_node)" >&2; exit 2; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # GNU timeout (Linux coreutils); on macOS Homebrew's coreutils also has gtimeout
 TIMEOUT=$(command -v timeout || command -v gtimeout) || { echo 'qualification needs GNU timeout (macOS: brew install coreutils)' >&2; exit 2; }

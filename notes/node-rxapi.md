@@ -67,7 +67,7 @@ macrospace seen by another interpreter could not work.
 - **rxqueue / rxsubcom** are multi-call tools in rexx.wasm like rexxc
   (`rxqueue-main.cpp`, `rxsubcom-main.cpp` in
   `utilities/rexx/platform/hosted/`, launchers written by
-  `wasm/build-node.sh`). `rexx.cpp` dispatches `--orx-wasm-<tool>`.
+  `wasm/build-node.sh`, now the target `rexx_node`). `rexx.cpp` dispatches `--orx-wasm-<tool>`.
 - **Debugging**: `ORX_WASM_RXAPI_DEBUG=1` traces connect/listen/start/
   fallback to stderr; the daemon started in that mode appends its trace to
   `$TMPDIR/orx-wasm-rxapi-debug.log`.

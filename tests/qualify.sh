@@ -5,7 +5,7 @@
 # Usage: qualify.sh [BUILD=$ORX_WASM_WORK/build-wasm] [--no-browser] [--quick]
 #   BUILD/bin       MEMFS build (Node + browser, WebSocket sockets)
 #   BUILD/bin-node  Node command-line build (host files, commands, rxapi
-#                   daemon, real TCP/UDP) — oorexx/wasm/build-node.sh
+#                   daemon, real TCP/UDP) — the target rexx_node
 #   BUILD/bin-node-test  its variant with the test suite's native libraries
 #                   — oorexx/wasm/build-test.sh
 #   --no-browser    skip the headless Chromium section (otherwise it runs when
@@ -179,7 +179,7 @@ fi
 # ---------------------------------------------------------------------------
 section "Node command-line build ($NB)"
 if [[ ! -x $NB/rexx ]]; then
-  skip "Node command-line build" "no $NB/rexx (run oorexx/wasm/build-node.sh)"
+  skip "Node command-line build" "no $NB/rexx (build the target rexx_node)"
 else
   X="\"\$NB/rexx\""
   check "host files + environment" '^hola$' '^env=xyz$' -- \
