@@ -156,7 +156,10 @@ class Norm:
         self.pairs = []
         for real, tag in ((build, "BLD"), (src, "SRC")):
             for form in {real, os.path.realpath(real)}:
-                for v in {form, form.replace("\\", "/"), form.replace("/", "\\")}:
+                back = form.replace("/", "\\")
+                # as written, with forward slashes, with backslashes, and with
+                # backslashes doubled (__FILE__ in a C string on Windows)
+                for v in {form, form.replace("\\", "/"), back, back.replace("\\", "\\\\")}:
                     self.pairs.append((v, tag))
         self.pairs.sort(key=lambda p: -len(p[0]))
 
@@ -368,6 +371,12 @@ def main():
                 rep.append(f"- {msg}")
                 review.append(msg)
             common = sorted(set(ca) & set(cb))
+            # resource scripts (Windows): rc has no preprocess-only mode; they
+            # are checked as files (check 1), with the headers they include
+            rc = [k for k in common if k[0].lower().endswith(".rc")]
+            if rc:
+                rep.append(f"- {len(rc)} resource scripts (.rc) not preprocessed: checked as files (check 1)")
+            common = [k for k in common if k not in rc]
             jobs = []
             for k in common:
                 jobs.append((ca[k][0], ca[k][1], na.pairs))

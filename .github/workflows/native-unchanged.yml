@@ -121,7 +121,7 @@ jobs:
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VSDIR=%%i
           call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           python scripts\native-unchanged.py %W%\base %W%\new --report report.md
-          echo rc=%errorlevel%> rc.txt
+          > rc.txt echo rc=%errorlevel%
           exit /b 0
       - name: Summary
         if: always()
