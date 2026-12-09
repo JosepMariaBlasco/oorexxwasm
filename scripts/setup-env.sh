@@ -18,7 +18,7 @@
 ORX_WASM_WORK=${ORX_WASM_WORK:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)}   # where oorexx/, build-wasm/ ... live
 set -euo pipefail
 
-REV=${OOREXX_REV:-13890}
+REV=${OOREXX_REV:-13892}
 EMVER=${EMVER:-6.0.12}
 OOREXX=${OOREXX:-$ORX_WASM_WORK/oorexx}
 BUILD=${BUILD:-$ORX_WASM_WORK/build-wasm}
@@ -93,7 +93,7 @@ echo "== build -> $BUILD"
 OOREXX="$OOREXX" JOBS=$(nproc) "$PROJECT/scripts/build-wasm.sh" "$TOOL" "$BUILD"
 # the Node command line (the target rexx_node) and the browser build (relink only)
 echo "== Node CLI build -> $BUILD/bin-node"
-EM_CONFIG="$BUILD/.emscripten" cmake --build "$BUILD" --target rexx_node -j"$(nproc)" >/dev/null
+EM_CONFIG="$(cd "$BUILD" && pwd)/.emscripten" cmake --build "$BUILD" --target rexx_node -j"$(nproc)" >/dev/null
 echo "== web build -> $BUILD/bin-web"
 "$OOREXX/wasm/build-web.sh" "$BUILD" >/dev/null
 echo "== test variants (the test suite's native libraries) -> $BUILD/bin-node-test, bin-web-test"
