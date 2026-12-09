@@ -31,7 +31,7 @@ the series is cut as the work needs.
 
 ## The patch series
 
-Applied in order on top of ooRexx SVN trunk **r13892** (the minimum)
+Applied in order on top of ooRexx SVN trunk **r13906** (the minimum)
 (`https://svn.code.sf.net/p/oorexx/code-0/main/trunk`):
 
 | Patch | What it adds |
@@ -156,9 +156,9 @@ interpreter) runs with `tests/run-suite.sh` under Node and with
 with the test suite's native libraries (`build-wasm/bin-node-test`,
 `bin-web-test`, from `wasm/build-test.sh`: the API test groups need them).
 Results on
-r13881 with the series as it was then (test/trunk r13881; r13892 with
-today's series is the same code but for trunk's own changes since,
-the fix of bug #2210 and ooSockets),
+r13881 with the series as it was then (test/trunk r13881; r13906 with
+today's series is the same code but for trunk's own changes since: the
+fixes of bugs #2210, #2213, #2214 and #2216, and ooSockets),
 443 test groups (all in GitHub Actions; native is the same patched tree):
 
 | | groups passing |

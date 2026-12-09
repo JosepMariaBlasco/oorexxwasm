@@ -6,7 +6,7 @@
 # Usage: series-repo.sh [DIR=$ORX_WASM_WORK/series-git]
 ORX_WASM_WORK=${ORX_WASM_WORK:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)}   # where oorexx/, build-wasm/ ... live
 set -euo pipefail
-REV=${OOREXX_REV:-13892}
+REV=${OOREXX_REV:-13906}
 DIR=${1:-$ORX_WASM_WORK/series-git}
 PROJECT=$(cd "$(dirname "$0")/.." && pwd)
 [[ -e "$DIR" ]] && { echo "$DIR exists" >&2; exit 1; }

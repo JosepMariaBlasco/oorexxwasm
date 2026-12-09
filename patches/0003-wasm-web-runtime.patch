@@ -82,7 +82,7 @@ index c473f65..a66febf 100644
  
  
 diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
-index df7dca2..80f15bf 100644
+index fbd56e8..c5f0a8d 100644
 --- a/interpreter/concurrency/Activity.cpp
 +++ b/interpreter/concurrency/Activity.cpp
 @@ -89,6 +89,52 @@
@@ -138,7 +138,7 @@ index df7dca2..80f15bf 100644
  
  const size_t ACT_STACK_SIZE = 20;
  
-@@ -1926,6 +1972,9 @@ void Activity::display(DirectoryClass *exobj)
+@@ -1963,6 +2009,9 @@ void Activity::display(DirectoryClass *exobj)
          }
      }
  
@@ -148,7 +148,7 @@ index df7dca2..80f15bf 100644
      // get the error code, and format a message header
      RexxString *rc = (RexxString *)exobj->get(GlobalNames::RC);
      wholenumber_t errorCode = Interpreter::messageNumber(rc);
-@@ -1983,6 +2032,8 @@ void Activity::display(DirectoryClass *exobj)
+@@ -2020,6 +2069,8 @@ void Activity::display(DirectoryClass *exobj)
   */
  void Activity::displayDebug(DirectoryClass *exobj)
  {
@@ -157,7 +157,7 @@ index df7dca2..80f15bf 100644
      // see display()
      FlagSetter displaying(displayingCondition);
      FlagSetter failed(traceTargetFailed, false);
-@@ -3754,6 +3805,8 @@ class TraceOutputDispatcher : public ConditionTrappingDispatcher
+@@ -3791,6 +3842,8 @@ class TraceOutputDispatcher : public ConditionTrappingDispatcher
   */
  void Activity::traceOutput(RexxActivation *activation, RexxString *line, StringTable *traceObject)
  {
@@ -166,7 +166,7 @@ index df7dca2..80f15bf 100644
      if (callTraceExit(activation, line))
      {
          // if in profiling mode we only let collect the traceObjects,
-@@ -3846,6 +3899,7 @@ void Activity::sayOutput(RexxActivation *activation, RexxString *line)
+@@ -3883,6 +3936,7 @@ void Activity::sayOutput(RexxActivation *activation, RexxString *line)
  RexxString* Activity::traceInput(RexxActivation *activation)
  {
      RexxString *value;

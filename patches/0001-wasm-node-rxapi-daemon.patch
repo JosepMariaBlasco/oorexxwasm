@@ -42,7 +42,7 @@ index 940cd3f..7bab334 100644
     own, in the bin-node subdirectory:
  
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 28a851f..e7a1701 100644
+index daca611..dbcf00c 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -741,8 +741,10 @@ else ()
