@@ -136,6 +136,16 @@ port's own tests are in [`tests/wasm/`](tests/wasm/) (in the patched tree
 until 09/12/2026): `qualify-node.sh` and `web-api.py`, which it runs, and
 `qualify-node-cli.sh`.
 
+**Native builds unchanged?** `scripts/native-unchanged.py BASE NEW` compares two
+ooRexx trees (main/trunk without and with a change): the files that differ,
+`unifdef` without the WebAssembly symbols, both trees configured with CMake
+and compared per target, and every native translation unit preprocessed
+and compared (about 20 s on Linux). UNCHANGED means the native compilers get
+the same input: building is enough, the native test suites need not run.
+[`native-unchanged.yml`](.github/workflows/native-unchanged.yml) runs it on
+Linux, macOS and Windows (MSVC) for a revision and a patch (or the first N
+of `patches/`).
+
 The **official ooRexx test suite** (test/trunk at the same revision as the
 interpreter) runs with `tests/run-suite.sh` under Node and with
 `tests/suite-browser/run.py` in Chromium, Firefox and WebKit, on the variants
