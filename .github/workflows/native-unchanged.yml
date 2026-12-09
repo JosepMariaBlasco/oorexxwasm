@@ -1,0 +1,137 @@
+# Does a change to ooRexx leave its native builds as they were?  Runs
+# scripts/native-unchanged.py on Linux, macOS and Windows (MSVC): main/trunk
+# at a revision, without and with a patch, configured with CMake and every
+# native translation unit preprocessed.  Verdict per platform, in the run's
+# summary and in an artifact: UNCHANGED (building is enough, the tests need
+# not run there) or REVIEW (what differs).  Nothing is compiled; a few
+# minutes per platform.
+#
+#   gh workflow run native-unchanged.yml -f rev=13881 -f main_patch=patches -f count=1
+name: native-unchanged
+
+on:
+  workflow_dispatch:
+    inputs:
+      rev:
+        description: Revision of ooRexx's SVN repository (main/trunk), or HEAD
+        type: string
+        default: 'HEAD'
+      main_patch:
+        description: The change (a patch file of this repository, or a directory whose *.patch files apply in order)
+        type: string
+        default: 'patches'
+      count:
+        description: With a directory, apply only its first N patches (nothing for all)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REV: ${{ inputs.rev }}
+      MAIN_PATCH: ${{ inputs.main_patch }}
+      COUNT: ${{ inputs.count }}
+      SVN: https://svn.code.sf.net/p/oorexx/code-0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: |
+          for try in 1 2 3; do
+            timeout 300 sudo apt-get update -qq > /dev/null &&
+              timeout 300 sudo apt-get install -y -qq subversion patch ca-certificates > /dev/null && break
+            sleep 20
+          done
+          svn --version --quiet
+      - name: Export main/trunk, apply the change to a copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $REV =~ ^([0-9]+|HEAD)$ ]] || { echo "bad revision: $REV"; exit 1; }
+          [[ -z $COUNT || $COUNT =~ ^[0-9]+$ ]] || { echo "bad count: $COUNT"; exit 1; }
+          [[ $MAIN_PATCH =~ ^[A-Za-z0-9._/-]+$ && $MAIN_PATCH != *..* && $MAIN_PATCH != /* ]] && [ -e "$MAIN_PATCH" ] ||
+            { echo "no such file or directory here: $MAIN_PATCH"; exit 1; }
+          [ "$REV" = HEAD ] && REV=$(svn info "$SVN" --show-item revision)
+          S=$PWD/_src; mkdir -p "$S"
+          svn export -q -r "$REV" "$SVN/main/trunk" "$S/base"
+          cp -a "$S/base" "$S/new"
+          apply1() {   # an svn diff (-p0) or a git diff (-p1)
+            local p
+            for p in 0 1; do
+              if patch -p$p -d "$S/new" --dry-run -f -s < "$1" > /dev/null 2>&1; then
+                patch -p$p -d "$S/new" -f -s < "$1"; echo "applied $1"; return
+              fi
+            done
+            echo "$1 does not apply to revision $REV"; exit 1
+          }
+          if [ -d "$MAIN_PATCH" ]; then
+            n=0
+            for q in "$MAIN_PATCH"/*.patch; do
+              [ -n "$COUNT" ] && [ $n -ge "$COUNT" ] && break
+              apply1 "$q"; n=$((n+1))
+            done
+          else
+            apply1 "$MAIN_PATCH"
+          fi
+          echo "r$REV, change: $MAIN_PATCH${COUNT:+ (first $COUNT)}" > "$S/what.txt"
+          tar -C "$S" -czf sources.tar.gz .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources
+          path: sources.tar.gz
+          retention-days: 1
+
+  check:
+    needs: sources
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+      - name: Unpack
+        shell: bash
+        run: |
+          # a short path on Windows (the build's paths get long)
+          if [ "$RUNNER_OS" = Windows ]; then d=${RUNNER_TEMP:0:1}; W=/${d,,}/w; echo "W=$d:\\w" >> "$GITHUB_ENV"
+          else W=$RUNNER_TEMP/w; echo "W=$W" >> "$GITHUB_ENV"; fi
+          mkdir -p "$W" && tar -C "$W" -xzf sources.tar.gz && ls "$W"
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y -qq unifdef ninja-build > /dev/null || true; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install ninja > /dev/null 2>&1 || true; fi
+      - name: Check (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set +e
+          python3 scripts/native-unchanged.py "$W/base" "$W/new" --report report.md
+          echo "rc=$?" > rc.txt
+      - name: Check (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          python scripts\native-unchanged.py %W%\base %W%\new --report report.md
+          echo rc=%errorlevel%> rc.txt
+          exit /b 0
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          { cat "$W/what.txt" 2>/dev/null; echo; cat report.md 2>/dev/null || echo "no report"; } >> "$GITHUB_STEP_SUMMARY"
+          cat rc.txt 2>/dev/null
+          grep -q '^rc=[01]$' rc.txt   # 2: a check could not run
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report-${{ runner.os }}
+          path: report.md
