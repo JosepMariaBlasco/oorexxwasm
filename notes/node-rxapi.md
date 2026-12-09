@@ -1,7 +1,8 @@
 # RexxAPI shared between Node processes: the WASM rxapi daemon
 
-*Written 04/10/2026; describes patch 0001 of the current series
-(`patches/0001-wasm-node-rxapi-daemon.patch`; 0003 until 01/11/2026, then
+*Written 04/10/2026; describes what is in ooRexx trunk since r13914
+(09/12/2026; until then patch 0001 of the series,
+`patches/0001-wasm-node-rxapi-daemon.patch`; 0003 until 01/11/2026, then
 0004 until 09/12/2026, then 0003 until r13890, 0002 until r13892).*
 
 Only `__EMSCRIPTEN__` code paths change.

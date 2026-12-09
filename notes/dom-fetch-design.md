@@ -4,13 +4,14 @@
 written in Rexx), 0011 (ADDRESS FETCH) and 0012 (ADDRESS DOM) of the current
 series, none of which is part of the RFE. Context: `jsobject-design.md`.
 Model: Rony G. Flatscher's JDOR (an ADDRESS environment over Java2D, part of
-BSF4ooRexx; its web version is patch 0007).*
+BSF4ooRexx; its web version is patch 0006).*
 
 *Since ooRexx trunk r13288 layer 1 is the interpreter's own
 `.CommandHandler` ([RFE #882](https://sourceforge.net/p/oorexx/feature-requests/882/)):
-the series no longer carries `cmdhandler`, FETCH and DOM are patches 0008
-and 0009 (0010 and 0011 from r13288 to 01/11/2026, 0011 and 0012 until
-09/12/2026, 0010 and 0011 until r13890, 0009 and 0010 until r13892), and they run on the core's classes unchanged. What follows about
+the series no longer carries `cmdhandler`, FETCH and DOM are patches 0007
+and 0008 (0010 and 0011 from r13288 to 01/11/2026, 0011 and 0012 until
+09/12/2026, 0010 and 0011 until r13890, 0009 and 0010 until r13892, 0008
+and 0009 until r13914), and they run on the core's classes unchanged. What follows about
 `cmdhandler` is how layer 1 was built before; the core's version came from
 it, with registrations that stack.*
 
@@ -25,7 +26,7 @@ interactive page.
 
 ## Three layers
 
-1. `.JSObject` (patch 0005), the base.
+1. `.JSObject` (patch 0004), the base.
 2. Command handlers written in Rexx (patch 0010), a general mechanism,
    useful far beyond JavaScript.
 3. ADDRESS FETCH and ADDRESS DOM (patches 0011 and 0012), written in Rexx
@@ -168,7 +169,7 @@ written `address fetch "GET" url with output stem b.` (or set default
 redirections with `address fetch with output stem b.`, which then apply to
 every command). With INTO this is rarely needed.
 
-## ADDRESS FETCH (patch 0008; browser and Node)
+## ADDRESS FETCH (patch 0007; browser and Node)
 
 `wasm/web/fetch.cls`, Rexx over `cmdhandler.cls`, `commandwords.cls` and
 `js.cls`; the whole command set is documented in its header.
@@ -224,7 +225,7 @@ proved unreliable behind an intercepting HTTPS proxy that randomly answered
 cross-origin requests with an error lacking CORS headers; the same tests
 under Node work.
 
-## ADDRESS DOM (patch 0009; browser, page realm)
+## ADDRESS DOM (patch 0008; browser, page realm)
 
 `wasm/web/dom.cls`, Rexx over `cmdhandler.cls`, `commandwords.cls` and
 `js.cls`.

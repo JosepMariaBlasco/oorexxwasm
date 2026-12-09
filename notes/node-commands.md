@@ -122,8 +122,9 @@ The 23 groups that still failed at that point:
 | listening sockets (SockListen EOPNOTSUPP) | socketClass (9 F), samples/scclient, scserver, sfclient, sfserver — the last four were "ok" before only because the sample was never launched |
 | timing-flaky (also native under load) | TRACE |
 
-The RexxAPI groups are addressed by patch 0001 (see `node-rxapi.md`) and
-the socket groups by patch 0002 (see `node-sockets.md`).
+The RexxAPI groups are addressed by the RexxAPI daemon, in trunk since
+r13914 (see `node-rxapi.md`), and the socket groups by patch 0001 (see
+`node-sockets.md`).
 
 ## 7. Minor native observation
 

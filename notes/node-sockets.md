@@ -1,8 +1,9 @@
 # Real sockets under Node
 
-*Written 04/10/2026; describes patch 0002 of the current series
-(`patches/0002-wasm-node-real-sockets.patch`; 0004 until 01/11/2026, then
-0005 until 09/12/2026, then 0004 until r13890, 0003 until r13892).*
+*Written 04/10/2026; describes patch 0001 of the current series
+(`patches/0001-wasm-node-real-sockets.patch`; 0004 until 01/11/2026, then
+0005 until 09/12/2026, then 0004 until r13890, 0003 until r13892, 0002
+until r13914).*
 
 Files: `extensions/rxsock/rxsockfn.cpp` (since 09/12/2026 the code described
 below lives in `extensions/rxsock/platform/emscripten/RxSockEmscripten.cpp`,
