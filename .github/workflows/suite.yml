@@ -15,6 +15,10 @@
 #             run from Git Bash; compared with results/suite-windows-*.csv
 #             (or, while there is none, with the node reference)
 #
+# A change to main/trunk not committed yet (main_patch, a file of
+# tests/main-patches/) is applied after the series; a change to the suite
+# (test_patch, tests/suite-patches/) to test/trunk.
+#
 # Actions > suite > Run workflow; or
 #   gh api -X POST repos/JosepMariaBlasco/oorexxwasm/actions/workflows/suite.yml/dispatches \
 #     -f ref=main -f 'inputs[platforms]=native node chromium'
@@ -40,6 +44,10 @@ on:
         default: '13907'
       test_patch:
         description: A change to the suite to apply first (a file of tests/suite-patches/, e.g. hosted-names.patch)
+        type: string
+        default: ''
+      main_patch:
+        description: A change to main/trunk to apply after the series (a file of tests/main-patches/, svn diff from the tree's root; the WASM build is then compiled)
         type: string
         default: ''
       options:
@@ -131,6 +139,14 @@ jobs:
         with:
           path: ${{ github.workspace }}/../emsdk
           key: emsdk-${{ env.EMVER }}-${{ runner.os }}
+      - name: A change to main/trunk (main_patch)
+        if: inputs.main_patch != ''
+        env:
+          MAIN_PATCH: ${{ inputs.main_patch }}
+        run: |
+          [[ $MAIN_PATCH =~ ^[A-Za-z0-9._-]+$ && -f tests/main-patches/$MAIN_PATCH ]] || { echo "no such patch: $MAIN_PATCH"; exit 1; }
+          # after the series, as one more patch: no saved build matches, so it compiles
+          cp "tests/main-patches/$MAIN_PATCH" "patches/9999-main-$MAIN_PATCH"
       - name: Set up (ooRexx + patches; saved build, or compile)
         run: scripts/setup-env.sh
       - name: Native build
@@ -206,6 +222,14 @@ jobs:
         with:
           path: ${{ github.workspace }}/../emsdk
           key: emsdk-${{ env.EMVER }}-${{ runner.os }}
+      - name: A change to main/trunk (main_patch)
+        if: inputs.main_patch != ''
+        env:
+          MAIN_PATCH: ${{ inputs.main_patch }}
+        run: |
+          [[ $MAIN_PATCH =~ ^[A-Za-z0-9._-]+$ && -f tests/main-patches/$MAIN_PATCH ]] || { echo "no such patch: $MAIN_PATCH"; exit 1; }
+          # after the series, as one more patch: no saved build matches, so it compiles
+          cp "tests/main-patches/$MAIN_PATCH" "patches/9999-main-$MAIN_PATCH"
       - name: Set up (ooRexx + patches; saved build, or compile)
         run: scripts/setup-env.sh
       - name: Test suite checkout (test/trunk r${{ env.REV }})
