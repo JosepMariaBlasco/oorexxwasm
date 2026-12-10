@@ -7,7 +7,7 @@ the root of a main/trunk working copy.
 
 | File | What it changes |
 |---|---|
-| `windows-host-unc-roots.patch` | `interpreter/platform/hosted/SysFileSystemWindowsHost.cpp`, the file names of a Windows host: a UNC root alone (`\\server`, `\\server\share`, `\\?\`, `\\.\NUL`) stays as it is instead of getting a `\`; `C:` alone on the current drive is the current directory; `\\server\\share` is `\\server\share` |
+| (none now) | `windows-host-unc-roots.patch` was here until trunk r13933 had it |
 
 A file stays here while it is being tried; it goes once the change is in
 trunk.
