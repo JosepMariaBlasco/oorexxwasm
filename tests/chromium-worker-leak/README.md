@@ -2,7 +2,7 @@
 
 A minimal reproduction, in plain JavaScript, of a Chromium bug that the
 browser build of ooRexx/WASM ran into (patch 0001 works around it, see
-`wasm/web-pre.js` and `wasm/web/ooRexx.js`).
+`common/platform/browser/web-pre.js` and `platform/browser/ooRexx.js`).
 
 ## What it does
 

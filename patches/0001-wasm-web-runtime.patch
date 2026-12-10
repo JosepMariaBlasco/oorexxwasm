@@ -3,23 +3,28 @@ From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Sun, 4 Oct 2026 11:46:41 +0200
 Subject: [PATCH 1/8] WebAssembly port: browser runtime for web pages
 
-wasm/build-web.sh relinks the build into a modular browser runtime
-(createOoRexx) with a small page API, wasm/web/ooRexx.js:
+The target rexx_web (cmake/wasm-emscripten.cmake; item 5 of
+CMake-build-readme.txt) links rexx_exe's objects again as a modular
+browser runtime (createOoRexx) in bin-web, with a small page API,
+platform/browser/ooRexx.js:
 OoRexx.load() and run({args, files, cwd, env, stdin, onOut, onErr,
 onInput}) -> {write, close, stop, done}.
 
 - one Web Worker per run hosts the Emscripten runtime
-  (wasm/web/ooRexx-worker.js), the interpreter's pthreads are nested
+  (platform/browser/ooRexx-worker.js), the interpreter's pthreads are nested
   workers; stop = terminate the worker; the compiled module and rexx.data
   are fetched once;
-- interactive stdin (wasm/web-stdin.cpp, --wrap=read): fd 0 is served on
-  the calling pthread from a ring in shared memory with a futex wait;
+- interactive stdin (common/platform/browser/web-stdin.cpp, with
+  web-pre.js; --wrap=read): fd 0 is served on the calling pthread from a
+  ring in shared memory with a futex wait;
   LINES()/CHARS() work on it;
 - raw stdout/stderr, input files and cwd (HOME created too, whatever the
   cwd), files collected after the run;
 - onOut/onErr say what each piece is ('plain', 'trace', 'error' message)
-  and onInput whether the read is interactive trace's: a weak hook in
-  Activity.cpp (orx_wasm_mark) marks it per thread, and each write to
+  and onInput whether the read is interactive trace's: a new weak host
+  function, orxWasmOutputMark() (SysWasmHost.hpp), marks it per thread
+  (Activity.cpp asks it through OutputMark, in
+  interpreter/platform/hosted/OutputMarkHosted.hpp), and each write to
   fd 1/2 (--wrap=write, one at a time) or read of fd 0 publishes the
   thread's mark for the page, so threads writing at once keep their kinds;
 - the portable extension classes preloaded in /usr/lib/ooRexx;
@@ -39,222 +44,66 @@ onInput}) -> {write, close, stop, done}.
 - test page the port's tests/wasm/web-api.html, and the port's tests/wasm/web-api.py: assertions
   over the API in headless Chromium.
 ---
+ CMake-build-readme.txt                        |   7 +
+ cmake/wasm-emscripten.cmake                   |  78 +++++-
+ common/platform/browser/web-pre.js            | 237 ++++++++++++++++++
+ common/platform/browser/web-stdin.cpp         | 185 ++++++++++++++
  .../emscripten/SysProcessEmscripten.cpp       |  17 +-
- interpreter/concurrency/Activity.cpp          |  54 ++++
- wasm/build-web.sh                             | 105 ++++++++
- wasm/web-pre.js                               | 237 ++++++++++++++++++
- wasm/web-stdin.cpp                            | 157 ++++++++++++
- wasm/web/ooRexx-worker.js                     | 127 ++++++++++
- wasm/web/ooRexx.js                            | 212 ++++++++++++++++
- 7 files changed, 908 insertions(+), 1 deletion(-)
- create mode 100755 wasm/build-web.sh
- create mode 100644 wasm/web-pre.js
- create mode 100644 wasm/web-stdin.cpp
- create mode 100644 wasm/web/ooRexx-worker.js
- create mode 100644 wasm/web/ooRexx.js
+ common/platform/hosted/SysWasmHost.hpp        |   9 +
+ interpreter/concurrency/Activity.cpp          |  17 ++
+ .../platform/hosted/OutputMarkHosted.hpp      |  80 ++++++
+ platform/browser/ooRexx-worker.js             | 127 ++++++++++
+ platform/browser/ooRexx.js                    | 212 ++++++++++++++++
+ 10 files changed, 966 insertions(+), 3 deletions(-)
+ create mode 100644 common/platform/browser/web-pre.js
+ create mode 100644 common/platform/browser/web-stdin.cpp
+ create mode 100644 interpreter/platform/hosted/OutputMarkHosted.hpp
+ create mode 100644 platform/browser/ooRexx-worker.js
+ create mode 100644 platform/browser/ooRexx.js
 
-diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index fea076b..40e4e19 100644
---- a/common/platform/emscripten/SysProcessEmscripten.cpp
-+++ b/common/platform/emscripten/SysProcessEmscripten.cpp
-@@ -50,7 +50,22 @@ EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
-  */
- extern "C" int orxWasmLibraryDirectory(char *buf, int size)
- {
--    return wasmScriptDirectory(buf, size);
-+    if (wasmScriptDirectory(buf, size) && access(buf, F_OK) == 0)
-+    {
-+        return 1;
-+    }
-+    // The browser build (wasm/build-web.sh) cannot see rexx.js: the executable
-+    // (rexx.wasm and rexx.js) was loaded from a URL, or the browser's cache,
-+    // not from the program's file system, so there is no File to give for it
-+    // (.RexxInfo~executable stays .nil).  Its library is the directory it
-+    // preloads the extension classes into, which is in that file system.
-+    const char *preloaded = "/usr/lib/ooRexx/";
-+    if (access(preloaded, F_OK) == 0 && (int)strlen(preloaded) < size)
-+    {
-+        strcpy(buf, preloaded);
-+        return 1;
-+    }
-+    return 0;
- }
+diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
+index 7bab334..eaf1a7f 100644
+--- a/CMake-build-readme.txt
++++ b/CMake-build-readme.txt
+@@ -181,3 +181,10 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
  
- 
-diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
-index fbd56e8..c5f0a8d 100644
---- a/interpreter/concurrency/Activity.cpp
-+++ b/interpreter/concurrency/Activity.cpp
-@@ -89,6 +89,52 @@
- #include "SysWasmHost.hpp"
- #endif
- 
-+#ifdef __EMSCRIPTEN__
-+// The WebAssembly browser build (wasm/web-stdin.cpp) defines this hook to tell
-+// the page what goes to it: trace lines, error messages, reads of .debugInput.
-+// Weak: the other builds do not have it.
-+extern "C" int orx_wasm_mark(int which, int value) __attribute__((weak));
+      cmake --build . --target rexx_node
+      bin-node/rexx program.rex
 +
-+/**
-+ * While alive, marks what the interpreter is doing for the browser build:
-+ * which = 0, the kind of output (1 trace, 2 error message; an error message
-+ * keeps its kind through the trace output that writes it); which = 1, a read
-+ * of interactive debug input.
-+ */
-+class WasmMark
-+{
-+  public:
-+    WasmMark(int which, int value)
-+    {
-+        if (orx_wasm_mark != nullptr)
-+        {
-+            slot = which;
-+            previous = orx_wasm_mark(which, -1);
-+            if (!(which == 0 && value == 1 && previous == 2))
-+            {
-+                orx_wasm_mark(which, value);
-+            }
-+        }
-+    }
-+    ~WasmMark()
-+    {
-+        if (slot >= 0)
-+        {
-+            orx_wasm_mark(slot, previous);
-+        }
-+    }
-+  private:
-+    int slot = -1;
-+    int previous = 0;
-+};
-+#else
-+class WasmMark
-+{
-+  public:
-+    WasmMark(int, int) { }
-+};
-+#endif
++   The browser runtime, for web pages, is a target of its own too, in the
++   bin-web subdirectory: rexx.js, rexx.wasm and rexx.data made to run in a
++   Web Worker, with interactive standard input, and the page's API,
++   ooRexx.js (with ooRexx-worker.js, see platform/browser/ooRexx.js):
 +
- 
- const size_t ACT_STACK_SIZE = 20;
- 
-@@ -1963,6 +2009,9 @@ void Activity::display(DirectoryClass *exobj)
-         }
-     }
- 
-+    // what follows is the error message (the page tells it from trace)
-+    WasmMark errorMark(0, 2);
++     cmake --build . --target rexx_web
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 5f70eae..182bb17 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -23,8 +23,9 @@ target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSup
+ # far less often (4 sites instead of 52), so a Rexx error raised in cold
+ # code, e.g. on a new thread, no longer kills the run there.
+ # Needs Chrome 137, Firefox 131, Safari 18.4, Node 22.
+-# Every object with exceptions must use the same encoding (wasm/build-web.sh
+-# compiles web-jdor.cpp with it too): Chromium rejects a module that mixes.
++# Every object with exceptions must use the same encoding (the targets
++# rexx_node and rexx_web compile their extra sources with it too): Chromium
++# rejects a module that mixes.
+ set(ORX_WASM_EH -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
+ target_compile_options(rexx PRIVATE -pthread ${ORX_WASM_EH})
+ # SysNodeConnection.cpp (platform/node) is also the daemon: the server
+@@ -140,3 +141,76 @@ foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
+   file(COPY ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} DESTINATION ${ORX_NODE_DIR}
+        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+ endforeach ()
 +
-     // get the error code, and format a message header
-     RexxString *rc = (RexxString *)exobj->get(GlobalNames::RC);
-     wholenumber_t errorCode = Interpreter::messageNumber(rc);
-@@ -2020,6 +2069,8 @@ void Activity::display(DirectoryClass *exobj)
-  */
- void Activity::displayDebug(DirectoryClass *exobj)
- {
-+    WasmMark errorMark(0, 2);
-+
-     // see display()
-     FlagSetter displaying(displayingCondition);
-     FlagSetter failed(traceTargetFailed, false);
-@@ -3791,6 +3842,8 @@ class TraceOutputDispatcher : public ConditionTrappingDispatcher
-  */
- void Activity::traceOutput(RexxActivation *activation, RexxString *line, StringTable *traceObject)
- {
-+    WasmMark traceMark(0, 1);
-+
-     if (callTraceExit(activation, line))
-     {
-         // if in profiling mode we only let collect the traceObjects,
-@@ -3883,6 +3936,7 @@ void Activity::sayOutput(RexxActivation *activation, RexxString *line)
- RexxString* Activity::traceInput(RexxActivation *activation)
- {
-     RexxString *value;
-+    WasmMark debugMark(1, 1);
- 
-     if (callDebugInputExit(activation, value))
-     {
-diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-new file mode 100755
-index 0000000..4adadc3
---- /dev/null
-+++ b/wasm/build-web.sh
-@@ -0,0 +1,105 @@
-+#!/usr/bin/env bash
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+# Relink the WASM runtime for the browser (no recompilation of the
-+# interpreter): a modular build (createOoRexx factory) meant to run inside a
-+# Web Worker (web/ooRexx-worker.js), with interactive standard input
-+# (web-stdin.cpp + web-pre.js) and every portable extension class preloaded
-+# into /usr/lib/ooRexx (REXX_PATH).  The page API is web/ooRexx.js.
-+#
-+# Usage: wasm/build-web.sh [BUILD_DIR=build-wasm] [OUTDIR=BUILD_DIR/bin-web]
-+#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
-+#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
-+#   ORX_WASM_WEB_MAX_MEMORY=bytes wasm/build-web.sh ...  (the most the memory
-+#   may grow to; default 512 MiB, see below)
-+# Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js}
-+set -euo pipefail
-+SRC=$(cd "$(dirname "$0")/.." && pwd)
-+BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-+OUT=${2:-$BUILD/bin-web}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-+export EM_CONFIG="$BUILD/.emscripten"
-+EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
-+
-+# the interactive stdin (read() of fd 0 served from a ring in shared memory)
-+"$EMXX" -O3 -pthread -c "$SRC/wasm/web-stdin.cpp" -o "$BUILD/web-stdin.o"
-+
-+# the portable extension classes (not ncurses: no native library here)
-+PRELOAD=()
-+for cls in rxsock/socket.cls rxsock/streamsocket.cls rxsock/mime.cls rxsock/smtp.cls \
-+           rxftp/rxftp.cls rxregexp/rxregexp.cls json/json.cls yaml/yaml.cls \
-+           logicalwrapper/logicalwrapper.cls \
-+           csvStream/csvStream.cls dateparser/dateparser.cls; do
-+  PRELOAD+=("--preload-file" "$SRC/extensions/$cls@/usr/lib/ooRexx/$(basename "$cls")")
-+done
-+# the Rexx Parser and Highlighter (parser.cls and its parser/ directory, found
-+# next to it), as a native installation has them next to the other classes
-+PRELOAD+=("--preload-file" "$SRC/extensions/parser/parser.cls@/usr/lib/ooRexx/parser.cls"
-+          "--preload-file" "$SRC/extensions/parser/parser@/usr/lib/ooRexx/parser")
-+for u in highlight rexxcheck fencedcode; do
-+  if [[ -f "$BUILD/bin/$u.rex" ]]; then PRELOAD+=("--preload-file" "$BUILD/bin/$u.rex@/usr/lib/ooRexx/$u.rex"); fi
-+done
-+
++# The browser runtime (bin-web): rexx_exe linked again as a modular runtime
++# (createOoRexx) meant to run inside a Web Worker
++# (platform/browser/ooRexx-worker.js), with interactive standard input
++# (common/platform/browser/web-stdin.cpp and web-pre.js) and every portable
++# extension class preloaded into /usr/lib/ooRexx.  The page API,
++# platform/browser/ooRexx.js, is copied next to it.
++set(ORX_WEB_DIR ${CMAKE_BINARY_DIR}/bin-web)
 +# The most the memory may grow to.  Every run creates a shared
 +# WebAssembly.Memory, and WebKit charges its declared maximum, not its size,
 +# against a budget of the whole page process when the memory is created; on
@@ -263,33 +112,68 @@ index 0000000..4adadc3
 +# Out of memory" until the browser was restarted.  512 MiB is far more than
 +# the test suite needs, and lets many more runs coexist with memories not yet
 +# reclaimed.
-+MAX_MEMORY=${ORX_WASM_WEB_MAX_MEMORY:-536870912}
-+
-+# Emscripten's default list plus mainScriptUrlOrBlob: the pthreads must load
-+# rexx.js, not the worker script that hosts the runtime
-+INCOMING="[ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,\
-+locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,\
-+postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,\
-+wasm,websocket,mainScriptUrlOrBlob]"
-+
-+cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
-+cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//' <<<"$cmd")
-+cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
-+(cd "$BUILD" && eval "$cmd" "$BUILD/web-stdin.o" \
-+   -Wl,--wrap=read,--wrap=write \
-+   -sMAXIMUM_MEMORY=$MAX_MEMORY \
-+   -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=createOoRexx \
-+   "-sINCOMING_MODULE_JS_API=$INCOMING" \
-+   --pre-js "$SRC/wasm/web-pre.js" \
-+   --preload-file "$BUILD/bin/rexx.img@/rexx.img" \
-+   "${PRELOAD[@]}" ${EXTRA_LDFLAGS:-})
-+cp "$SRC/wasm/web/ooRexx.js" "$SRC/wasm/web/ooRexx-worker.js" "$OUT/"
-+ls -l "$OUT" | awk 'NR>1{print $5, $9}'
-diff --git a/wasm/web-pre.js b/wasm/web-pre.js
++set(ORX_WASM_WEB_MAX_MEMORY 536870912 CACHE STRING "The most the browser runtime's memory may grow to (bytes)")
++get_target_property(orx_web_sources rexx_exe SOURCES)
++add_executable(rexx_web ${orx_web_sources})
++set_target_properties(rexx_web PROPERTIES OUTPUT_NAME rexx RUNTIME_OUTPUT_DIRECTORY ${ORX_WEB_DIR})
++foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES)
++  get_target_property(orx_value rexx_exe ${orx_property})
++  if (orx_value)
++    set_target_properties(rexx_web PROPERTIES ${orx_property} "${orx_value}")
++  endif ()
++endforeach ()
++get_target_property(orx_web_link rexx_exe LINK_OPTIONS)
++list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
++# what the browser adds, linked whole after the libraries: the interactive
++# standard input and the output marks (web-stdin.cpp, which wraps read() and
++# write())
++add_library(rexx_web_extra STATIC common/platform/browser/web-stdin.cpp)
++target_include_directories(rexx_web_extra PRIVATE ${build_api_dir} ${build_api_platform_dir} ${CMAKE_BINARY_DIR})
++target_compile_definitions(rexx_web_extra PRIVATE HAVE_CONFIG_H OPSYS_EMSCRIPTEN)
++target_compile_options(rexx_web_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${ORX_WASM_EH})
++target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
++# Emscripten's default list of the Module properties a page may set, plus
++# mainScriptUrlOrBlob: the pthreads must load rexx.js, not the worker script
++# that hosts the runtime
++set(orx_web_incoming "[ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob]")
++set(orx_web_prejs ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js)
++target_link_options(rexx_web PRIVATE ${orx_web_link}
++    -Wl,--wrap=read,--wrap=write
++    -sMAXIMUM_MEMORY=${ORX_WASM_WEB_MAX_MEMORY}
++    -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=createOoRexx
++    "-sINCOMING_MODULE_JS_API=${orx_web_incoming}"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js"
++    # the image, the portable extension classes (not ncurses: no native
++    # library here), the Rexx Parser and its utilities
++    "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls@/usr/lib/ooRexx/socket.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls@/usr/lib/ooRexx/streamsocket.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/mime.cls@/usr/lib/ooRexx/mime.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/smtp.cls@/usr/lib/ooRexx/smtp.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxftp/rxftp.cls@/usr/lib/ooRexx/rxftp.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxregexp/rxregexp.cls@/usr/lib/ooRexx/rxregexp.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/json/json.cls@/usr/lib/ooRexx/json.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/yaml/yaml.cls@/usr/lib/ooRexx/yaml.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/logicalwrapper/logicalwrapper.cls@/usr/lib/ooRexx/logicalwrapper.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/csvStream/csvStream.cls@/usr/lib/ooRexx/csvStream.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/dateparser/dateparser.cls@/usr/lib/ooRexx/dateparser.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser.cls@/usr/lib/ooRexx/parser.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser@/usr/lib/ooRexx/parser"
++    "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex@/usr/lib/ooRexx/highlight.rex"
++    "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
++    "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex")
++set_property(TARGET rexx_web APPEND PROPERTY LINK_DEPENDS ${orx_web_prejs})
++add_dependencies(rexx_web rexx_img)
++add_custom_command(TARGET rexx_web POST_BUILD
++    COMMAND ${CMAKE_COMMAND} -E copy
++        ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx.js
++        ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx-worker.js
++        ${ORX_WEB_DIR})
+diff --git a/common/platform/browser/web-pre.js b/common/platform/browser/web-pre.js
 new file mode 100644
-index 0000000..86b4e52
+index 0000000..4fba679
 --- /dev/null
-+++ b/wasm/web-pre.js
++++ b/common/platform/browser/web-pre.js
 @@ -0,0 +1,237 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -328,15 +212,15 @@ index 0000000..86b4e52
 +/*                                                                            */
 +/*----------------------------------------------------------------------------*/
 +/*
-+ * ooRexx/WASM browser build (wasm/build-web.sh): runs on the main runtime
-+ * thread, which wasm/web/ooRexx-worker.js puts in a dedicated Web Worker.
++ * ooRexx/WASM browser runtime (the target rexx_web): runs on the main runtime
++ * thread, which platform/browser/ooRexx-worker.js puts in a dedicated Web Worker.
 + *
 + *  - standard output and error as raw bytes (Module.orxOut / Module.orxErr,
 + *    batched per task), not as lines: a prompt written with CHAROUT must
 + *    show before the program waits for input.  Each batch says what the
 + *    interpreter was writing ('plain', 'trace' or 'error' for an error
-+ *    message), as marked by its orx_wasm_mark hook (wasm/web-stdin.cpp);
-+ *  - the producer side of the standard input ring of wasm/web-stdin.cpp:
++ *    message), as marked by its orxWasmOutputMark() (web-stdin.cpp);
++ *  - the producer side of the standard input ring of web-stdin.cpp:
 + *    Module.orxStdinWrite(bytes), Module.orxStdinClose(); the program asking
 + *    for input calls Module.orxStdinWanted(debug) (set by the worker), debug
 + *    being true when the read is interactive trace's (.debugInput);
@@ -413,7 +297,7 @@ index 0000000..86b4e52
 +  TTY.default_tty1_ops.put_char = function(tty, val) { if (val !== null) err.put(val); };
 +  TTY.default_tty1_ops.fsync = function(tty) { err.flush(); };
 +
-+  // ---- standard input ring (layout: wasm/web-stdin.cpp) --------------------
++  // ---- standard input ring (layout: web-stdin.cpp) -------------------------
 +  var ring = _orx_wasm_stdin_ring(), size = _orx_wasm_stdin_ring_size();
 +  var SEQ = ring >> 2, EOF = (ring + 4) >> 2, WAITING = (ring + 8) >> 2,
 +      HEAD = (ring + 12) >> 2, TAIL = (ring + 16) >> 2, ACTIVE = (ring + 20) >> 2,
@@ -528,12 +412,12 @@ index 0000000..86b4e52
 +
 +  if (Module['orxReady']) Module['orxReady']();
 +}]);
-diff --git a/wasm/web-stdin.cpp b/wasm/web-stdin.cpp
+diff --git a/common/platform/browser/web-stdin.cpp b/common/platform/browser/web-stdin.cpp
 new file mode 100644
-index 0000000..45181d9
+index 0000000..e30b1d1
 --- /dev/null
-+++ b/wasm/web-stdin.cpp
-@@ -0,0 +1,157 @@
++++ b/common/platform/browser/web-stdin.cpp
+@@ -0,0 +1,185 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -543,16 +427,43 @@ index 0000000..45181d9
 +/* distribution. A copy is also available at the following address:           */
 +/* https://www.oorexx.org/license.html                                        */
 +/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++/*                                                                            */
 +/*----------------------------------------------------------------------------*/
 +/*
-+ * Interactive standard input for the browser build (wasm/build-web.sh).
++ * Interactive standard input for the browser runtime (the target rexx_web,
++ * cmake/wasm-emscripten.cmake).
 + *
 + * In the browser the interpreter runs on a pthread (PROXY_TO_PTHREAD) and the
 + * Emscripten file system lives on the main runtime thread, where blocking is
 + * not allowed: a read() of the TTY there cannot wait for the user.  So the
 + * web link wraps read() (-Wl,--wrap=read) and serves fd 0 here, on the
 + * calling thread: bytes come from a small ring in the shared linear memory,
-+ * filled by the main runtime thread (wasm/web-pre.js) when the page supplies
++ * filled by the main runtime thread (web-pre.js) when the page supplies
 + * input, and the reader waits on a futex.  When the ring is empty the reader
 + * tells the main runtime thread that input is wanted, which forwards the
 + * request to the page.  Every other descriptor goes to the real read().
@@ -573,7 +484,7 @@ index 0000000..45181d9
 +extern "C"
 +{
 +
-+// Shared with wasm/web-pre.js: keep the layout in sync (offsets in bytes).
++// Shared with web-pre.js: keep the layout in sync (offsets in bytes).
 +typedef struct
 +{
 +    volatile int32_t  seq;      //  0: bumped by the producer on every change
@@ -600,7 +511,8 @@ index 0000000..45181d9
 +    return ORX_STDIN_RING_SIZE;
 +}
 +
-+// The interpreter's hook (weak in interpreter/concurrency/Activity.cpp): marks
++// The host function orxWasmOutputMark() (common/platform/hosted/SysWasmHost.hpp,
++// asked by interpreter/concurrency/Activity.cpp): marks
 +// what the calling thread is doing (which 0: writing 1 trace, 2 an error
 +// message, 0 other output; which 1: the read in progress is .debugInput's).
 +// The marks are the thread's own (several Rexx threads write at once); each
@@ -610,7 +522,7 @@ index 0000000..45181d9
 +// < 0 only queries.  Returns the previous value.
 +static __thread int32_t threadKind = 0, threadDebug = 0;
 +
-+int orx_wasm_mark(int which, int value)
++int orxWasmOutputMark(int which, int value)
 +{
 +    int32_t *slot = which == 0 ? &threadKind : &threadDebug;
 +    int32_t previous = *slot;
@@ -691,11 +603,201 @@ index 0000000..45181d9
 +}
 +
 +}
-diff --git a/wasm/web/ooRexx-worker.js b/wasm/web/ooRexx-worker.js
+diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
+index fea076b..59c2d4f 100644
+--- a/common/platform/emscripten/SysProcessEmscripten.cpp
++++ b/common/platform/emscripten/SysProcessEmscripten.cpp
+@@ -50,7 +50,22 @@ EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
+  */
+ extern "C" int orxWasmLibraryDirectory(char *buf, int size)
+ {
+-    return wasmScriptDirectory(buf, size);
++    if (wasmScriptDirectory(buf, size) && access(buf, F_OK) == 0)
++    {
++        return 1;
++    }
++    // The browser runtime (the target rexx_web) cannot see rexx.js: the executable
++    // (rexx.wasm and rexx.js) was loaded from a URL, or the browser's cache,
++    // not from the program's file system, so there is no File to give for it
++    // (.RexxInfo~executable stays .nil).  Its library is the directory it
++    // preloads the extension classes into, which is in that file system.
++    const char *preloaded = "/usr/lib/ooRexx/";
++    if (access(preloaded, F_OK) == 0 && (int)strlen(preloaded) < size)
++    {
++        strcpy(buf, preloaded);
++        return 1;
++    }
++    return 0;
+ }
+ 
+ 
+diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
+index 2be7e35..c8210a8 100644
+--- a/common/platform/hosted/SysWasmHost.hpp
++++ b/common/platform/hosted/SysWasmHost.hpp
+@@ -118,6 +118,15 @@ int orxWasmNativeStackLow(void) __attribute__((weak));
+ // .endOfLine and .RexxInfo~endOfLine are ("\r\n" on a Windows host; NULL, or
+ // no function: "\n")
+ const char *orxWasmLineEnd(void) __attribute__((weak));
++/**
++ * Tells the host what the calling thread is doing, for a host that shows the
++ * interpreter's output by kind (a page: the browser runtime).  which = 0: the
++ * kind of what it writes to standard output and error (0 plain, 1 trace
++ * output, 2 an error message); which = 1: 1 while it reads interactive
++ * debug input.  A value < 0 only asks.  Returns the previous value; the
++ * marks are per thread (NULL: nothing marked).
++ */
++int orxWasmOutputMark(int which, int value) __attribute__((weak));
+ }
+ 
+ // A host whose file names, command shell or RexxAPI daemon are its own says
+diff --git a/interpreter/concurrency/Activity.cpp b/interpreter/concurrency/Activity.cpp
+index fbd56e8..8511bd6 100644
+--- a/interpreter/concurrency/Activity.cpp
++++ b/interpreter/concurrency/Activity.cpp
+@@ -87,6 +87,7 @@
+ #include <unordered_map>
+ #if defined(ORX_WASM)
+ #include "SysWasmHost.hpp"
++#include "OutputMarkHosted.hpp"
+ #endif
+ 
+ 
+@@ -1963,6 +1964,11 @@ void Activity::display(DirectoryClass *exobj)
+         }
+     }
+ 
++#if defined(ORX_WASM)
++    // what follows is an error message (the host may tell it from trace)
++    OutputMark errorMark(0, 2);
++#endif
++
+     // get the error code, and format a message header
+     RexxString *rc = (RexxString *)exobj->get(GlobalNames::RC);
+     wholenumber_t errorCode = Interpreter::messageNumber(rc);
+@@ -2020,6 +2026,10 @@ void Activity::display(DirectoryClass *exobj)
+  */
+ void Activity::displayDebug(DirectoryClass *exobj)
+ {
++#if defined(ORX_WASM)
++    OutputMark errorMark(0, 2);
++#endif
++
+     // see display()
+     FlagSetter displaying(displayingCondition);
+     FlagSetter failed(traceTargetFailed, false);
+@@ -3791,6 +3801,10 @@ class TraceOutputDispatcher : public ConditionTrappingDispatcher
+  */
+ void Activity::traceOutput(RexxActivation *activation, RexxString *line, StringTable *traceObject)
+ {
++#if defined(ORX_WASM)
++    OutputMark traceMark(0, 1);
++#endif
++
+     if (callTraceExit(activation, line))
+     {
+         // if in profiling mode we only let collect the traceObjects,
+@@ -3883,6 +3897,9 @@ void Activity::sayOutput(RexxActivation *activation, RexxString *line)
+ RexxString* Activity::traceInput(RexxActivation *activation)
+ {
+     RexxString *value;
++#if defined(ORX_WASM)
++    OutputMark debugMark(1, 1);
++#endif
+ 
+     if (callDebugInputExit(activation, value))
+     {
+diff --git a/interpreter/platform/hosted/OutputMarkHosted.hpp b/interpreter/platform/hosted/OutputMarkHosted.hpp
 new file mode 100644
-index 0000000..c87af29
+index 0000000..c640d78
 --- /dev/null
-+++ b/wasm/web/ooRexx-worker.js
++++ b/interpreter/platform/hosted/OutputMarkHosted.hpp
+@@ -0,0 +1,80 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Hosted platforms: the output marks of the interpreter                      */
++/*                                                                            */
++/******************************************************************************/
++#ifndef OutputMarkHosted_Included
++#define OutputMarkHosted_Included
++
++#include "SysWasmHost.hpp"
++
++/**
++ * While alive, tells the host what the calling thread is doing
++ * (orxWasmOutputMark(), SysWasmHost.hpp): which = 0, the kind of output (1
++ * trace, 2 error message; an error message keeps its kind through the trace
++ * output that writes it); which = 1, a read of interactive debug input.
++ * Then the previous mark again.
++ */
++class OutputMark
++{
++  public:
++    OutputMark(int which, int value)
++    {
++        if (orxWasmOutputMark != nullptr)
++        {
++            slot = which;
++            previous = orxWasmOutputMark(which, -1);
++            if (!(which == 0 && value == 1 && previous == 2))
++            {
++                orxWasmOutputMark(which, value);
++            }
++        }
++    }
++    ~OutputMark()
++    {
++        if (slot >= 0)
++        {
++            orxWasmOutputMark(slot, previous);
++        }
++    }
++  private:
++    int slot = -1;
++    int previous = 0;
++};
++
++#endif
+diff --git a/platform/browser/ooRexx-worker.js b/platform/browser/ooRexx-worker.js
+new file mode 100644
+index 0000000..a3640f4
+--- /dev/null
++++ b/platform/browser/ooRexx-worker.js
 @@ -0,0 +1,127 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -794,7 +896,7 @@ index 0000000..c87af29
 +    print: (s) => post({ type: 'err', bytes: textBytes(s) }),
 +    printErr: (s) => post({ type: 'err', bytes: textBytes(s) }),
 +    orxReady: () => {
-+      // called by wasm/web-pre.js once the stdin ring is ready
++      // called by web-pre.js once the stdin ring is ready
 +      const q = queued; queued = [];
 +      if (msg.stdin) { M.orxStdinWrite(msg.stdin); M.orxStdinClose(); }
 +      for (const m of q) feed(m);
@@ -824,11 +926,11 @@ index 0000000..c87af29
 +  }
 +  return text;
 +}
-diff --git a/wasm/web/ooRexx.js b/wasm/web/ooRexx.js
+diff --git a/platform/browser/ooRexx.js b/platform/browser/ooRexx.js
 new file mode 100644
-index 0000000..4866922
+index 0000000..8cc8307
 --- /dev/null
-+++ b/wasm/web/ooRexx.js
++++ b/platform/browser/ooRexx.js
 @@ -0,0 +1,212 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -1004,7 +1106,7 @@ index 0000000..4866922
 +        out.flush(); errs.flush();
 +        // a run that exited by itself: its runtime is gone, nothing runs any
 +        // more; terminating the worker a moment later lets Chromium finish
-+        // tearing down the worker's own threads first (see wasm/web-pre.js)
++        // tearing down the worker's own threads first (see common/platform/browser/web-pre.js)
 +        if (exited) setTimeout(() => worker.terminate(), 50);
 +        else worker.terminate();
 +        result.ms = performance.now() - t0;

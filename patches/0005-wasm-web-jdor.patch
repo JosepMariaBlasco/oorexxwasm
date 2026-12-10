@@ -53,8 +53,10 @@ the HTML canvas, no Java involved.
   decides how to show the windows (ooRexx-worker.js relays the messages).
 - the port's tests/wasm/web-api.py: 14 JDOR cases.
 ---
+ cmake/wasm-emscripten.cmake            |   14 +-
  interpreter/package/PackageManager.cpp |    4 +-
- wasm/build-web.sh                      |   22 +-
+ platform/browser/ooRexx-worker.js      |   14 +-
+ platform/browser/ooRexx.js             |   19 +-
  wasm/extra-packages.cpp                |    9 +-
  wasm/js-bridge.js                      |    3 +
  wasm/js-realm.js                       |    2 +-
@@ -63,16 +65,68 @@ the HTML canvas, no Java involved.
  wasm/web-js.cpp                        |   15 +
  wasm/web/BSF.CLS                       |  110 ++
  wasm/web/jdor.cls                      |  126 ++
- wasm/web/ooRexx-worker.js              |   14 +-
- wasm/web/ooRexx.js                     |   19 +-
  wasm/web/polygon-clipping.umd.min.js   |   39 +
- 13 files changed, 3126 insertions(+), 17 deletions(-)
+ 13 files changed, 3121 insertions(+), 14 deletions(-)
  create mode 100644 wasm/web-jdor.cpp
  create mode 100644 wasm/web-jdor.js
  create mode 100644 wasm/web/BSF.CLS
  create mode 100644 wasm/web/jdor.cls
  create mode 100644 wasm/web/polygon-clipping.umd.min.js
 
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 9f01ab1..d73b982 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -188,7 +188,7 @@ list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
+ # what the browser adds, linked whole after the libraries: the interactive
+ # standard input and the output marks (web-stdin.cpp, which wraps read() and
+ # write()), and the packages that are linked in
+-add_library(rexx_web_extra STATIC common/platform/browser/web-stdin.cpp wasm/web-js.cpp wasm/extra-packages.cpp)
++add_library(rexx_web_extra STATIC common/platform/browser/web-stdin.cpp wasm/web-jdor.cpp wasm/web-js.cpp wasm/extra-packages.cpp)
+ target_include_directories(rexx_web_extra PRIVATE ${build_api_dir} ${build_api_platform_dir} ${CMAKE_BINARY_DIR})
+ target_compile_definitions(rexx_web_extra PRIVATE HAVE_CONFIG_H OPSYS_EMSCRIPTEN)
+ target_compile_options(rexx_web_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${ORX_WASM_EH})
+@@ -197,18 +197,20 @@ target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
+ # mainScriptUrlOrBlob: the pthreads must load rexx.js, not the worker script
+ # that hosts the runtime
+ set(orx_web_incoming "[ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob]")
+-set(orx_web_prejs ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js)
++set(orx_web_prejs ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web-jdor.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js)
+ target_link_options(rexx_web PRIVATE ${orx_web_link}
+     -Wl,--wrap=read,--wrap=write
+     -sMAXIMUM_MEMORY=${ORX_WASM_WEB_MAX_MEMORY}
+     -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=createOoRexx
+     "-sINCOMING_MODULE_JS_API=${orx_web_incoming}"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web-jdor.js"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js"
+     # the image, the portable extension classes (not ncurses: no native
+     # library here), the Rexx Parser and its utilities, the classes of the
+-    # packages linked in
++    # packages linked in (BSF.CLS also as bsf.cls, as BSF4ooRexx's JDOR programs
++    # require it)
+     "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls@/usr/lib/ooRexx/socket.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls@/usr/lib/ooRexx/streamsocket.cls"
+@@ -226,12 +228,16 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex@/usr/lib/ooRexx/highlight.rex"
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex"
+-    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls")
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
+ set_property(TARGET rexx_web APPEND PROPERTY LINK_DEPENDS ${orx_web_prejs})
+ add_dependencies(rexx_web rexx_img)
+ add_custom_command(TARGET rexx_web POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E copy
+         ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx.js
+         ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx-worker.js
++        ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/polygon-clipping.umd.min.js
+         ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js
+         ${ORX_WEB_DIR})
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
 index 70bb645..16066e1 100644
 --- a/interpreter/package/PackageManager.cpp
@@ -88,64 +142,122 @@ index 70bb645..16066e1 100644
  extern "C" const RexxLibraryPackage *orx_wasm_extra_packages(void) __attribute__((weak));
  
  
-diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index 3a3846e..23ca7e6 100755
---- a/wasm/build-web.sh
-+++ b/wasm/build-web.sh
-@@ -49,6 +49,7 @@
- #   EXTRA_OBJECTS="a.o b.o" wasm/build-web.sh ...  (more objects to link in:
- #   wasm/build-test.sh)
- # Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js,
-+#         polygon-clipping.umd.min.js (JDOR's areas, loaded on first use),
- #         js-realm.js (the page realm of .JSObject, loaded on first use)}
- set -euo pipefail
- SRC=$(cd "$(dirname "$0")/.." && pwd)
-@@ -59,8 +60,11 @@ EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
- 
- # the interactive stdin (read() of fd 0 served from a ring in shared memory)
- "$EMXX" -O3 -pthread -c "$SRC/wasm/web-stdin.cpp" -o "$BUILD/web-stdin.o"
--# the JavaScript bridge (package "js", .JSObject) and the list of extra packages;
--# exceptions as in CMakeLists.txt (exnref: a module that mixes encodings does not compile)
-+# JDOR, the drawing command handler, on the canvas (package "jdor"); exceptions as
-+# in CMakeLists.txt (exnref: a module that mixes encodings does not compile)
-+"$EMXX" -O3 -std=gnu++11 -pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -DHAVE_CONFIG_H -DOPSYS_EMSCRIPTEN \
-+  -I"$SRC/api" -I"$SRC/api/platform/unix" -I"$BUILD" -c "$SRC/wasm/web-jdor.cpp" -o "$BUILD/web-jdor.o"
-+# the JavaScript bridge (package "js", .JSObject) and the list of extra packages
- for f in web-js extra-packages; do
-   "$EMXX" -O3 -std=gnu++11 -pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -DHAVE_CONFIG_H -DOPSYS_EMSCRIPTEN \
-     -I"$SRC/api" -I"$SRC/api/platform/unix" -I"$BUILD" -c "$SRC/wasm/$f.cpp" -o "$BUILD/$f.o"
-@@ -81,8 +85,11 @@ PRELOAD+=("--preload-file" "$SRC/extensions/parser/parser.cls@/usr/lib/ooRexx/pa
- for u in highlight rexxcheck fencedcode; do
-   if [[ -f "$BUILD/bin/$u.rex" ]]; then PRELOAD+=("--preload-file" "$BUILD/bin/$u.rex@/usr/lib/ooRexx/$u.rex"); fi
- done
--# the JavaScript bridge's classes
--PRELOAD+=("--preload-file" "$SRC/wasm/web/js.cls@/usr/lib/ooRexx/js.cls")
-+# JDOR's classes; BSF.CLS (also as bsf.cls) lets BSF4ooRexx's JDOR programs run unchanged
-+PRELOAD+=("--preload-file" "$SRC/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
-+          "--preload-file" "$SRC/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
-+          "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
-+          "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
- 
- # The most the memory may grow to.  Every run creates a shared
- # WebAssembly.Memory, and WebKit charges its declared maximum, not its size,
-@@ -104,13 +111,14 @@ wasm,websocket,mainScriptUrlOrBlob]"
- cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
- cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//' <<<"$cmd")
- cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
--(cd "$BUILD" && eval "$cmd" "$BUILD/web-stdin.o" "$BUILD/web-js.o" "$BUILD/extra-packages.o" ${EXTRA_OBJECTS:-} \
-+(cd "$BUILD" && eval "$cmd" "$BUILD/web-stdin.o" "$BUILD/web-jdor.o" "$BUILD/web-js.o" "$BUILD/extra-packages.o" ${EXTRA_OBJECTS:-} \
-    -Wl,--wrap=read,--wrap=write \
-    -sMAXIMUM_MEMORY=$MAX_MEMORY \
-    -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=createOoRexx \
-    "-sINCOMING_MODULE_JS_API=$INCOMING" \
--   --pre-js "$SRC/wasm/web-pre.js" --pre-js "$SRC/wasm/js-realm.js" --pre-js "$SRC/wasm/js-bridge.js" \
-+   --pre-js "$SRC/wasm/web-pre.js" --pre-js "$SRC/wasm/web-jdor.js" --pre-js "$SRC/wasm/js-realm.js" --pre-js "$SRC/wasm/js-bridge.js" \
-    --preload-file "$BUILD/bin/rexx.img@/rexx.img" \
-    "${PRELOAD[@]}" ${EXTRA_LDFLAGS:-})
--cp "$SRC/wasm/web/ooRexx.js" "$SRC/wasm/web/ooRexx-worker.js" "$SRC/wasm/js-realm.js" "$OUT/"
-+cp "$SRC/wasm/web/ooRexx.js" "$SRC/wasm/web/ooRexx-worker.js" "$SRC/wasm/web/polygon-clipping.umd.min.js" \
-+   "$SRC/wasm/js-realm.js" "$OUT/"
- ls -l "$OUT" | awk 'NR>1{print $5, $9}'
+diff --git a/platform/browser/ooRexx-worker.js b/platform/browser/ooRexx-worker.js
+index 4e94c19..27365c9 100644
+--- a/platform/browser/ooRexx-worker.js
++++ b/platform/browser/ooRexx-worker.js
+@@ -41,10 +41,13 @@
+  * stops everything.  The page never blocks.
+  *
+  * page -> worker: {type:'run', scriptUrl, wasmModule, data, args, files, cwd,
+- *                  env, stdin, js}   (stdin: null = interactive, else
+- *                  Uint8Array followed by end of file; js: the JavaScript
+- *                  realms granted to .JSObject, {worker, page})
++ *                  env, stdin, screen, js}   (stdin: null = interactive, else
++ *                  Uint8Array followed by end of file; screen: {width,
++ *                  height}, what JDOR's winScreenSize answers; js: the
++ *                  JavaScript realms granted to .JSObject, {worker, page})
+  *                 {type:'stdin', bytes}   {type:'eof'}
++ *                 {type:'jdor', event}   (the page moved or closed a JDOR
++ *                  window: {op:'moved', win, x, y} | {op:'closed', win})
+  *                 {type:'jsReply', id, bytes}   (the page realm's answer to a
+  *                  .JSObject request, see wasm/js-bridge.js)
+  *                 {type:'jsEvent', bytes}   (a .JSHandler's function was
+@@ -54,6 +57,7 @@
+  * worker -> page: {type:'out'|'err', bytes, kind}   {type:'input', debug}
+  *                 (kind: 'plain' | 'trace' | 'error'; debug: a read of
+  *                 .debugInput, i.e. interactive trace)
++ *                 {type:'jdor', msg}   (JDOR windows, see wasm/web-jdor.js)
+  *                 {type:'js', msg}   (a .JSObject request for the page realm:
+  *                  {type:'call', id, op, bytes} | {type:'release', ids}, or
+  *                  the answer to a jsCall: {type:'callReply', id, bytes})
+@@ -73,6 +77,7 @@ function feed(msg) {
+ function finish(rc) {
+   let files = {};
+   try { if (M && M.orxFlush) M.orxFlush(); } catch (e) {}
++  try { if (M && M.jdorFlush) M.jdorFlush(); } catch (e) {}      // the last JDOR frames
+   try { files = M.orxCollect(cwd); } catch (e) {}
+   const transfer = Object.values(files).map((b) => b.buffer);
+   post({ type: 'exit', rc, files }, transfer);
+@@ -81,6 +86,7 @@ function finish(rc) {
+ self.onmessage = (ev) => {
+   const msg = ev.data;
+   if (msg.type === 'stdin' || msg.type === 'eof') { feed(msg); return; }
++  if (msg.type === 'jdor') { if (M && M.jdorEvent) M.jdorEvent(msg.event); return; }
+   if (msg.type === 'jsReply') { if (M && M.jsPageReply) M.jsPageReply(msg.id, msg.bytes); return; }
+   if (msg.type === 'jsEvent') { if (M && M.jsEvent) M.jsEvent(msg.bytes); return; }
+   if (msg.type === 'jsCall') { if (M && M.jsCallQueued) M.jsCallQueued(msg.id, msg.bytes); return; }
+@@ -106,11 +112,13 @@ self.onmessage = (ev) => {
+     orxOut: (b, kind) => post({ type: 'out', bytes: b, kind }, [b.buffer]),
+     orxErr: (b, kind) => post({ type: 'err', bytes: b, kind }, [b.buffer]),
+     orxStdinWanted: (debug) => post({ type: 'input', debug: !!debug }),
++    orxJdor: (m, transfer) => post({ type: 'jdor', msg: m }, transfer),
+     orxJsPage: (m, transfer) => post({ type: 'js', msg: m }, transfer),
+     print: (s) => post({ type: 'err', bytes: textBytes(s) }),
+     printErr: (s) => post({ type: 'err', bytes: textBytes(s) }),
+     orxReady: () => {
+       // called by web-pre.js once the stdin ring is ready
++      if (msg.screen && M.jdorScreen) M.jdorScreen(msg.screen.width, msg.screen.height);
+       const q = queued; queued = [];
+       if (msg.stdin) { M.orxStdinWrite(msg.stdin); M.orxStdinClose(); }
+       for (const m of q) feed(m);
+diff --git a/platform/browser/ooRexx.js b/platform/browser/ooRexx.js
+index fb9f377..6660e15 100644
+--- a/platform/browser/ooRexx.js
++++ b/platform/browser/ooRexx.js
+@@ -95,6 +95,20 @@
+  *                  trace, input, debugInput} (a missing one: the default, ''
+  *                  or null: none).  Default: on for a stream that goes to
+  *                  the console, off for one the page receives (onOut, onErr)
++ *   onJdor         (msg) => void, JDOR (the drawing command handler, see
++ *                  jdor.cls) shows something; msg.op is
++ *                    'window'  {win, visible, title, frame, x, y, width,
++ *                              height, alwaysOnTop, resizable}: create or
++ *                              update window win (a number)
++ *                    'frame'   {win, bitmap}: what window win shows now (an
++ *                              ImageBitmap; e.g. transferFromImageBitmap)
++ *                    'close'   {win}   'toFront' / 'toBack' {win}
++ *                    'clipboard' {win, bitmap, withoutAlpha}
++ *                    'print'   {win, bitmap, scaleToPage, x, y, scaleX, scaleY}
++ *                  Report the user's moves with run.jdorEvent({op:'moved',
++ *                  win, x, y}) and closes with run.jdorEvent({op:'closed', win}).
++ *   screen         {width, height} JDOR's winScreenSize (default: the
++ *                  window's inner size)
+  *   js             the JavaScript realms the Rexx program may use as objects
+  *                  (js.cls: .js, .JSObject), each off by default:
+  *                    worker: true   the Web Worker that runs it (.js): fetch
+@@ -119,7 +133,7 @@
+  * start(opts) -> a Promise of a session, once the interpreter is ready.  It
+  * runs .js~session (js.cls), which takes events for good, so the session's
+  * calls run one at a time, in order.  A session has what run() returns (done,
+- * write, close, stop, running) and
++ * write, close, stop, running, jdorEvent) and
+  *   rexx                       the .JSSession (a RexxProxy)
+  *   eval(source, ...args)      source run as a routine (USE ARG, RETURN): a
+  *                              Promise of its result (undefined when none)
+@@ -343,6 +357,7 @@
+             if (opts.onInput) opts.onInput({ debug: !!m.debug });
+             break;
+           case 'js': jsRequest(m.msg); break;
++          case 'jdor': if (opts.onJdor) opts.onJdor(m.msg); else if (m.msg.bitmap) m.msg.bitmap.close(); break;
+           case 'exit': end({ rc: m.rc, files: m.files, stopped: false }, true); break;
+           case 'error': end({ rc: null, files: {}, stopped: false, error: m.message }); break;
+         }
+@@ -352,12 +367,14 @@
+         type: 'run', scriptUrl: this.base + 'rexx.js', wasmModule: this.wasmModule,
+         data: this.data.slice(0), args: opts.args || [], files, cwd, env: opts.env || {},
+         stdin: opts.stdin === undefined || opts.stdin === null ? null : bytes(opts.stdin),
++        screen: opts.screen || { width: global.innerWidth || 1280, height: global.innerHeight || 800 },
+         js: { worker: !!(opts.js && opts.js.worker), page: !!(opts.js && opts.js.page) },
+       });
+       return {
+         done,
+         write(text) { if (!finished) worker.postMessage({ type: 'stdin', bytes: bytes(text) }); },
+         close() { if (!finished) worker.postMessage({ type: 'eof' }); },
++        jdorEvent(event) { if (!finished) worker.postMessage({ type: 'jdor', event }); },
+         stop() { end({ rc: null, files: {}, stopped: true }); },
+         get running() { return !finished; },
+       };
 diff --git a/wasm/extra-packages.cpp b/wasm/extra-packages.cpp
 index ebd946e..57c5181 100644
 --- a/wasm/extra-packages.cpp
@@ -3279,122 +3391,6 @@ index 0000000..d7cebf7
 +  r = JdorObjectCall(self~jdorRef, n, args)   -- the methods that read the object now
 +  if r \== .nil then return r[1]
 +  raise syntax 97.1 array(self, name)
-diff --git a/wasm/web/ooRexx-worker.js b/wasm/web/ooRexx-worker.js
-index 71cd58a..2edbbe8 100644
---- a/wasm/web/ooRexx-worker.js
-+++ b/wasm/web/ooRexx-worker.js
-@@ -41,10 +41,13 @@
-  * stops everything.  The page never blocks.
-  *
-  * page -> worker: {type:'run', scriptUrl, wasmModule, data, args, files, cwd,
-- *                  env, stdin, js}   (stdin: null = interactive, else
-- *                  Uint8Array followed by end of file; js: the JavaScript
-- *                  realms granted to .JSObject, {worker, page})
-+ *                  env, stdin, screen, js}   (stdin: null = interactive, else
-+ *                  Uint8Array followed by end of file; screen: {width,
-+ *                  height}, what JDOR's winScreenSize answers; js: the
-+ *                  JavaScript realms granted to .JSObject, {worker, page})
-  *                 {type:'stdin', bytes}   {type:'eof'}
-+ *                 {type:'jdor', event}   (the page moved or closed a JDOR
-+ *                  window: {op:'moved', win, x, y} | {op:'closed', win})
-  *                 {type:'jsReply', id, bytes}   (the page realm's answer to a
-  *                  .JSObject request, see wasm/js-bridge.js)
-  *                 {type:'jsEvent', bytes}   (a .JSHandler's function was
-@@ -54,6 +57,7 @@
-  * worker -> page: {type:'out'|'err', bytes, kind}   {type:'input', debug}
-  *                 (kind: 'plain' | 'trace' | 'error'; debug: a read of
-  *                 .debugInput, i.e. interactive trace)
-+ *                 {type:'jdor', msg}   (JDOR windows, see wasm/web-jdor.js)
-  *                 {type:'js', msg}   (a .JSObject request for the page realm:
-  *                  {type:'call', id, op, bytes} | {type:'release', ids}, or
-  *                  the answer to a jsCall: {type:'callReply', id, bytes})
-@@ -73,6 +77,7 @@ function feed(msg) {
- function finish(rc) {
-   let files = {};
-   try { if (M && M.orxFlush) M.orxFlush(); } catch (e) {}
-+  try { if (M && M.jdorFlush) M.jdorFlush(); } catch (e) {}      // the last JDOR frames
-   try { files = M.orxCollect(cwd); } catch (e) {}
-   const transfer = Object.values(files).map((b) => b.buffer);
-   post({ type: 'exit', rc, files }, transfer);
-@@ -81,6 +86,7 @@ function finish(rc) {
- self.onmessage = (ev) => {
-   const msg = ev.data;
-   if (msg.type === 'stdin' || msg.type === 'eof') { feed(msg); return; }
-+  if (msg.type === 'jdor') { if (M && M.jdorEvent) M.jdorEvent(msg.event); return; }
-   if (msg.type === 'jsReply') { if (M && M.jsPageReply) M.jsPageReply(msg.id, msg.bytes); return; }
-   if (msg.type === 'jsEvent') { if (M && M.jsEvent) M.jsEvent(msg.bytes); return; }
-   if (msg.type === 'jsCall') { if (M && M.jsCallQueued) M.jsCallQueued(msg.id, msg.bytes); return; }
-@@ -106,11 +112,13 @@ self.onmessage = (ev) => {
-     orxOut: (b, kind) => post({ type: 'out', bytes: b, kind }, [b.buffer]),
-     orxErr: (b, kind) => post({ type: 'err', bytes: b, kind }, [b.buffer]),
-     orxStdinWanted: (debug) => post({ type: 'input', debug: !!debug }),
-+    orxJdor: (m, transfer) => post({ type: 'jdor', msg: m }, transfer),
-     orxJsPage: (m, transfer) => post({ type: 'js', msg: m }, transfer),
-     print: (s) => post({ type: 'err', bytes: textBytes(s) }),
-     printErr: (s) => post({ type: 'err', bytes: textBytes(s) }),
-     orxReady: () => {
-       // called by wasm/web-pre.js once the stdin ring is ready
-+      if (msg.screen && M.jdorScreen) M.jdorScreen(msg.screen.width, msg.screen.height);
-       const q = queued; queued = [];
-       if (msg.stdin) { M.orxStdinWrite(msg.stdin); M.orxStdinClose(); }
-       for (const m of q) feed(m);
-diff --git a/wasm/web/ooRexx.js b/wasm/web/ooRexx.js
-index 031e84a..19a21a7 100644
---- a/wasm/web/ooRexx.js
-+++ b/wasm/web/ooRexx.js
-@@ -95,6 +95,20 @@
-  *                  trace, input, debugInput} (a missing one: the default, ''
-  *                  or null: none).  Default: on for a stream that goes to
-  *                  the console, off for one the page receives (onOut, onErr)
-+ *   onJdor         (msg) => void, JDOR (the drawing command handler, see
-+ *                  jdor.cls) shows something; msg.op is
-+ *                    'window'  {win, visible, title, frame, x, y, width,
-+ *                              height, alwaysOnTop, resizable}: create or
-+ *                              update window win (a number)
-+ *                    'frame'   {win, bitmap}: what window win shows now (an
-+ *                              ImageBitmap; e.g. transferFromImageBitmap)
-+ *                    'close'   {win}   'toFront' / 'toBack' {win}
-+ *                    'clipboard' {win, bitmap, withoutAlpha}
-+ *                    'print'   {win, bitmap, scaleToPage, x, y, scaleX, scaleY}
-+ *                  Report the user's moves with run.jdorEvent({op:'moved',
-+ *                  win, x, y}) and closes with run.jdorEvent({op:'closed', win}).
-+ *   screen         {width, height} JDOR's winScreenSize (default: the
-+ *                  window's inner size)
-  *   js             the JavaScript realms the Rexx program may use as objects
-  *                  (js.cls: .js, .JSObject), each off by default:
-  *                    worker: true   the Web Worker that runs it (.js): fetch
-@@ -119,7 +133,7 @@
-  * start(opts) -> a Promise of a session, once the interpreter is ready.  It
-  * runs .js~session (js.cls), which takes events for good, so the session's
-  * calls run one at a time, in order.  A session has what run() returns (done,
-- * write, close, stop, running) and
-+ * write, close, stop, running, jdorEvent) and
-  *   rexx                       the .JSSession (a RexxProxy)
-  *   eval(source, ...args)      source run as a routine (USE ARG, RETURN): a
-  *                              Promise of its result (undefined when none)
-@@ -343,6 +357,7 @@
-             if (opts.onInput) opts.onInput({ debug: !!m.debug });
-             break;
-           case 'js': jsRequest(m.msg); break;
-+          case 'jdor': if (opts.onJdor) opts.onJdor(m.msg); else if (m.msg.bitmap) m.msg.bitmap.close(); break;
-           case 'exit': end({ rc: m.rc, files: m.files, stopped: false }, true); break;
-           case 'error': end({ rc: null, files: {}, stopped: false, error: m.message }); break;
-         }
-@@ -352,12 +367,14 @@
-         type: 'run', scriptUrl: this.base + 'rexx.js', wasmModule: this.wasmModule,
-         data: this.data.slice(0), args: opts.args || [], files, cwd, env: opts.env || {},
-         stdin: opts.stdin === undefined || opts.stdin === null ? null : bytes(opts.stdin),
-+        screen: opts.screen || { width: global.innerWidth || 1280, height: global.innerHeight || 800 },
-         js: { worker: !!(opts.js && opts.js.worker), page: !!(opts.js && opts.js.page) },
-       });
-       return {
-         done,
-         write(text) { if (!finished) worker.postMessage({ type: 'stdin', bytes: bytes(text) }); },
-         close() { if (!finished) worker.postMessage({ type: 'eof' }); },
-+        jdorEvent(event) { if (!finished) worker.postMessage({ type: 'jdor', event }); },
-         stop() { end({ rc: null, files: {}, stopped: true }); },
-         get running() { return !finished; },
-       };
 diff --git a/wasm/web/polygon-clipping.umd.min.js b/wasm/web/polygon-clipping.umd.min.js
 new file mode 100644
 index 0000000..b49818f

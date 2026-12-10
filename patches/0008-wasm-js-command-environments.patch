@@ -35,11 +35,62 @@ function, is SYNTAX 93.900.
   page" (a function of the page) and "session commands".
 Not part of the posted RFE.
 ---
- wasm/web-js.cpp    | 101 +++++++++++++++++++++++++++++++++++++++++++--
- wasm/web/js.cls    |  70 +++++++++++++++++++++++++++++++
- wasm/web/ooRexx.js |  33 ++++++++++++---
+ platform/browser/ooRexx.js |  33 +++++++++---
+ wasm/web-js.cpp            | 101 +++++++++++++++++++++++++++++++++++--
+ wasm/web/js.cls            |  70 +++++++++++++++++++++++++
  3 files changed, 194 insertions(+), 10 deletions(-)
 
+diff --git a/platform/browser/ooRexx.js b/platform/browser/ooRexx.js
+index 45d60ac..b16599b 100644
+--- a/platform/browser/ooRexx.js
++++ b/platform/browser/ooRexx.js
+@@ -145,6 +145,18 @@
+  *   routine(name, source)      a Promise of a Routine: r.call(...args)
+  *   loadPackage(name, source)  a Promise of a Package (its prolog run); without
+  *                              source, the file name (e.g. 'dom.cls')
++ *   addCommandEnvironment(name, fn)  .CommandHandler~register(name,
++ *                              .JSCommandHandler~new(fn)): ADDRESS name runs
++ *                              fn(command, ctx), a function of the page; a
++ *                              Promise of the handler it covers (null if none)
++ *                              (needs js: {page: true}); ctx's calls give
++ *                              Promises; the result is RC
++ *   removeCommandEnvironment(name)   .CommandHandler~deregister(name): a
++ *                              Promise of the handler removed (a name with no
++ *                              handler: rejected, a RexxError)
++ * start(opts) also takes commandEnvironments: {NAME: fn, ...}, registered
++ * before the session is handed over; one that fails stops it, and start()
++ * is rejected with its error.
+  * What these make sees js.cls and the public classes and routines of what the
+  * session made before.
+  *
+@@ -279,12 +291,21 @@
+       const run = this.launch(Object.assign({}, opts, { args: [SESSION_PATH], files }), ready);
+       run.done.then((r) => failed(new Error('the ooRexx session ended before it started' +
+         (r.error ? ': ' + r.error : r.stopped ? ' (stopped)' : ' (rc ' + r.rc + ')'))));
+-      return got.then((rexx) => Object.assign(run, {
+-        rexx,
+-        eval: (source, ...args) => rexx.eval(source, ...args),
+-        routine: (name, source) => rexx.routine(name, source),
+-        loadPackage: (name, source) => source === undefined ? rexx.loadPackage(name) : rexx.loadPackage(name, source),
+-      }));
++      return got.then(async (rexx) => {
++        const s = Object.assign(run, {
++          rexx,
++          eval: (source, ...args) => rexx.eval(source, ...args),
++          routine: (name, source) => rexx.routine(name, source),
++          loadPackage: (name, source) => source === undefined ? rexx.loadPackage(name) : rexx.loadPackage(name, source),
++          addCommandEnvironment: (name, fn) => rexx.addCommandEnvironment(name, fn),
++          removeCommandEnvironment: (name) => rexx.removeCommandEnvironment(name),
++        });
++        // a registration that fails stops the session: start() is rejected
++        try {
++          for (const [name, fn] of Object.entries(opts.commandEnvironments || {})) await s.addCommandEnvironment(name, fn);
++        } catch (e) { s.stop(); throw e; }
++        return s;
++      });
+     }
+ 
+     launch(opts, onSession) {
 diff --git a/wasm/web-js.cpp b/wasm/web-js.cpp
 index cde4475..a9c075a 100644
 --- a/wasm/web-js.cpp
@@ -279,54 +330,3 @@ index f87f65a..41fb541 100644
  /** One call of a handler's JavaScript function (.js~nextEvent). */
  ::class JSEvent public
  ::attribute handler get
-diff --git a/wasm/web/ooRexx.js b/wasm/web/ooRexx.js
-index 4a8cfa8..5a8cb36 100644
---- a/wasm/web/ooRexx.js
-+++ b/wasm/web/ooRexx.js
-@@ -145,6 +145,18 @@
-  *   routine(name, source)      a Promise of a Routine: r.call(...args)
-  *   loadPackage(name, source)  a Promise of a Package (its prolog run); without
-  *                              source, the file name (e.g. 'dom.cls')
-+ *   addCommandEnvironment(name, fn)  .CommandHandler~register(name,
-+ *                              .JSCommandHandler~new(fn)): ADDRESS name runs
-+ *                              fn(command, ctx), a function of the page; a
-+ *                              Promise of the handler it covers (null if none)
-+ *                              (needs js: {page: true}); ctx's calls give
-+ *                              Promises; the result is RC
-+ *   removeCommandEnvironment(name)   .CommandHandler~deregister(name): a
-+ *                              Promise of the handler removed (a name with no
-+ *                              handler: rejected, a RexxError)
-+ * start(opts) also takes commandEnvironments: {NAME: fn, ...}, registered
-+ * before the session is handed over; one that fails stops it, and start()
-+ * is rejected with its error.
-  * What these make sees js.cls and the public classes and routines of what the
-  * session made before.
-  *
-@@ -279,12 +291,21 @@
-       const run = this.launch(Object.assign({}, opts, { args: [SESSION_PATH], files }), ready);
-       run.done.then((r) => failed(new Error('the ooRexx session ended before it started' +
-         (r.error ? ': ' + r.error : r.stopped ? ' (stopped)' : ' (rc ' + r.rc + ')'))));
--      return got.then((rexx) => Object.assign(run, {
--        rexx,
--        eval: (source, ...args) => rexx.eval(source, ...args),
--        routine: (name, source) => rexx.routine(name, source),
--        loadPackage: (name, source) => source === undefined ? rexx.loadPackage(name) : rexx.loadPackage(name, source),
--      }));
-+      return got.then(async (rexx) => {
-+        const s = Object.assign(run, {
-+          rexx,
-+          eval: (source, ...args) => rexx.eval(source, ...args),
-+          routine: (name, source) => rexx.routine(name, source),
-+          loadPackage: (name, source) => source === undefined ? rexx.loadPackage(name) : rexx.loadPackage(name, source),
-+          addCommandEnvironment: (name, fn) => rexx.addCommandEnvironment(name, fn),
-+          removeCommandEnvironment: (name) => rexx.removeCommandEnvironment(name),
-+        });
-+        // a registration that fails stops the session: start() is rejected
-+        try {
-+          for (const [name, fn] of Object.entries(opts.commandEnvironments || {})) await s.addCommandEnvironment(name, fn);
-+        } catch (e) { s.stop(); throw e; }
-+        return s;
-+      });
-     }
- 
-     launch(opts, onSession) {

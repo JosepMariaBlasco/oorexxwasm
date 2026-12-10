@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the browser distribution from the web build (oorexx/wasm/build-web.sh's
+# Build the browser distribution from the web build (the target rexx_web's
 # bin-web), as two zips:
 #   oorexxwasm-web-VERSION.zip         the interpreter's files for a page, the
 #                                      example page (web/), serve.mjs, .htaccess

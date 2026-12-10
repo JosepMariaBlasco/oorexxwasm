@@ -22,19 +22,18 @@ write, with FAILURE.  Copied into bin-node, preloaded in bin-web.  Test:
 the port's tests/wasm/fetch.rex with fetch-server.py (44 checks), in
 qualify-node-cli.sh and web-api.py.  Not part of the posted RFE.
 ---
- cmake/wasm-emscripten.cmake |   4 +-
- wasm/build-web.sh           |   2 +
+ cmake/wasm-emscripten.cmake |   6 +-
  wasm/web/commandwords.cls   | 172 +++++++++++++++++
  wasm/web/fetch.cls          | 356 ++++++++++++++++++++++++++++++++++++
- 4 files changed, 533 insertions(+), 1 deletion(-)
+ 3 files changed, 533 insertions(+), 1 deletion(-)
  create mode 100644 wasm/web/commandwords.cls
  create mode 100644 wasm/web/fetch.cls
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 158c72a..7bb12bb 100644
+index d73b982..da60093 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
-@@ -135,7 +135,9 @@ set(orx_node_files
+@@ -136,7 +136,9 @@ set(orx_node_files
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex
      # the JavaScript bridge's classes
@@ -45,19 +44,15 @@ index 158c72a..7bb12bb 100644
  add_custom_command(TARGET rexx_node POST_BUILD
      COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
      COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
-diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index 23ca7e6..4810161 100755
---- a/wasm/build-web.sh
-+++ b/wasm/build-web.sh
-@@ -87,6 +87,8 @@ for u in highlight rexxcheck fencedcode; do
- done
- # JDOR's classes; BSF.CLS (also as bsf.cls) lets BSF4ooRexx's JDOR programs run unchanged
- PRELOAD+=("--preload-file" "$SRC/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
-+          "--preload-file" "$SRC/wasm/web/commandwords.cls@/usr/lib/ooRexx/commandwords.cls"
-+          "--preload-file" "$SRC/wasm/web/fetch.cls@/usr/lib/ooRexx/fetch.cls"
-           "--preload-file" "$SRC/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
-           "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
-           "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
+@@ -229,6 +231,8 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/commandwords.cls@/usr/lib/ooRexx/commandwords.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/fetch.cls@/usr/lib/ooRexx/fetch.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
 diff --git a/wasm/web/commandwords.cls b/wasm/web/commandwords.cls
 new file mode 100644
 index 0000000..84327b4

@@ -2,7 +2,7 @@
 
 A public web page where anyone can write ooRexx and run it in the browser,
 on the real interpreter compiled to WebAssembly (patch 0001 adds the browser
-build: `oorexx/wasm/build-web.sh`, `wasm/web/ooRexx.js`). Live at
+runtime: the target `rexx_web`, `platform/browser/ooRexx.js`). Live at
 https://rexx.epbcn.com/oorexx-wasm/ (Apache). It borrows the look of the RVM
 Workbench, a separate page.
 
@@ -37,7 +37,7 @@ Workbench, a separate page.
   "Copy results" puts a plain-text report on the clipboard. Written for
   `RangeError: Out of memory` on iOS, where WebKit charges each shared memory's
   declared maximum against a budget of the page's process; the web build caps
-  the maximum at 512 MiB for that reason (`wasm/build-web.sh`). Headless WebKit
+  the maximum at 512 MiB for that reason (the target `rexx_web`). Headless WebKit
   on Linux: 22 memories of 2 GiB at once, 65 of 512 MiB.
 - `grok/` — *Grokking in Rexx*, a page of its own on this site (`grok/`):
   a neural network in ooRexx that learns modular addition and draws itself
@@ -61,7 +61,7 @@ Workbench, a separate page.
 
 ```bash
 W=$ORX_WASM_WORK
-$W/oorexx/wasm/build-web.sh $W/build-wasm                # -> build-wasm/bin-web (setup-env.sh does it)
+EM_CONFIG=$W/build-wasm/.emscripten cmake --build $W/build-wasm --target rexx_web   # -> build-wasm/bin-web (setup-env.sh does it)
 playground/build-site.sh                                 # -> $W/site
 python3 tests/wasm/web-api.py $W/build-wasm/bin-web   # API assertions (in-tree)
 tests/playground_check.py $W/site                        # page driven like a user
@@ -201,7 +201,7 @@ in headless Chromium.
   restarts up to 3 times if it dies.
 - Console streams: stdout, stderr (red by
   default), trace, input and debug input have their own colors (CSS
-  `--c-out|err|trace|in|dbg`). The runtime (patch 0001, `orx_wasm_mark`)
+  `--c-out|err|trace|in|dbg`). The runtime (patch 0001, `orxWasmOutputMark()`)
   marks every output chunk as plain/trace/error message and every input
   request as .debugInput's or not (`onOut/onErr(text, kind)`,
   `onInput({debug})`), whatever stream they end up on. Without marks (an

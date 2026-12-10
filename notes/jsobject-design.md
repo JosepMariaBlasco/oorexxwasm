@@ -207,7 +207,7 @@ Patch 0003 (`wasm-js-objects`; written as 0008, outside the RFE, on top of JDOR)
 `wasm/web-js.cpp` (native package "js": the handler-free equivalent of
 web-jdor.cpp), `wasm/js-realm.js` (the realm side: handle tables, name
 resolution, marshalling), `wasm/js-bridge.js` (the dispatcher on the main
-runtime thread), the page side in `wasm/web/ooRexx.js`, and
+runtime thread), the page side in `platform/browser/ooRexx.js`, and
 `wasm/web/js.cls`. Linked into bin-web and bin-node.
 
 ## Phases
@@ -290,7 +290,7 @@ a proven bug, at most a hardening for the asynchronous finish.
   only then is the interpreter's call finished; X releases of page handles
   are forwarded. The worker never blocks.
 - `ooRexx.js`: with `js: {page: true}` it loads `js-realm.js` (copied next
-  to it by build-web.sh, and by playground/build-site.sh) on first use and
+  to it by the target rexx_web, and by playground/build-site.sh) on first use and
   makes one page realm per run, dropped when the run ends. Grants are per
   realm: `{page: true}` alone works (`.js` errors, `.js~page` works).
 - **Name tie-break** (needed at once: `window.document` / `window.Document`,

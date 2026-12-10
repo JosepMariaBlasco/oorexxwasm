@@ -4,7 +4,7 @@
 # setup-env.sh reuses such a pack, instead of installing Emscripten and
 # compiling, when its MANIFEST matches the current patches: from OUT if it is
 # there, else from the branch saved-build (scripts/publish-build.sh).
-# Run after the final build (and the target rexx_node, oorexx/wasm/build-web.sh,
+# Run after the final build (and the targets rexx_node and rexx_web,
 # build-test.sh).
 # Usage: save-build.sh [BUILD_DIR=$ORX_WASM_WORK/build-wasm] [OUT=$ORX_WASM_WORK/saved-build]
 set -euo pipefail
@@ -19,7 +19,7 @@ mkdir -p "$S/bin/node_modules/ws" && cp "$BUILD/bin/node_modules/ws/index.js" "$
 if [[ -d "$BUILD/bin-node" ]]; then
   (cd "$BUILD/bin-node" && cp -a rexx rexxc rxqueue rxsubcom *.cmd rexx.js rexx.wasm rexx.img *.cls *.rex parser "$S/bin-node/")
 fi
-if [[ -d "$BUILD/bin-web" ]]; then      # oorexx/wasm/build-web.sh (playground)
+if [[ -d "$BUILD/bin-web" ]]; then      # the target rexx_web (playground)
   mkdir -p "$S/bin-web" && cp -a "$BUILD/bin-web/." "$S/bin-web/"
 fi
 # oorexx/wasm/build-test.sh: the variants with the test suite's native

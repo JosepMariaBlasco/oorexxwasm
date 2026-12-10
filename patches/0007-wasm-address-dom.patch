@@ -22,30 +22,63 @@ the environment variable ORX_DOM_ROOT.  Preloaded in bin-web.  Test:
 the port's tests/wasm/dom.rex (64 checks) and three more cases in web-api.py.  Not
 part of the posted RFE.
 ---
- wasm/build-web.sh  |    4 +-
- wasm/web/dom.cls   | 1048 ++++++++++++++++++++++++++++++++++++++++++++
- wasm/web/ooRexx.js |   14 +-
- 3 files changed, 1064 insertions(+), 2 deletions(-)
+ cmake/wasm-emscripten.cmake |    1 +
+ platform/browser/ooRexx.js  |   14 +-
+ wasm/web/dom.cls            | 1048 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 1062 insertions(+), 1 deletion(-)
  create mode 100644 wasm/web/dom.cls
 
-diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index 4810161..12b3db7 100755
---- a/wasm/build-web.sh
-+++ b/wasm/build-web.sh
-@@ -85,10 +85,12 @@ PRELOAD+=("--preload-file" "$SRC/extensions/parser/parser.cls@/usr/lib/ooRexx/pa
- for u in highlight rexxcheck fencedcode; do
-   if [[ -f "$BUILD/bin/$u.rex" ]]; then PRELOAD+=("--preload-file" "$BUILD/bin/$u.rex@/usr/lib/ooRexx/$u.rex"); fi
- done
--# JDOR's classes; BSF.CLS (also as bsf.cls) lets BSF4ooRexx's JDOR programs run unchanged
-+# js.cls and what is built on it (FETCH, DOM), JDOR's classes; BSF.CLS (also as
-+# bsf.cls) lets BSF4ooRexx's JDOR programs run unchanged
- PRELOAD+=("--preload-file" "$SRC/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
-           "--preload-file" "$SRC/wasm/web/commandwords.cls@/usr/lib/ooRexx/commandwords.cls"
-           "--preload-file" "$SRC/wasm/web/fetch.cls@/usr/lib/ooRexx/fetch.cls"
-+          "--preload-file" "$SRC/wasm/web/dom.cls@/usr/lib/ooRexx/dom.cls"
-           "--preload-file" "$SRC/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
-           "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
-           "--preload-file" "$SRC/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index da60093..caaadae 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -233,6 +233,7 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/commandwords.cls@/usr/lib/ooRexx/commandwords.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/fetch.cls@/usr/lib/ooRexx/fetch.cls"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/dom.cls@/usr/lib/ooRexx/dom.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/jdor.cls@/usr/lib/ooRexx/jdor.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/BSF.CLS@/usr/lib/ooRexx/BSF.CLS"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/BSF.CLS@/usr/lib/ooRexx/bsf.cls")
+diff --git a/platform/browser/ooRexx.js b/platform/browser/ooRexx.js
+index 6660e15..45d60ac 100644
+--- a/platform/browser/ooRexx.js
++++ b/platform/browser/ooRexx.js
+@@ -122,6 +122,11 @@
+  *                  ooRexx.js) on first use; the program's page objects live
+  *                  until the run ends, and the event handlers it set up
+  *                  (.js~handler) do nothing after it.
++ *   dom            {root} where ADDRESS DOM (dom.cls; needs js.page) starts:
++ *                  a CSS selector of this page ('#app'), null for nowhere
++ *                  (the program must make a panel with NEW, or say ROOT
++ *                  PAGE), or by default the page's body.  The program sees it
++ *                  as the environment variable ORX_DOM_ROOT ('none' for null)
+  *
+  * Calling Rexx: a Rexx object that comes to the page (an argument of a
+  * handler, a result) is a RexxProxy (js-realm.js; o.name(args), sendMessage,
+@@ -229,6 +234,13 @@
+     return e.encode('E' + m.length + ':' + msg + 'N0:');
+   }
+ 
++  // the environment, with ORX_DOM_ROOT for the dom option
++  function domEnv(opts) {
++    const env = Object.assign({}, opts.env || {});
++    if (opts.dom && 'root' in opts.dom) env.ORX_DOM_ROOT = opts.dom.root ? String(opts.dom.root) : 'none';
++    return env;
++  }
++
+   // a session's program (start): .js~session takes events for good
+   const SESSION_PATH = '/tmp/ooRexx-session.rex';
+   const SESSION_SOURCE = '.js~session\n::requires "js.cls"\n';
+@@ -365,7 +377,7 @@
+       worker.onerror = (e) => end({ rc: null, files: {}, stopped: false, error: e.message || 'worker error' });
+       worker.postMessage({
+         type: 'run', scriptUrl: this.base + 'rexx.js', wasmModule: this.wasmModule,
+-        data: this.data.slice(0), args: opts.args || [], files, cwd, env: opts.env || {},
++        data: this.data.slice(0), args: opts.args || [], files, cwd, env: domEnv(opts),
+         stdin: opts.stdin === undefined || opts.stdin === null ? null : bytes(opts.stdin),
+         screen: opts.screen || { width: global.innerWidth || 1280, height: global.innerHeight || 800 },
+         js: { worker: !!(opts.js && opts.js.worker), page: !!(opts.js && opts.js.page) },
 diff --git a/wasm/web/dom.cls b/wasm/web/dom.cls
 new file mode 100644
 index 0000000..9fde099
@@ -1100,42 +1133,3 @@ index 0000000..9fde099
 +::routine missing
 +  use arg v
 +  return v == .nil | v == .js~undefined
-diff --git a/wasm/web/ooRexx.js b/wasm/web/ooRexx.js
-index 19a21a7..4a8cfa8 100644
---- a/wasm/web/ooRexx.js
-+++ b/wasm/web/ooRexx.js
-@@ -122,6 +122,11 @@
-  *                  ooRexx.js) on first use; the program's page objects live
-  *                  until the run ends, and the event handlers it set up
-  *                  (.js~handler) do nothing after it.
-+ *   dom            {root} where ADDRESS DOM (dom.cls; needs js.page) starts:
-+ *                  a CSS selector of this page ('#app'), null for nowhere
-+ *                  (the program must make a panel with NEW, or say ROOT
-+ *                  PAGE), or by default the page's body.  The program sees it
-+ *                  as the environment variable ORX_DOM_ROOT ('none' for null)
-  *
-  * Calling Rexx: a Rexx object that comes to the page (an argument of a
-  * handler, a result) is a RexxProxy (js-realm.js; o.name(args), sendMessage,
-@@ -229,6 +234,13 @@
-     return e.encode('E' + m.length + ':' + msg + 'N0:');
-   }
- 
-+  // the environment, with ORX_DOM_ROOT for the dom option
-+  function domEnv(opts) {
-+    const env = Object.assign({}, opts.env || {});
-+    if (opts.dom && 'root' in opts.dom) env.ORX_DOM_ROOT = opts.dom.root ? String(opts.dom.root) : 'none';
-+    return env;
-+  }
-+
-   // a session's program (start): .js~session takes events for good
-   const SESSION_PATH = '/tmp/ooRexx-session.rex';
-   const SESSION_SOURCE = '.js~session\n::requires "js.cls"\n';
-@@ -365,7 +377,7 @@
-       worker.onerror = (e) => end({ rc: null, files: {}, stopped: false, error: e.message || 'worker error' });
-       worker.postMessage({
-         type: 'run', scriptUrl: this.base + 'rexx.js', wasmModule: this.wasmModule,
--        data: this.data.slice(0), args: opts.args || [], files, cwd, env: opts.env || {},
-+        data: this.data.slice(0), args: opts.args || [], files, cwd, env: domEnv(opts),
-         stdin: opts.stdin === undefined || opts.stdin === null ? null : bytes(opts.stdin),
-         screen: opts.screen || { width: global.innerWidth || 1280, height: global.innerHeight || 800 },
-         js: { worker: !!(opts.js && opts.js.worker), page: !!(opts.js && opts.js.page) },

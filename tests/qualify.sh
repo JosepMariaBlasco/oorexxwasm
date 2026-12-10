@@ -250,12 +250,12 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# the browser build of the playground: oorexx/wasm/build-web.sh -> BUILD/bin-web
+# the browser build of the playground: the target rexx_web -> BUILD/bin-web
 section "Web build + playground (headless Chromium, $BUILD/bin-web)"
 if [[ $BROWSER == no ]]; then
   skip "web build" "--no-browser"
 elif [[ ! -f $BUILD/bin-web/ooRexx.js ]]; then
-  skip "web build" "no $BUILD/bin-web (run oorexx/wasm/build-web.sh)"
+  skip "web build" "no $BUILD/bin-web (build the target rexx_web)"
 elif ! python3 -c 'import playwright' 2>/dev/null; then
   skip "web build" "Python Playwright not installed"
 else

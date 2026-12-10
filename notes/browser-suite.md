@@ -76,7 +76,7 @@ headless on Linux; WebKit there is the engine of Safari, not Safari itself.
    legacy wasm exception encoding (a Rexx error in a START'ed method killed
    the run; Message/Object groups). Fix: the standardized encoding (exnref,
    `-sWASM_LEGACY_EXCEPTIONS=0`) everywhere — Chromium refuses a module that
-   mixes encodings, so `build-web.sh` compiles `web-jdor.cpp` with it too.
+   mixes encodings, so the target `rexx_web` compiles `web-jdor.cpp` with it too.
    Needs Chrome 137, Firefox 131, Safari 18.4, Node 22. → trunk r13890, 0002.
 4. **The clock had millisecond resolution**: Emscripten's `gettimeofday()`
    and `CLOCK_REALTIME` are `Date.now()`, so TIME('L') microseconds were 000

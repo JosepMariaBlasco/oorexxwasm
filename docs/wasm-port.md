@@ -214,16 +214,16 @@ threads, SysSleep, RxSock and `.StreamSocket` over WebSocket, external data
 queue, rxregexp, rxmath, deep recursion (Error 11, at a depth set by the
 browser; see the limits below).
 
-## Browser build for pages (`wasm/build-web.sh`)
+## Browser runtime for pages (the target `rexx_web`)
 
-`wasm/build-web.sh [BUILD_DIR]` relinks the runtime (no recompilation) into
-`BUILD_DIR/bin-web` for use from a web page:
+`cmake --build BUILD_DIR --target rexx_web` links the interpreter's objects
+again (no recompilation) into `BUILD_DIR/bin-web` for use from a web page:
 
 * modular (`createOoRexx` factory), hosted in a dedicated Web Worker
-  (`web/ooRexx-worker.js`): one fresh interpreter per run, the page never
+  (`platform/browser/ooRexx-worker.js`): one fresh interpreter per run, the page never
   blocks, and terminating the worker stops the run and all its threads;
 * interactive standard input: `read()` of fd 0 is wrapped
-  (`-Wl,--wrap=read`, `web-stdin.cpp`) and served on the calling pthread from
+  (`-Wl,--wrap=read`, `common/platform/browser/web-stdin.cpp`) and served on the calling pthread from
   a ring in shared memory that the main runtime thread fills when the page
   sends input (`web-pre.js`); `LINES()`/`CHARS()` see what is buffered;
 * standard output and error as raw bytes, so a `CHAROUT` prompt shows before
@@ -231,8 +231,9 @@ browser; see the limits below).
 * what the interpreter writes is marked for the page: trace lines (an error's
   traceback included) and error messages, wherever `.traceOutput` sends them,
   and whether a read is interactive trace's (`.debugInput`).  `Activity.cpp`
-  calls a weak hook, `orx_wasm_mark()`, defined only by this build
-  (`web-stdin.cpp`); the marks live in the shared stdin ring, where
+  asks a weak host function, `orxWasmOutputMark()` (`SysWasmHost.hpp`), through
+  `OutputMark` (`interpreter/platform/hosted/OutputMarkHosted.hpp`); this
+  runtime defines it (`web-stdin.cpp`); the marks live in the shared stdin ring, where
   `web-pre.js` reads them as the bytes are written or the input is requested;
 * the portable extension classes, and the Rexx Parser and Highlighter
   (`parser.cls` and its `parser/` directory), preloaded in `/usr/lib/ooRexx`
@@ -247,15 +248,15 @@ browser; see the limits below).
   longer looks older than the moment it was written at); MEMFS still reads
   file times back in whole milliseconds (its `stat()` goes through a JS Date);
 * the memory may grow to 512 MiB (`-sMAXIMUM_MEMORY`;
-  `ORX_WASM_WEB_MAX_MEMORY=bytes` changes it), not Emscripten's 2 GiB: each
+  the CMake variable `ORX_WASM_WEB_MAX_MEMORY` changes it), not Emscripten's 2 GiB: each
   run creates a shared `WebAssembly.Memory`, and WebKit charges its declared
   maximum against a budget of the page's process (about 6 GiB on iOS), so
   with 2 GiB an iPhone could make only a few runs before new ones failed with
   `RangeError: Out of memory`.  When the memory cannot be created, the run's
-  error says so (`web/ooRexx-worker.js`);
+  error says so (`ooRexx-worker.js`);
 * when a program ends, the runtime does not terminate its pthread workers
   (`web-pre.js`): the page terminates the run's worker a moment later
-  (`web/ooRexx.js`), and that ends them.  Chromium loses the threads of
+  (`ooRexx.js`), and that ends them.  Chromium loses the threads of
   workers terminated by a worker that is itself terminated right after: they
   stayed in the page's process with their memory, 2-3 per run, and after ~190
   runs in one page no new run could get its memory;

@@ -155,17 +155,16 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
   at the call and the clause goes on, untrapped it is SYNTAX 4.1).
   js-errors.rex: 50 checks.
 ---
- cmake/wasm-emscripten.cmake            |   15 +-
+ cmake/wasm-emscripten.cmake            |   30 +-
  interpreter/package/PackageManager.cpp |   16 +
- wasm/build-web.sh                      |   17 +-
+ platform/browser/ooRexx-worker.js      |   19 +-
+ platform/browser/ooRexx.js             |  217 +++
  wasm/extra-packages.cpp                |   66 +
  wasm/js-bridge.js                      |  241 +++
  wasm/js-realm.js                       | 1044 ++++++++++++
  wasm/web-js.cpp                        | 2145 ++++++++++++++++++++++++
  wasm/web/js.cls                        |  797 +++++++++
- wasm/web/ooRexx-worker.js              |   19 +-
- wasm/web/ooRexx.js                     |  217 +++
- 10 files changed, 4569 insertions(+), 8 deletions(-)
+ 9 files changed, 4566 insertions(+), 9 deletions(-)
  create mode 100644 wasm/extra-packages.cpp
  create mode 100644 wasm/js-bridge.js
  create mode 100644 wasm/js-realm.js
@@ -173,10 +172,10 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
  create mode 100644 wasm/web/js.cls
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 5f70eae..305435c 100644
+index 182bb17..f8f0131 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
-@@ -96,9 +96,18 @@ foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LI
+@@ -97,9 +97,18 @@ foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LI
  endforeach ()
  get_target_property(orx_node_link rexx_exe LINK_OPTIONS)
  list(FILTER orx_node_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=|^-sFORCE_FILESYSTEM=")
@@ -196,7 +195,7 @@ index 5f70eae..305435c 100644
  add_dependencies(rexx_node rexx_img)
  set(orx_node_files
      ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img
-@@ -123,7 +132,9 @@ set(orx_node_files
+@@ -124,7 +133,9 @@ set(orx_node_files
      # directory
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
@@ -207,6 +206,53 @@ index 5f70eae..305435c 100644
  add_custom_command(TARGET rexx_node POST_BUILD
      COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
      COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
+@@ -171,8 +182,8 @@ get_target_property(orx_web_link rexx_exe LINK_OPTIONS)
+ list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
+ # what the browser adds, linked whole after the libraries: the interactive
+ # standard input and the output marks (web-stdin.cpp, which wraps read() and
+-# write())
+-add_library(rexx_web_extra STATIC common/platform/browser/web-stdin.cpp)
++# write()), and the packages that are linked in
++add_library(rexx_web_extra STATIC common/platform/browser/web-stdin.cpp wasm/web-js.cpp wasm/extra-packages.cpp)
+ target_include_directories(rexx_web_extra PRIVATE ${build_api_dir} ${build_api_platform_dir} ${CMAKE_BINARY_DIR})
+ target_compile_definitions(rexx_web_extra PRIVATE HAVE_CONFIG_H OPSYS_EMSCRIPTEN)
+ target_compile_options(rexx_web_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${ORX_WASM_EH})
+@@ -181,15 +192,18 @@ target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
+ # mainScriptUrlOrBlob: the pthreads must load rexx.js, not the worker script
+ # that hosts the runtime
+ set(orx_web_incoming "[ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob]")
+-set(orx_web_prejs ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js)
++set(orx_web_prejs ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js)
+ target_link_options(rexx_web PRIVATE ${orx_web_link}
+     -Wl,--wrap=read,--wrap=write
+     -sMAXIMUM_MEMORY=${ORX_WASM_WEB_MAX_MEMORY}
+     -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=createOoRexx
+     "-sINCOMING_MODULE_JS_API=${orx_web_incoming}"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/browser/web-pre.js"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js"
++    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js"
+     # the image, the portable extension classes (not ncurses: no native
+-    # library here), the Rexx Parser and its utilities
++    # library here), the Rexx Parser and its utilities, the classes of the
++    # packages linked in
+     "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls@/usr/lib/ooRexx/socket.cls"
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls@/usr/lib/ooRexx/streamsocket.cls"
+@@ -206,11 +220,13 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+     "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser@/usr/lib/ooRexx/parser"
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex@/usr/lib/ooRexx/highlight.rex"
+     "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
+-    "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex")
++    "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex"
++    "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls")
+ set_property(TARGET rexx_web APPEND PROPERTY LINK_DEPENDS ${orx_web_prejs})
+ add_dependencies(rexx_web rexx_img)
+ add_custom_command(TARGET rexx_web POST_BUILD
+     COMMAND ${CMAKE_COMMAND} -E copy
+         ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx.js
+         ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx-worker.js
++        ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js
+         ${ORX_WEB_DIR})
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
 index f8b9c8d..70bb645 100644
 --- a/interpreter/package/PackageManager.cpp
@@ -241,59 +287,343 @@ index f8b9c8d..70bb645 100644
      }
  #endif
      if (package == NULL)
-diff --git a/wasm/build-web.sh b/wasm/build-web.sh
-index 36389c8..3a3846e 100755
---- a/wasm/build-web.sh
-+++ b/wasm/build-web.sh
-@@ -48,7 +48,8 @@
- #   may grow to; default 512 MiB, see below)
- #   EXTRA_OBJECTS="a.o b.o" wasm/build-web.sh ...  (more objects to link in:
- #   wasm/build-test.sh)
--# Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js}
-+# Output: OUTDIR/{rexx.js,rexx.wasm,rexx.data,ooRexx.js,ooRexx-worker.js,
-+#         js-realm.js (the page realm of .JSObject, loaded on first use)}
- set -euo pipefail
- SRC=$(cd "$(dirname "$0")/.." && pwd)
- BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-@@ -58,6 +59,12 @@ EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
+diff --git a/platform/browser/ooRexx-worker.js b/platform/browser/ooRexx-worker.js
+index a3640f4..4e94c19 100644
+--- a/platform/browser/ooRexx-worker.js
++++ b/platform/browser/ooRexx-worker.js
+@@ -41,12 +41,22 @@
+  * stops everything.  The page never blocks.
+  *
+  * page -> worker: {type:'run', scriptUrl, wasmModule, data, args, files, cwd,
+- *                  env, stdin}   (stdin: null = interactive, else Uint8Array
+- *                  followed by end of file)
++ *                  env, stdin, js}   (stdin: null = interactive, else
++ *                  Uint8Array followed by end of file; js: the JavaScript
++ *                  realms granted to .JSObject, {worker, page})
+  *                 {type:'stdin', bytes}   {type:'eof'}
++ *                 {type:'jsReply', id, bytes}   (the page realm's answer to a
++ *                  .JSObject request, see wasm/js-bridge.js)
++ *                 {type:'jsEvent', bytes}   (a .JSHandler's function was
++ *                  called in the page: an event for the interpreter)
++ *                 {type:'jsCall', id, bytes}   (the page calls Rexx: a
++ *                  RexxProxy's method, queued as an event)
+  * worker -> page: {type:'out'|'err', bytes, kind}   {type:'input', debug}
+  *                 (kind: 'plain' | 'trace' | 'error'; debug: a read of
+  *                 .debugInput, i.e. interactive trace)
++ *                 {type:'js', msg}   (a .JSObject request for the page realm:
++ *                  {type:'call', id, op, bytes} | {type:'release', ids}, or
++ *                  the answer to a jsCall: {type:'callReply', id, bytes})
+  *                 {type:'exit', rc, files}   {type:'error', message}
+  */
+ 'use strict';
+@@ -71,6 +81,9 @@ function finish(rc) {
+ self.onmessage = (ev) => {
+   const msg = ev.data;
+   if (msg.type === 'stdin' || msg.type === 'eof') { feed(msg); return; }
++  if (msg.type === 'jsReply') { if (M && M.jsPageReply) M.jsPageReply(msg.id, msg.bytes); return; }
++  if (msg.type === 'jsEvent') { if (M && M.jsEvent) M.jsEvent(msg.bytes); return; }
++  if (msg.type === 'jsCall') { if (M && M.jsCallQueued) M.jsCallQueued(msg.id, msg.bytes); return; }
+   if (msg.type !== 'run' || M) return;
+   cwd = msg.cwd || '/';
+   importScripts(msg.scriptUrl);
+@@ -81,6 +94,7 @@ self.onmessage = (ev) => {
+     orxFiles: msg.files || {},
+     orxCwd: cwd,
+     orxEnv: msg.env || {},
++    orxJs: msg.js || {},
+     mainScriptUrlOrBlob: msg.scriptUrl,
+     locateFile: (p) => base + p,
+     instantiateWasm(imports, receive) {
+@@ -92,6 +106,7 @@ self.onmessage = (ev) => {
+     orxOut: (b, kind) => post({ type: 'out', bytes: b, kind }, [b.buffer]),
+     orxErr: (b, kind) => post({ type: 'err', bytes: b, kind }, [b.buffer]),
+     orxStdinWanted: (debug) => post({ type: 'input', debug: !!debug }),
++    orxJsPage: (m, transfer) => post({ type: 'js', msg: m }, transfer),
+     print: (s) => post({ type: 'err', bytes: textBytes(s) }),
+     printErr: (s) => post({ type: 'err', bytes: textBytes(s) }),
+     orxReady: () => {
+diff --git a/platform/browser/ooRexx.js b/platform/browser/ooRexx.js
+index 8cc8307..fb9f377 100644
+--- a/platform/browser/ooRexx.js
++++ b/platform/browser/ooRexx.js
+@@ -47,6 +47,17 @@
+  *   run.stop();                                    // terminate the run
+  *   const {rc, files, stopped, ms} = await run.done;
+  *
++ * A session (start) is a run that stays, for the page to call Rexx:
++ *
++ *   const s = await rexx.start({js: {page: true}});   // the options of run()
++ *   await s.eval('use arg a, b; return a + b', 2, 3); // '5'
++ *   const r = await s.routine('double', 'use arg x; return x * 2');
++ *   await r.call(21);                                 // '42'
++ *   const p = await s.loadPackage('bank.cls', '::class Account public ...');
++ *   const acct = await (await p.findClass('Account')).new(100);
++ *   await acct.deposit(50);                           // any message, a Promise
++ *   s.stop();
++ *
+  * Each run gets a fresh interpreter in its own Web Worker (ooRexx-worker.js),
+  * so runs are isolated and stop() always works, even in an endless loop.
+  * The wasm module is compiled once and the preloaded file package (rexx.img
+@@ -84,6 +95,59 @@
+  *                  trace, input, debugInput} (a missing one: the default, ''
+  *                  or null: none).  Default: on for a stream that goes to
+  *                  the console, off for one the page receives (onOut, onErr)
++ *   js             the JavaScript realms the Rexx program may use as objects
++ *                  (js.cls: .js, .JSObject), each off by default:
++ *                    worker: true   the Web Worker that runs it (.js): fetch
++ *                                   (with this site's cookies), IndexedDB,
++ *                                   WebSocket, eval, ...
++ *                    page: true     this page (.js~page, its window): the DOM,
++ *                                   and everything the page's scripts can do
++ *                  Each gives the program everything JavaScript can do there:
++ *                  grant them only to programs you trust as you trust your own
++ *                  scripts.  The page realm loads js-realm.js (next to
++ *                  ooRexx.js) on first use; the program's page objects live
++ *                  until the run ends, and the event handlers it set up
++ *                  (.js~handler) do nothing after it.
++ *
++ * Calling Rexx: a Rexx object that comes to the page (an argument of a
++ * handler, a result) is a RexxProxy (js-realm.js; o.name(args), sendMessage,
++ * ...).  The page cannot wait, so each call is queued as an event and gives a
++ * Promise of its result: the Rexx thread taking events (.js~runEventLoop,
++ * .js~nextEvent) runs it (a condition rejects it with a RexxError); while
++ * nobody takes events it waits, and when the run ends it is rejected.
++ *
++ * start(opts) -> a Promise of a session, once the interpreter is ready.  It
++ * runs .js~session (js.cls), which takes events for good, so the session's
++ * calls run one at a time, in order.  A session has what run() returns (done,
++ * write, close, stop, running) and
++ *   rexx                       the .JSSession (a RexxProxy)
++ *   eval(source, ...args)      source run as a routine (USE ARG, RETURN): a
++ *                              Promise of its result (undefined when none)
++ *   routine(name, source)      a Promise of a Routine: r.call(...args)
++ *   loadPackage(name, source)  a Promise of a Package (its prolog run); without
++ *                              source, the file name (e.g. 'dom.cls')
++ * What these make sees js.cls and the public classes and routines of what the
++ * session made before.
++ *
++ * <script type="text/rexx"> (inline, or src="..."): when the page has any,
++ * ooRexx.js starts a session once the document is parsed, with js {worker,
++ * page} granted (they are the page's own scripts) and output to the console,
++ * and runs them in order, each as a routine named after its src (or "script
++ * n"); what one defines, the later ones see, and handlers run after them
++ * (the session takes events).  ooRexx.scripts is a Promise of that session
++ * (null when the page has no Rexx scripts); a script's error is logged and
++ * the next one runs.
++ *
++ * Debugging: with rexx-debug=1 in the page's address (page.html?rexx-debug=1),
++ * ooRexx.js first loads ooRexx-debugger.js from its own directory, a debugger
++ * that is not part of ooRexx (without it, a warning, and the scripts run as
++ * usual).  That file sets ooRexx.debugger, an object with
++ *   prepare(options)           before the session starts: may add to its
++ *                              options (e.g. files)
++ *   attach(session)            once it has started
++ *   instrument(name, source)   the source to run for each script
++ * (each may return a Promise; if prepare or attach fails, the scripts run
++ * without it).
+  */
+ (function (global) {
+   'use strict';
+@@ -129,6 +193,33 @@
+     };
+   }
  
- # the interactive stdin (read() of fd 0 served from a ring in shared memory)
- "$EMXX" -O3 -pthread -c "$SRC/wasm/web-stdin.cpp" -o "$BUILD/web-stdin.o"
-+# the JavaScript bridge (package "js", .JSObject) and the list of extra packages;
-+# exceptions as in CMakeLists.txt (exnref: a module that mixes encodings does not compile)
-+for f in web-js extra-packages; do
-+  "$EMXX" -O3 -std=gnu++11 -pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -DHAVE_CONFIG_H -DOPSYS_EMSCRIPTEN \
-+    -I"$SRC/api" -I"$SRC/api/platform/unix" -I"$BUILD" -c "$SRC/wasm/$f.cpp" -o "$BUILD/$f.o"
-+done
++  // js-realm.js (orxJsRealm), loaded once, when a run grants the page realm
++  // or is a session
++  let realmScript = null;
++  function loadRealm(base) {
++    if (!realmScript) {
++      realmScript = new Promise((resolve, reject) => {
++        if (global.orxJsRealm) { resolve(); return; }
++        const s = document.createElement('script');
++        s.src = base + 'js-realm.js';
++        s.onload = () => resolve();
++        s.onerror = () => reject(new Error(base + 'js-realm.js could not be loaded'));
++        document.head.appendChild(s);
++      });
++    }
++    return realmScript;
++  }
++  // an error reply in the bridge's records (wasm/web-js.cpp), without js-realm.js
++  function errorBytes(msg) {
++    const e = new TextEncoder(), m = e.encode(msg);
++    return e.encode('E' + m.length + ':' + msg + 'N0:');
++  }
++
++  // a session's program (start): .js~session takes events for good
++  const SESSION_PATH = '/tmp/ooRexx-session.rex';
++  const SESSION_SOURCE = '.js~session\n::requires "js.cls"\n';
++  const OP_SESSION = 17;          // the request that hands start() its session (web-js.cpp)
++
+   class ooRexx {
+     static async load(base) {
+       base = new URL(base || here.slice(0, here.lastIndexOf('/') + 1) || './', global.location.href).href;
+@@ -152,6 +243,25 @@
+     }
  
- # the portable extension classes (not ncurses: no native library here)
- PRELOAD=()
-@@ -74,6 +81,8 @@ PRELOAD+=("--preload-file" "$SRC/extensions/parser/parser.cls@/usr/lib/ooRexx/pa
- for u in highlight rexxcheck fencedcode; do
-   if [[ -f "$BUILD/bin/$u.rex" ]]; then PRELOAD+=("--preload-file" "$BUILD/bin/$u.rex@/usr/lib/ooRexx/$u.rex"); fi
- done
-+# the JavaScript bridge's classes
-+PRELOAD+=("--preload-file" "$SRC/wasm/web/js.cls@/usr/lib/ooRexx/js.cls")
+     run(opts = {}) {
++      return this.launch(opts, null);
++    }
++
++    start(opts = {}) {
++      let ready, failed;
++      const got = new Promise((resolve, reject) => { ready = resolve; failed = reject; });
++      const files = Object.assign({}, opts.files || {}, { [SESSION_PATH]: SESSION_SOURCE });
++      const run = this.launch(Object.assign({}, opts, { args: [SESSION_PATH], files }), ready);
++      run.done.then((r) => failed(new Error('the ooRexx session ended before it started' +
++        (r.error ? ': ' + r.error : r.stopped ? ' (stopped)' : ' (rc ' + r.rc + ')'))));
++      return got.then((rexx) => Object.assign(run, {
++        rexx,
++        eval: (source, ...args) => rexx.eval(source, ...args),
++        routine: (name, source) => rexx.routine(name, source),
++        loadPackage: (name, source) => source === undefined ? rexx.loadPackage(name) : rexx.loadPackage(name, source),
++      }));
++    }
++
++    launch(opts, onSession) {
+       const enc = new TextEncoder();
+       const bytes = (v) => (typeof v === 'string' ? enc.encode(v) : v);
+       const cwd = opts.cwd || '/home/rexx';
+@@ -165,6 +275,46 @@
+       const t0 = performance.now();
+       let settle, finished = false;
+       const done = new Promise((resolve) => { settle = resolve; });
++      // the page realm of this run (.js~page), if granted; a session has one
++      // anyway, for its Rexx objects (RexxProxy) and calls
++      const pageGranted = !!(opts.js && opts.js.page);
++      let pageRealm = null;
++      const pageEvent = (bytes) => { if (!finished) worker.postMessage({ type: 'jsEvent', bytes }, [bytes.buffer]); };
++      // the page's calls of Rexx waiting for their answer: id -> resolve
++      let callSeq = 0;
++      const calls = new Map();
++      const hooks = {
++        call(bytes) {
++          if (finished) return Promise.reject(new Error('the ooRexx run has ended'));
++          const id = ++callSeq;
++          return new Promise((resolve, reject) => {
++            calls.set(id, { resolve, reject });
++            worker.postMessage({ type: 'jsCall', id, bytes }, [bytes.buffer]);
++          });
++        },
++        session(rexx) { if (onSession) onSession(rexx); },
++      };
++      const pageReady = pageGranted || onSession
++        ? loadRealm(this.base).then(() => { pageRealm = global.orxJsRealm('page', pageEvent, undefined, hooks); })
++        : null;
++      const jsRequest = (m) => {
++        if (m.type === 'callReply') {
++          const c = calls.get(m.id);
++          calls.delete(m.id);
++          if (c) c.resolve(m.bytes);
++          return;
++        }
++        const reply = (bytes) => { if (!finished) worker.postMessage({ type: 'jsReply', id: m.id, bytes }, [bytes.buffer]); };
++        if (!pageReady || (!pageGranted && m.type === 'call' && m.op !== OP_SESSION)) {
++          if (m.type === 'call') reply(errorBytes('Error: the page realm was not granted'));
++          return;
++        }
++        pageReady.then(() => {
++          if (!pageRealm) return;
++          if (m.type === 'release') { for (const id of m.ids) pageRealm.release(id); return; }
++          Promise.resolve(pageRealm.handle(m.op, m.bytes)).then(reply);
++        }, (e) => { if (m.type === 'call') reply(errorBytes('Error: ' + e.message)); });
++      };
+       const end = (result, exited) => {
+         if (finished) return;
+         finished = true;
+@@ -175,6 +325,10 @@
+         // tearing down the worker's own threads first (see common/platform/browser/web-pre.js)
+         if (exited) setTimeout(() => worker.terminate(), 50);
+         else worker.terminate();
++        if (pageRealm) pageRealm.close();       // its handlers' functions do nothing now
++        pageRealm = null;
++        for (const c of calls.values()) c.reject(new Error('the ooRexx run has ended'));
++        calls.clear();
+         result.ms = performance.now() - t0;
+         settle(result);
+       };
+@@ -188,6 +342,7 @@
+             if (prompts) out.prompt(m.debug ? prompts.debugInput : prompts.input);
+             if (opts.onInput) opts.onInput({ debug: !!m.debug });
+             break;
++          case 'js': jsRequest(m.msg); break;
+           case 'exit': end({ rc: m.rc, files: m.files, stopped: false }, true); break;
+           case 'error': end({ rc: null, files: {}, stopped: false, error: m.message }); break;
+         }
+@@ -197,6 +352,7 @@
+         type: 'run', scriptUrl: this.base + 'rexx.js', wasmModule: this.wasmModule,
+         data: this.data.slice(0), args: opts.args || [], files, cwd, env: opts.env || {},
+         stdin: opts.stdin === undefined || opts.stdin === null ? null : bytes(opts.stdin),
++        js: { worker: !!(opts.js && opts.js.worker), page: !!(opts.js && opts.js.page) },
+       });
+       return {
+         done,
+@@ -209,4 +365,65 @@
+   }
  
- # The most the memory may grow to.  Every run creates a shared
- # WebAssembly.Memory, and WebKit charges its declared maximum, not its size,
-@@ -95,13 +104,13 @@ wasm,websocket,mainScriptUrlOrBlob]"
- cmd=$(cat "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
- cmd=$(sed -E 's/--preload-file [^ ]+//g; s/-sENVIRONMENT=[^ ]+//' <<<"$cmd")
- cmd=${cmd//-o bin\/rexx.js/-o $OUT\/rexx.js}
--(cd "$BUILD" && eval "$cmd" "$BUILD/web-stdin.o" ${EXTRA_OBJECTS:-} \
-+(cd "$BUILD" && eval "$cmd" "$BUILD/web-stdin.o" "$BUILD/web-js.o" "$BUILD/extra-packages.o" ${EXTRA_OBJECTS:-} \
-    -Wl,--wrap=read,--wrap=write \
-    -sMAXIMUM_MEMORY=$MAX_MEMORY \
-    -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=createOoRexx \
-    "-sINCOMING_MODULE_JS_API=$INCOMING" \
--   --pre-js "$SRC/wasm/web-pre.js" \
-+   --pre-js "$SRC/wasm/web-pre.js" --pre-js "$SRC/wasm/js-realm.js" --pre-js "$SRC/wasm/js-bridge.js" \
-    --preload-file "$BUILD/bin/rexx.img@/rexx.img" \
-    "${PRELOAD[@]}" ${EXTRA_LDFLAGS:-})
--cp "$SRC/wasm/web/ooRexx.js" "$SRC/wasm/web/ooRexx-worker.js" "$OUT/"
-+cp "$SRC/wasm/web/ooRexx.js" "$SRC/wasm/web/ooRexx-worker.js" "$SRC/wasm/js-realm.js" "$OUT/"
- ls -l "$OUT" | awk 'NR>1{print $5, $9}'
+   global.ooRexx = ooRexx;
++
++  // <script type="text/rexx">: a session for the page's Rexx scripts
++  ooRexx.scripts = null;
++  if (global.document && document.querySelector) {
++    const base = here.slice(0, here.lastIndexOf('/') + 1) || './';
++    const go = () => {
++      const scripts = Array.from(document.querySelectorAll('script[type="text/rexx"]'));
++      if (!scripts.length) return;
++      ooRexx.scripts = runScripts(base, scripts);
++      ooRexx.scripts.catch((e) => console.error('ooRexx: ' + (e && e.message || e)));
++    };
++    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
++    else go();
++  }
++  // ?rexx-debug=1: the debugger, ooRexx-debugger.js next to this file (or null)
++  function debugRequested() {
++    try { return new URLSearchParams(global.location.search).get('rexx-debug') === '1'; }
++    catch (e) { return false; }
++  }
++  function loadDebugger(base) {
++    if (ooRexx.debugger) return Promise.resolve(ooRexx.debugger);
++    return new Promise((resolve) => {
++      const s = document.createElement('script');
++      s.src = base + 'ooRexx-debugger.js';
++      s.onload = () => resolve(ooRexx.debugger || null);
++      s.onerror = () => {
++        console.warn('ooRexx: rexx-debug=1, but there is no debugger (' + s.src + ')');
++        resolve(null);
++      };
++      document.head.appendChild(s);
++    });
++  }
++  async function runScripts(base, scripts) {
++    const rexx = await ooRexx.load(base);
++    let debug = debugRequested() ? await loadDebugger(base) : null;
++    const options = { js: { worker: true, page: true } };
++    try { if (debug) await debug.prepare(options); }
++    catch (e) { console.error('ooRexx: the debugger: ' + (e && e.message || e)); debug = null; }
++    const session = await rexx.start(options);
++    try { if (debug) await debug.attach(session); }
++    catch (e) { console.error('ooRexx: the debugger: ' + (e && e.message || e)); debug = null; }
++    let n = 0;
++    for (const el of scripts) {
++      n++;
++      const name = el.src || 'script ' + n;
++      try {
++        let source = el.textContent;
++        if (el.src) {
++          const r = await fetch(el.src);
++          if (!r.ok) throw new Error(el.src + ': HTTP ' + r.status);
++          source = await r.text();
++        }
++        if (debug) source = await debug.instrument(name, source);
++        const routine = await session.routine(name, source);
++        await routine.call();
++      } catch (e) {
++        console.error('ooRexx: ' + name + ': ' + (e && e.message || e));
++      }
++    }
++    return session;
++  }
+ })(typeof self !== 'undefined' ? self : this);
 diff --git a/wasm/extra-packages.cpp b/wasm/extra-packages.cpp
 new file mode 100644
 index 0000000..ebd946e
@@ -4617,340 +4947,3 @@ index 0000000..f87f65a
 +  expose kind value
 +  if kind == "U" then return "undefined"
 +  return value~string
-diff --git a/wasm/web/ooRexx-worker.js b/wasm/web/ooRexx-worker.js
-index c87af29..71cd58a 100644
---- a/wasm/web/ooRexx-worker.js
-+++ b/wasm/web/ooRexx-worker.js
-@@ -41,12 +41,22 @@
-  * stops everything.  The page never blocks.
-  *
-  * page -> worker: {type:'run', scriptUrl, wasmModule, data, args, files, cwd,
-- *                  env, stdin}   (stdin: null = interactive, else Uint8Array
-- *                  followed by end of file)
-+ *                  env, stdin, js}   (stdin: null = interactive, else
-+ *                  Uint8Array followed by end of file; js: the JavaScript
-+ *                  realms granted to .JSObject, {worker, page})
-  *                 {type:'stdin', bytes}   {type:'eof'}
-+ *                 {type:'jsReply', id, bytes}   (the page realm's answer to a
-+ *                  .JSObject request, see wasm/js-bridge.js)
-+ *                 {type:'jsEvent', bytes}   (a .JSHandler's function was
-+ *                  called in the page: an event for the interpreter)
-+ *                 {type:'jsCall', id, bytes}   (the page calls Rexx: a
-+ *                  RexxProxy's method, queued as an event)
-  * worker -> page: {type:'out'|'err', bytes, kind}   {type:'input', debug}
-  *                 (kind: 'plain' | 'trace' | 'error'; debug: a read of
-  *                 .debugInput, i.e. interactive trace)
-+ *                 {type:'js', msg}   (a .JSObject request for the page realm:
-+ *                  {type:'call', id, op, bytes} | {type:'release', ids}, or
-+ *                  the answer to a jsCall: {type:'callReply', id, bytes})
-  *                 {type:'exit', rc, files}   {type:'error', message}
-  */
- 'use strict';
-@@ -71,6 +81,9 @@ function finish(rc) {
- self.onmessage = (ev) => {
-   const msg = ev.data;
-   if (msg.type === 'stdin' || msg.type === 'eof') { feed(msg); return; }
-+  if (msg.type === 'jsReply') { if (M && M.jsPageReply) M.jsPageReply(msg.id, msg.bytes); return; }
-+  if (msg.type === 'jsEvent') { if (M && M.jsEvent) M.jsEvent(msg.bytes); return; }
-+  if (msg.type === 'jsCall') { if (M && M.jsCallQueued) M.jsCallQueued(msg.id, msg.bytes); return; }
-   if (msg.type !== 'run' || M) return;
-   cwd = msg.cwd || '/';
-   importScripts(msg.scriptUrl);
-@@ -81,6 +94,7 @@ self.onmessage = (ev) => {
-     orxFiles: msg.files || {},
-     orxCwd: cwd,
-     orxEnv: msg.env || {},
-+    orxJs: msg.js || {},
-     mainScriptUrlOrBlob: msg.scriptUrl,
-     locateFile: (p) => base + p,
-     instantiateWasm(imports, receive) {
-@@ -92,6 +106,7 @@ self.onmessage = (ev) => {
-     orxOut: (b, kind) => post({ type: 'out', bytes: b, kind }, [b.buffer]),
-     orxErr: (b, kind) => post({ type: 'err', bytes: b, kind }, [b.buffer]),
-     orxStdinWanted: (debug) => post({ type: 'input', debug: !!debug }),
-+    orxJsPage: (m, transfer) => post({ type: 'js', msg: m }, transfer),
-     print: (s) => post({ type: 'err', bytes: textBytes(s) }),
-     printErr: (s) => post({ type: 'err', bytes: textBytes(s) }),
-     orxReady: () => {
-diff --git a/wasm/web/ooRexx.js b/wasm/web/ooRexx.js
-index 4866922..031e84a 100644
---- a/wasm/web/ooRexx.js
-+++ b/wasm/web/ooRexx.js
-@@ -47,6 +47,17 @@
-  *   run.stop();                                    // terminate the run
-  *   const {rc, files, stopped, ms} = await run.done;
-  *
-+ * A session (start) is a run that stays, for the page to call Rexx:
-+ *
-+ *   const s = await rexx.start({js: {page: true}});   // the options of run()
-+ *   await s.eval('use arg a, b; return a + b', 2, 3); // '5'
-+ *   const r = await s.routine('double', 'use arg x; return x * 2');
-+ *   await r.call(21);                                 // '42'
-+ *   const p = await s.loadPackage('bank.cls', '::class Account public ...');
-+ *   const acct = await (await p.findClass('Account')).new(100);
-+ *   await acct.deposit(50);                           // any message, a Promise
-+ *   s.stop();
-+ *
-  * Each run gets a fresh interpreter in its own Web Worker (ooRexx-worker.js),
-  * so runs are isolated and stop() always works, even in an endless loop.
-  * The wasm module is compiled once and the preloaded file package (rexx.img
-@@ -84,6 +95,59 @@
-  *                  trace, input, debugInput} (a missing one: the default, ''
-  *                  or null: none).  Default: on for a stream that goes to
-  *                  the console, off for one the page receives (onOut, onErr)
-+ *   js             the JavaScript realms the Rexx program may use as objects
-+ *                  (js.cls: .js, .JSObject), each off by default:
-+ *                    worker: true   the Web Worker that runs it (.js): fetch
-+ *                                   (with this site's cookies), IndexedDB,
-+ *                                   WebSocket, eval, ...
-+ *                    page: true     this page (.js~page, its window): the DOM,
-+ *                                   and everything the page's scripts can do
-+ *                  Each gives the program everything JavaScript can do there:
-+ *                  grant them only to programs you trust as you trust your own
-+ *                  scripts.  The page realm loads js-realm.js (next to
-+ *                  ooRexx.js) on first use; the program's page objects live
-+ *                  until the run ends, and the event handlers it set up
-+ *                  (.js~handler) do nothing after it.
-+ *
-+ * Calling Rexx: a Rexx object that comes to the page (an argument of a
-+ * handler, a result) is a RexxProxy (js-realm.js; o.name(args), sendMessage,
-+ * ...).  The page cannot wait, so each call is queued as an event and gives a
-+ * Promise of its result: the Rexx thread taking events (.js~runEventLoop,
-+ * .js~nextEvent) runs it (a condition rejects it with a RexxError); while
-+ * nobody takes events it waits, and when the run ends it is rejected.
-+ *
-+ * start(opts) -> a Promise of a session, once the interpreter is ready.  It
-+ * runs .js~session (js.cls), which takes events for good, so the session's
-+ * calls run one at a time, in order.  A session has what run() returns (done,
-+ * write, close, stop, running) and
-+ *   rexx                       the .JSSession (a RexxProxy)
-+ *   eval(source, ...args)      source run as a routine (USE ARG, RETURN): a
-+ *                              Promise of its result (undefined when none)
-+ *   routine(name, source)      a Promise of a Routine: r.call(...args)
-+ *   loadPackage(name, source)  a Promise of a Package (its prolog run); without
-+ *                              source, the file name (e.g. 'dom.cls')
-+ * What these make sees js.cls and the public classes and routines of what the
-+ * session made before.
-+ *
-+ * <script type="text/rexx"> (inline, or src="..."): when the page has any,
-+ * ooRexx.js starts a session once the document is parsed, with js {worker,
-+ * page} granted (they are the page's own scripts) and output to the console,
-+ * and runs them in order, each as a routine named after its src (or "script
-+ * n"); what one defines, the later ones see, and handlers run after them
-+ * (the session takes events).  ooRexx.scripts is a Promise of that session
-+ * (null when the page has no Rexx scripts); a script's error is logged and
-+ * the next one runs.
-+ *
-+ * Debugging: with rexx-debug=1 in the page's address (page.html?rexx-debug=1),
-+ * ooRexx.js first loads ooRexx-debugger.js from its own directory, a debugger
-+ * that is not part of ooRexx (without it, a warning, and the scripts run as
-+ * usual).  That file sets ooRexx.debugger, an object with
-+ *   prepare(options)           before the session starts: may add to its
-+ *                              options (e.g. files)
-+ *   attach(session)            once it has started
-+ *   instrument(name, source)   the source to run for each script
-+ * (each may return a Promise; if prepare or attach fails, the scripts run
-+ * without it).
-  */
- (function (global) {
-   'use strict';
-@@ -129,6 +193,33 @@
-     };
-   }
- 
-+  // js-realm.js (orxJsRealm), loaded once, when a run grants the page realm
-+  // or is a session
-+  let realmScript = null;
-+  function loadRealm(base) {
-+    if (!realmScript) {
-+      realmScript = new Promise((resolve, reject) => {
-+        if (global.orxJsRealm) { resolve(); return; }
-+        const s = document.createElement('script');
-+        s.src = base + 'js-realm.js';
-+        s.onload = () => resolve();
-+        s.onerror = () => reject(new Error(base + 'js-realm.js could not be loaded'));
-+        document.head.appendChild(s);
-+      });
-+    }
-+    return realmScript;
-+  }
-+  // an error reply in the bridge's records (wasm/web-js.cpp), without js-realm.js
-+  function errorBytes(msg) {
-+    const e = new TextEncoder(), m = e.encode(msg);
-+    return e.encode('E' + m.length + ':' + msg + 'N0:');
-+  }
-+
-+  // a session's program (start): .js~session takes events for good
-+  const SESSION_PATH = '/tmp/ooRexx-session.rex';
-+  const SESSION_SOURCE = '.js~session\n::requires "js.cls"\n';
-+  const OP_SESSION = 17;          // the request that hands start() its session (web-js.cpp)
-+
-   class ooRexx {
-     static async load(base) {
-       base = new URL(base || here.slice(0, here.lastIndexOf('/') + 1) || './', global.location.href).href;
-@@ -152,6 +243,25 @@
-     }
- 
-     run(opts = {}) {
-+      return this.launch(opts, null);
-+    }
-+
-+    start(opts = {}) {
-+      let ready, failed;
-+      const got = new Promise((resolve, reject) => { ready = resolve; failed = reject; });
-+      const files = Object.assign({}, opts.files || {}, { [SESSION_PATH]: SESSION_SOURCE });
-+      const run = this.launch(Object.assign({}, opts, { args: [SESSION_PATH], files }), ready);
-+      run.done.then((r) => failed(new Error('the ooRexx session ended before it started' +
-+        (r.error ? ': ' + r.error : r.stopped ? ' (stopped)' : ' (rc ' + r.rc + ')'))));
-+      return got.then((rexx) => Object.assign(run, {
-+        rexx,
-+        eval: (source, ...args) => rexx.eval(source, ...args),
-+        routine: (name, source) => rexx.routine(name, source),
-+        loadPackage: (name, source) => source === undefined ? rexx.loadPackage(name) : rexx.loadPackage(name, source),
-+      }));
-+    }
-+
-+    launch(opts, onSession) {
-       const enc = new TextEncoder();
-       const bytes = (v) => (typeof v === 'string' ? enc.encode(v) : v);
-       const cwd = opts.cwd || '/home/rexx';
-@@ -165,6 +275,46 @@
-       const t0 = performance.now();
-       let settle, finished = false;
-       const done = new Promise((resolve) => { settle = resolve; });
-+      // the page realm of this run (.js~page), if granted; a session has one
-+      // anyway, for its Rexx objects (RexxProxy) and calls
-+      const pageGranted = !!(opts.js && opts.js.page);
-+      let pageRealm = null;
-+      const pageEvent = (bytes) => { if (!finished) worker.postMessage({ type: 'jsEvent', bytes }, [bytes.buffer]); };
-+      // the page's calls of Rexx waiting for their answer: id -> resolve
-+      let callSeq = 0;
-+      const calls = new Map();
-+      const hooks = {
-+        call(bytes) {
-+          if (finished) return Promise.reject(new Error('the ooRexx run has ended'));
-+          const id = ++callSeq;
-+          return new Promise((resolve, reject) => {
-+            calls.set(id, { resolve, reject });
-+            worker.postMessage({ type: 'jsCall', id, bytes }, [bytes.buffer]);
-+          });
-+        },
-+        session(rexx) { if (onSession) onSession(rexx); },
-+      };
-+      const pageReady = pageGranted || onSession
-+        ? loadRealm(this.base).then(() => { pageRealm = global.orxJsRealm('page', pageEvent, undefined, hooks); })
-+        : null;
-+      const jsRequest = (m) => {
-+        if (m.type === 'callReply') {
-+          const c = calls.get(m.id);
-+          calls.delete(m.id);
-+          if (c) c.resolve(m.bytes);
-+          return;
-+        }
-+        const reply = (bytes) => { if (!finished) worker.postMessage({ type: 'jsReply', id: m.id, bytes }, [bytes.buffer]); };
-+        if (!pageReady || (!pageGranted && m.type === 'call' && m.op !== OP_SESSION)) {
-+          if (m.type === 'call') reply(errorBytes('Error: the page realm was not granted'));
-+          return;
-+        }
-+        pageReady.then(() => {
-+          if (!pageRealm) return;
-+          if (m.type === 'release') { for (const id of m.ids) pageRealm.release(id); return; }
-+          Promise.resolve(pageRealm.handle(m.op, m.bytes)).then(reply);
-+        }, (e) => { if (m.type === 'call') reply(errorBytes('Error: ' + e.message)); });
-+      };
-       const end = (result, exited) => {
-         if (finished) return;
-         finished = true;
-@@ -175,6 +325,10 @@
-         // tearing down the worker's own threads first (see wasm/web-pre.js)
-         if (exited) setTimeout(() => worker.terminate(), 50);
-         else worker.terminate();
-+        if (pageRealm) pageRealm.close();       // its handlers' functions do nothing now
-+        pageRealm = null;
-+        for (const c of calls.values()) c.reject(new Error('the ooRexx run has ended'));
-+        calls.clear();
-         result.ms = performance.now() - t0;
-         settle(result);
-       };
-@@ -188,6 +342,7 @@
-             if (prompts) out.prompt(m.debug ? prompts.debugInput : prompts.input);
-             if (opts.onInput) opts.onInput({ debug: !!m.debug });
-             break;
-+          case 'js': jsRequest(m.msg); break;
-           case 'exit': end({ rc: m.rc, files: m.files, stopped: false }, true); break;
-           case 'error': end({ rc: null, files: {}, stopped: false, error: m.message }); break;
-         }
-@@ -197,6 +352,7 @@
-         type: 'run', scriptUrl: this.base + 'rexx.js', wasmModule: this.wasmModule,
-         data: this.data.slice(0), args: opts.args || [], files, cwd, env: opts.env || {},
-         stdin: opts.stdin === undefined || opts.stdin === null ? null : bytes(opts.stdin),
-+        js: { worker: !!(opts.js && opts.js.worker), page: !!(opts.js && opts.js.page) },
-       });
-       return {
-         done,
-@@ -209,4 +365,65 @@
-   }
- 
-   global.ooRexx = ooRexx;
-+
-+  // <script type="text/rexx">: a session for the page's Rexx scripts
-+  ooRexx.scripts = null;
-+  if (global.document && document.querySelector) {
-+    const base = here.slice(0, here.lastIndexOf('/') + 1) || './';
-+    const go = () => {
-+      const scripts = Array.from(document.querySelectorAll('script[type="text/rexx"]'));
-+      if (!scripts.length) return;
-+      ooRexx.scripts = runScripts(base, scripts);
-+      ooRexx.scripts.catch((e) => console.error('ooRexx: ' + (e && e.message || e)));
-+    };
-+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
-+    else go();
-+  }
-+  // ?rexx-debug=1: the debugger, ooRexx-debugger.js next to this file (or null)
-+  function debugRequested() {
-+    try { return new URLSearchParams(global.location.search).get('rexx-debug') === '1'; }
-+    catch (e) { return false; }
-+  }
-+  function loadDebugger(base) {
-+    if (ooRexx.debugger) return Promise.resolve(ooRexx.debugger);
-+    return new Promise((resolve) => {
-+      const s = document.createElement('script');
-+      s.src = base + 'ooRexx-debugger.js';
-+      s.onload = () => resolve(ooRexx.debugger || null);
-+      s.onerror = () => {
-+        console.warn('ooRexx: rexx-debug=1, but there is no debugger (' + s.src + ')');
-+        resolve(null);
-+      };
-+      document.head.appendChild(s);
-+    });
-+  }
-+  async function runScripts(base, scripts) {
-+    const rexx = await ooRexx.load(base);
-+    let debug = debugRequested() ? await loadDebugger(base) : null;
-+    const options = { js: { worker: true, page: true } };
-+    try { if (debug) await debug.prepare(options); }
-+    catch (e) { console.error('ooRexx: the debugger: ' + (e && e.message || e)); debug = null; }
-+    const session = await rexx.start(options);
-+    try { if (debug) await debug.attach(session); }
-+    catch (e) { console.error('ooRexx: the debugger: ' + (e && e.message || e)); debug = null; }
-+    let n = 0;
-+    for (const el of scripts) {
-+      n++;
-+      const name = el.src || 'script ' + n;
-+      try {
-+        let source = el.textContent;
-+        if (el.src) {
-+          const r = await fetch(el.src);
-+          if (!r.ok) throw new Error(el.src + ': HTTP ' + r.status);
-+          source = await r.text();
-+        }
-+        if (debug) source = await debug.instrument(name, source);
-+        const routine = await session.routine(name, source);
-+        await routine.call();
-+      } catch (e) {
-+        console.error('ooRexx: ' + name + ': ' + (e && e.message || e));
-+      }
-+    }
-+    return session;
-+  }
- })(typeof self !== 'undefined' ? self : this);

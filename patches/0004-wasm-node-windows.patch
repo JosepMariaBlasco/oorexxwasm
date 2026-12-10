@@ -60,7 +60,7 @@ and give CR LF, as native ooRexx on Windows does.
  create mode 100644 platform/node/launcher.cmd.in
 
 diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
-index 7bab334..9a38ac8 100644
+index eaf1a7f..4decba6 100644
 --- a/CMake-build-readme.txt
 +++ b/CMake-build-readme.txt
 @@ -176,7 +176,7 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
@@ -73,7 +73,7 @@ index 7bab334..9a38ac8 100644
  
       cmake --build . --target rexx_node
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 305435c..158c72a 100644
+index f8f0131..9f01ab1 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -13,6 +13,7 @@ target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEm
@@ -84,7 +84,7 @@ index 305435c..158c72a 100644
           ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
           ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
  
-@@ -140,7 +141,10 @@ add_custom_command(TARGET rexx_node POST_BUILD
+@@ -141,7 +142,10 @@ add_custom_command(TARGET rexx_node POST_BUILD
      COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
      COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser ${ORX_NODE_DIR}/parser)
  # the launchers: rexx, and the tools of the same rexx.js (rexx.js
@@ -96,14 +96,16 @@ index 305435c..158c72a 100644
  foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
    if (ORX_NODE_TOOL STREQUAL "rexx")
      set(ORX_NODE_OPTION "")
-@@ -150,4 +154,5 @@ foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
+@@ -151,6 +155,7 @@ foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
    configure_file(platform/node/launcher.in ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} @ONLY)
    file(COPY ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} DESTINATION ${ORX_NODE_DIR}
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 +  configure_file(platform/node/launcher.cmd.in ${ORX_NODE_DIR}/${ORX_NODE_TOOL}.cmd @ONLY NEWLINE_STYLE CRLF)
  endforeach ()
+ 
+ # The browser runtime (bin-web): rexx_exe linked again as a modular runtime
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index 40e4e19..f93e0eb 100644
+index 59c2d4f..349a989 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
 +++ b/common/platform/emscripten/SysProcessEmscripten.cpp
 @@ -33,13 +33,21 @@
@@ -608,7 +610,7 @@ index ccd812d..e15c3ba 100644
      stringToUTF8(name, buf, size);
      return 1;
 diff --git a/wasm/build-test.sh b/wasm/build-test.sh
-index 8e42edf..eb03788 100755
+index 701b05b..672cba8 100755
 --- a/wasm/build-test.sh
 +++ b/wasm/build-test.sh
 @@ -222,6 +222,12 @@ exec node "$DIR/rexx.js" --orx-wasm-detach_root_terminate "$@"
@@ -623,4 +625,4 @@ index 8e42edf..eb03788 100755
 +  fi
  fi
  if [[ $WHICH != node ]]; then
-   EXTRA_OBJECTS="${objects[*]}" "$SRC/wasm/build-web.sh" "$BUILD" "$BUILD/bin-web-test"
+   # bin-web (the target rexx_web) with these objects linked in: its link

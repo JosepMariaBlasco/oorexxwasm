@@ -34,10 +34,10 @@
 #/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
 #/*                                                                            */
 #/*----------------------------------------------------------------------------*/
-"""Assertions over the browser API of the web build (wasm/build-web.sh).
+"""Assertions over the browser API of the browser runtime (the target rexx_web).
 
 Usage: python3 tests/wasm/web-api.py BIN_WEB
-  BIN_WEB: the output directory of wasm/build-web.sh
+  BIN_WEB: bin-web, the output of the target rexx_web
 Serves BIN_WEB (plus tests/wasm/web-api.html, copied into it) with COOP/COEP
 on 127.0.0.1:8001 and runs the cases in headless Chromium.  Needs Python
 Playwright with Chromium.  Exit status 1 on any failure.

@@ -91,11 +91,12 @@ mkdir -p "$TOOL" && ln -sfn "$EMSDK/upstream" "$TOOL/install"
 [[ "${1:-}" == "" || "${1:-}" == "--rebuild" ]] || { echo "unknown option $1" >&2; exit 2; }
 echo "== build -> $BUILD"
 OOREXX="$OOREXX" JOBS=$(nproc) "$PROJECT/scripts/build-wasm.sh" "$TOOL" "$BUILD"
-# the Node command line (the target rexx_node) and the browser build (relink only)
+# the Node command line and the browser runtime (the targets rexx_node and
+# rexx_web: links only)
 echo "== Node CLI build -> $BUILD/bin-node"
 EM_CONFIG="$(cd "$BUILD" && pwd)/.emscripten" cmake --build "$BUILD" --target rexx_node -j"$(nproc)" >/dev/null
 echo "== web build -> $BUILD/bin-web"
-"$OOREXX/wasm/build-web.sh" "$BUILD" >/dev/null
+EM_CONFIG="$(cd "$BUILD" && pwd)/.emscripten" cmake --build "$BUILD" --target rexx_web -j"$(nproc)" >/dev/null
 echo "== test variants (the test suite's native libraries) -> $BUILD/bin-node-test, bin-web-test"
 "$OOREXX/wasm/build-test.sh" "$BUILD" >/dev/null
 echo "== done"

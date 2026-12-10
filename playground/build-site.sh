@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assemble the ooRexx Playground site from the web build (oorexx/wasm/build-web.sh).
+# Assemble the ooRexx Playground site from the browser runtime (the target rexx_web).
 # Usage: build-site.sh [BIN_WEB=$ORX_WASM_WORK/build-wasm/bin-web] [OUT=$ORX_WASM_WORK/site]
 #   OOREXX=$ORX_WASM_WORK/oorexx (for the ooRexx samples), OOREXX_REV (build note)
 # Output: OUT/ ready to copy to the web server (Apache: .htaccess included).

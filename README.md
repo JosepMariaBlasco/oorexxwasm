@@ -36,7 +36,7 @@ Applied in order on top of ooRexx SVN trunk **r13916** (the minimum)
 
 | Patch | What it adds |
 |---|---|
-| 0001 | The browser runtime: `wasm/web/ooRexx.js`, one Web Worker per run, interactive stdin, output streams marked as plain / trace / error |
+| 0001 | The browser runtime: `platform/browser/ooRexx.js`, one Web Worker per run, interactive stdin, output streams marked as plain / trace / error |
 | 0002 | Build variants with the test suite's native libraries linked in (`wasm/build-test.sh`), so the API test groups run under Node and in the browsers |
 | 0003 | `.JSObject`: JavaScript objects from Rexx (the worker's and the page's), events, Rexx objects in JavaScript, Rexx from the page |
 | 0004 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
