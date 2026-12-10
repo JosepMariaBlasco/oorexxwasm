@@ -1,8 +1,8 @@
 diff --git a/common/platform/node/node-pre.js b/common/platform/node/node-pre.js
-index 44107fa..a5f88fc 100644
+index 44107fa..8a39e97 100644
 --- a/common/platform/node/node-pre.js
 +++ b/common/platform/node/node-pre.js
-@@ -129,6 +129,46 @@ Module['preRun'] = (Module['preRun'] || []).concat([function() {
+@@ -129,6 +129,47 @@ Module['preRun'] = (Module['preRun'] || []).concat([function() {
        return origMknod(path, mode, dev);
      };
    }
@@ -28,8 +28,9 @@ index 44107fa..a5f88fc 100644
 +        if (s === '' || s === '.' || s === '..') continue;
 +        parts[i] = i === last ? s.replace(/[. ]+$/, '') : s.replace(/([^.])\.$/, '$1');
 +      }
++      // "..." is the current directory (and "" stays "")
 +      var name = parts.join('');
-+      return name === '' ? '.' : name;
++      return name === '' && path !== '' ? '.' : name;
 +    };
 +    // the functions of FS that take names (NODERAWFS's), and which arguments
 +    var named = {lookupPath: [0], chdir: [0], mknod: [0], mkdir: [0], symlink: [1],
