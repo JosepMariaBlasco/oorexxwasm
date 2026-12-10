@@ -55,6 +55,11 @@ on:
         description: Rexx programs of this repository to run with each build, separated by spaces (a directory is copied whole, not run), or nothing
         type: string
         default: ''
+      arch:
+        description: x64 (64-bit) or x86 (32-bit)
+        type: choice
+        options: [x64, x86]
+        default: x64
 
 permissions:
   contents: read
@@ -222,6 +227,7 @@ jobs:
         run: ${{ fromJSON(needs.sources.outputs.runs) }}
     name: ${{ matrix.run.name }}
     env:
+      ARCH: ${{ inputs.arch }}
       BUILD: ${{ matrix.run.build }}
       SUITE: ${{ matrix.run.suite }}
       FIRST: ${{ inputs.first }}
@@ -247,7 +253,9 @@ jobs:
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VSDIR=%%i
-          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set VCVARS=vcvars64.bat
+          if "%ARCH%"=="x86" set VCVARS=vcvars32.bat
+          call "%VSDIR%\VC\Auxiliary\Build\%VCVARS%" || exit /b 1
           set /p LVL=<%W%\tools\level.txt
           set GEN=Ninja
           where ninja >nul 2>&1 || set GEN=NMake Makefiles
@@ -263,7 +271,7 @@ jobs:
         run: |
           echo "$W\\build\\bin" >> "$GITHUB_PATH"
           cp "$WB/build/cmake.log" "$WB/build/make.log" "$WB/out/"
-          "$WB/build/bin/rexx.exe" -e 'parse source s; say s; say .RexxInfo~platform SysVersion()'
+          "$WB/build/bin/rexx.exe" -e 'parse source s; say s; say .RexxInfo~platform .RexxInfo~architecture SysVersion()'
       - name: The programs
         if: inputs.program != ''
         shell: bash
@@ -307,6 +315,7 @@ jobs:
     timeout-minutes: 10
     env:
       REV: ${{ needs.sources.outputs.rev }}
+      ARCH: ${{ inputs.arch }}
       MAIN_PATCH: ${{ inputs.main_patch }}
       TEST_PATCH: ${{ inputs.test_patch }}
     steps:
@@ -329,7 +338,7 @@ jobs:
           show = lambda r: '%s, %s tests, %s failures, %s errors' % key(r) if r else 'not run'
           bad = lambda r: int(r['failures'] or 0) + int(r['errors'] or 0) if r['status'] in ('ok', 'fail') else 10**9
           e = os.environ
-          print('## ooRexx r%s on Windows%s%s\n' % (e['REV'],
+          print('## ooRexx r%s on Windows (%s)%s%s\n' % (e['REV'], e.get('ARCH') or 'x64',
                 ', main/trunk with `%s`' % e['MAIN_PATCH'] if e['MAIN_PATCH'] else '',
                 ', test/trunk with `%s`' % e['TEST_PATCH'] if e['TEST_PATCH'] else ''))
           worse = []
