@@ -31,7 +31,7 @@ sockets, flaky	extensions/rxsock/socketClass	server/client tests (no listen) and
 stack	base/keyword/CALL	TEST_STACKSIZE: Error 11 at ~900 (Chromium), ~1300 (Firefox) levels; WebKit passes (~5000) or not (3614 with the WebKit of the GitHub runners): it depends on the engine build
 upstream, flaky	base/class/MutexSemaphore	hangs at interpreter termination under load, as natively (todo 10)
 processes, flaky	base/keyword/TRACE	TEST_TRACED_TRACEOUTPUT_DESTINATION (test/trunk r13385, bug #1871): runs rexx as a command, RC 127 in the browsers
-test-bug	base/class/DateTime	TEST_FROMCIVILTIME uses '0:00am', which TIME()/DateTime reject since trunk r13250 (as TIME.testGroup itself expects: 40.19 for '00:00am'): 1 error on every platform, native too. Also, WebKit only: occasionally no output after 'Executing automated test suite'; passes when retried
+test-bug, processes	base/class/DateTime	TEST_FROMCIVILTIME uses '0:00am', which TIME()/DateTime reject since trunk r13250 (as TIME.testGroup itself expects: 40.19 for '00:00am'): 1 error on every platform, native too. Also, WebKit only: occasionally no output after 'Executing automated test suite'; passes when retried; TEST_SETSTARTOFWEEK (test/trunk r13908): setStartOfWeek('Locale') asks the system with the command 'locale first_weekday' (the registry only when PARSE SOURCE says WINDOWSNT): no command in a browser, no 'locale' on a Windows host under Node, so SYNTAX 48.2 (Node on Linux passes)
 install	base/class/RexxInfo	TEST_REXXINFO_EXECUTABLE: executable expected to be a File (it is .nil)
 processes	samples/samples	the samples are run as a rexx process (and are not in the browser's file system)
 flaky	base/class/RexxContext	TEST_INTERPRETER_THREAD_INVOCATION: compares with a value a START thread records, read before that thread wrote it ('.nil'); once in Chromium (r13254 run), 6 reruns pass
@@ -76,3 +76,7 @@ not-built	extensions/sockets/TLSServerSocket	ooSockets (RFE #889, liboosockets.s
 not-built	extensions/sockets/TLSSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/UDPSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error
 not-built	extensions/sockets/UnixSocket	ooSockets (RFE #889, liboosockets.so, r13722+) is not built for WebAssembly: ::requires 'oosockets.cls' fails, one error (test/trunk r13885+)
+sockets, flaky	samples/scclient	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass
+sockets, flaky	samples/scserver	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass
+sockets, flaky	samples/sfclient	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass
+sockets, flaky	samples/sfserver	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass

@@ -164,25 +164,23 @@ with the test suite's native libraries (`build-wasm/bin-node-test`,
 `bin-web-test`, the targets `rexx_node_test` and `rexx_web_test`: the API
 test groups need them).
 Results on
-r13906 with the series as it was then (test/trunk r13907; r13929 with
-today's series is the same code but for trunk's own changes since: the
-fix of bug #2215, RFE #894's `DateTime` fixes, ooSockets, bug #2212, a
-RAISE SYNTAX that lost its error number or its ADDITIONAL to a garbage
-collection), 444 test groups (all
-in GitHub Actions; native is the same patched tree):
+r13929 with today's series (test/trunk r13928), 444 test groups (all in
+GitHub Actions; native is the same patched tree):
 
 | | groups passing |
 |---|---:|
 | native (same series) | 442 |
 | Node | 427 |
-| Chromium | 375 |
-| Firefox | 375 |
-| WebKit | 376 |
-| Windows (Node) | 415 |
+| Chromium | 374 |
+| Firefox | 374 |
+| WebKit | 374 |
+| Windows (Node) | 411 |
 
 Every difference with native has a known cause (mostly: no processes in the
 browser, and test/trunk r13515 and later run many tests as child processes;
 ooSockets is not built for WebAssembly):
+[`results/suite-platforms-r13928-series.md`](results/suite-platforms-r13928-series.md),
+for r13906
 [`results/suite-platforms-r13907-series.md`](results/suite-platforms-r13907-series.md),
 for r13881
 [`results/suite-platforms-r13881-series.md`](results/suite-platforms-r13881-series.md),
