@@ -1,7 +1,8 @@
 # Real sockets under Node
 
-*Written 04/10/2026; describes patch 0001 of the current series
-(`patches/0001-wasm-node-real-sockets.patch`; 0004 until 01/11/2026, then
+*Written 04/10/2026; describes what is in ooRexx trunk since r13916
+(10/12/2026; until then patch 0001 of the series,
+`patches/0001-wasm-node-real-sockets.patch`; 0004 until 01/11/2026, then
 0005 until 09/12/2026, then 0004 until r13890, 0003 until r13892, 0002
 until r13914).*
 

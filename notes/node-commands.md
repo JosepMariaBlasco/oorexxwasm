@@ -123,7 +123,8 @@ The 23 groups that still failed at that point:
 | timing-flaky (also native under load) | TRACE |
 
 The RexxAPI groups are addressed by the RexxAPI daemon, in trunk since
-r13914 (see `node-rxapi.md`), and the socket groups by patch 0001 (see
+r13914 (see `node-rxapi.md`), and the socket groups by real sockets, in
+trunk since r13916 (see
 `node-sockets.md`).
 
 ## 7. Minor native observation

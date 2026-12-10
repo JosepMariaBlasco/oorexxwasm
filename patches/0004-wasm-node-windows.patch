@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Tue, 13 Oct 2026 07:45:36 +0200
-Subject: [PATCH 5/9] WebAssembly port, Node: Windows hosts
+Subject: [PATCH 4/8] WebAssembly port, Node: Windows hosts
 
 The Node command-line build's rexx.js also runs under Node on Windows.
 Node then gives the interpreter the file names and the shell of a Windows

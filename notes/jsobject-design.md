@@ -1,12 +1,12 @@
 # `.JSObject`: a JavaScript bridge for ooRexx/WASM
 
-*Written 06/10/2026–08/10/2026; describes patch 0004 (`wasm-js-objects`) of
+*Written 06/10/2026–08/10/2026; describes patch 0003 (`wasm-js-objects`) of
 the current series (0008 until 12/10/2026, then 0007 when it moved before
 JDOR and became part of the RFE, 0008 from 01/11/2026, when the first
 patch was split in two, 0007 again from 09/12/2026, when the generic
 layer went into trunk, 0006 from r13890, when Emscripten's base runtime
-did too, 0005 from r13892, with the Node command line, 0004 since r13914, with the
-RexxAPI daemon). Model: OLEObject on Windows.*
+did too, 0005 from r13892, with the Node command line, 0004 from r13914, with the
+RexxAPI daemon, 0003 since r13916, with real sockets). Model: OLEObject on Windows.*
 
 The first part of this note is the design as proposed; the sections on the
 phases record what was built and where the implementation departed from the
@@ -203,7 +203,7 @@ four calls today). Measurements are in the phase sections.
 
 ## Where it lives
 
-Patch 0004 (`wasm-js-objects`; written as 0008, outside the RFE, on top of JDOR):
+Patch 0003 (`wasm-js-objects`; written as 0008, outside the RFE, on top of JDOR):
 `wasm/web-js.cpp` (native package "js": the handler-free equivalent of
 web-jdor.cpp), `wasm/js-realm.js` (the realm side: handle tables, name
 resolution, marshalling), `wasm/js-bridge.js` (the dispatcher on the main
@@ -375,7 +375,7 @@ sample says so).
 
 Iteration and coalescing are built; batching and copying values across
 realms are not. ADDRESS DOM and ADDRESS FETCH were designed separately
-(`dom-fetch-design.md`; patches 0007 and 0008). The whole JS integration is
+(`dom-fetch-design.md`; patches 0006 and 0007). The whole JS integration is
 a prototype; it is a sister of Rony G. Flatscher's BSF4ooRexx, and good
 documentation for developers is the next step.
 
@@ -400,7 +400,7 @@ documentation for developers is the next step.
   (`.JSTyped~undefined`, handed to web-js.cpp by `JsSetup`; record U both
   ways), whose string is "undefined". A property that does not exist reads
   as `.js~undefined`; `~hasProperty` tells the two apart. dom.cls (patch
-  0008) checks JavaScript values with a `missing()` routine (null or
+  0007) checks JavaScript values with a `missing()` routine (null or
   undefined).
 - Tests: qualify-node-cli.sh 17 (+1: Map/array/object with DO WITH, the
   error, latest keeps detail 5 of 5), later also `max 2` keeps events 4 and
@@ -451,7 +451,7 @@ For the bridges to agree with each other (BSF4ooRexx for Java, oorexxnet for
   `Array.isArray` accepts and that has no own `constructor`.
 - Tests: qualify-node-cli.sh 22 (+1: arrays from 1, DO WITH, index 0,
   typed array, Array methods, box and unbox, errors); web-api.py's js core
-  case now reads `a[1]` as the first element. `fetch.cls` (patch 0007)
+  case now reads `a[1]` as the first element. `fetch.cls` (patch 0006)
   reads the headers' `[name, value]` pairs as `pair[1]`, `pair[2]`.
 - The living specification (`docs/ooRexx-WASM-and-JavaScript.md`) says
   all this; the version posted on 8 October stays as sent in
