@@ -7,8 +7,7 @@ the root of a main/trunk working copy.
 
 | File | What it changes |
 |---|---|
-| `windows-trailing-names.patch` | A period or a space at the end of a name on a Windows host, as Windows takes it: `WindowsFileNames::canonicalize()` (what goes to trunk; `node-pre.js`'s part is in patch 0002) |
-| (gone) | `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937 |
+| (none now) | `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942 |
 
 A file stays here while it is being tried; it goes once the change is in
 trunk.

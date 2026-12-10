@@ -31,13 +31,13 @@ the series is cut as the work needs.
 
 ## The patch series
 
-Applied in order on top of ooRexx SVN trunk **r13937** (the minimum)
+Applied in order on top of ooRexx SVN trunk **r13942** (the minimum)
 (`https://svn.code.sf.net/p/oorexx/code-0/main/trunk`):
 
 | Patch | What it adds |
 |---|---|
 | 0001 | `.JSObject`: JavaScript objects from Rexx (the worker's and the page's), events, Rexx objects in JavaScript, Rexx from the page |
-| 0002 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
+| 0002 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken; a period or a space at the end of a name dropped, as Windows does), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
 | 0003 | `ADDRESS JDOR`: Rony G. Flatscher's JDOR drawing commands on the browser's canvas (an example environment) |
 | 0004 | `ADDRESS FETCH`: HTTP from Rexx commands (an example environment) |
 | 0005 | `ADDRESS DOM`: building and driving the page from Rexx commands (an example environment) |
@@ -106,7 +106,7 @@ and installs a build. Everything goes into the directory that contains your
 clone (`$ORX_WASM_WORK`, overridable), next to it:
 
 ```
-oorexx/        ooRexx trunk r13937 + patches
+oorexx/        ooRexx trunk r13942 + patches
 build-wasm/    bin/ (Node and browser, MEMFS), bin-node/ (Node CLI), bin-web/ (pages)
 saved-build/   the prebuilt binaries it downloaded
 emsdk/         Emscripten, only when compiling
