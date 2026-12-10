@@ -70,20 +70,20 @@ headless on Linux; WebKit there is the engine of Safari, not Safari itself.
    there). Reproduced without ooRexx (a C program doing 2000 `stat()` from a
    pthread: 20/200 runs hang in WebKit, 0 in Chromium; 0/300 with waitAsync
    hidden). Fix: `web-pre.js` hides `Atomics.waitAsync`; Emscripten falls
-   back to postMessage, no measurable cost. → 0001. Worth reporting to
+   back to postMessage, no measurable cost. → trunk r13923. Worth reporting to
    WebKit (and maybe Emscripten: a switch to avoid waitAsync).
 3. **WebKit: a C++ exception thrown on a secondary thread escaped** with the
    legacy wasm exception encoding (a Rexx error in a START'ed method killed
    the run; Message/Object groups). Fix: the standardized encoding (exnref,
    `-sWASM_LEGACY_EXCEPTIONS=0`) everywhere — Chromium refuses a module that
    mixes encodings, so the target `rexx_web` compiles `web-jdor.cpp` with it too.
-   Needs Chrome 137, Firefox 131, Safari 18.4, Node 22. → trunk r13890, 0002.
+   Needs Chrome 137, Firefox 131, Safari 18.4, Node 22. → trunk r13890, r13923, 0001.
 4. **The clock had millisecond resolution**: Emscripten's `gettimeofday()`
    and `CLOCK_REALTIME` are `Date.now()`, so TIME('L') microseconds were 000
    and SysSleep(1e-8) measured 0. Now `performance.timeOrigin +
    performance.now()` (TimeSupport.cpp) → trunk r13890; and `Date.now()` with that
    resolution in the web runtime, so MEMFS stamps files with the same clock
-   (File~lastModified test) → 0001. Emscripten still reads file times back
+   (File~lastModified test) → trunk r13923. Emscripten still reads file times back
    in whole ms (`stat()` goes through a JS Date), in MEMFS and in NODERAWFS:
    the 2 File `*_FRACTIONS` tests (they allow for FAT elsewhere) now fail
    in the browsers and under Node; before, they passed only because the
@@ -118,7 +118,7 @@ ms times), CALL stack depth (Chromium, Firefox), rxsock socketClass, TRACE
 Decision: `.RexxInfo~executable` stays .nil in the browser — the executable
 (rexx.wasm + rexx.js) exists but was loaded from a URL or the cache, not from
 the program's file system, so there is no File for it (and it is not called
-rexx); `libraryPath` = `/usr/lib/ooRexx/` (0001).
+rexx); `libraryPath` = `/usr/lib/ooRexx/` (trunk r13923).
 
 ## Open
 

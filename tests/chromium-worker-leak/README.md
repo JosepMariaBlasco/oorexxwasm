@@ -1,7 +1,7 @@
 # Chromium: worker threads lost when a worker terminates its workers and is terminated right after
 
 A minimal reproduction, in plain JavaScript, of a Chromium bug that the
-browser build of ooRexx/WASM ran into (patch 0001 works around it, see
+browser build of ooRexx/WASM ran into (ooRexx works around it since trunk r13923, see
 `common/platform/browser/web-pre.js` and `platform/browser/ooRexx.js`).
 
 ## What it does
