@@ -54,6 +54,10 @@ on:
         description: Extra testOORexx options for node, native and windows (e.g. -S to show each test case as it starts)
         type: string
         default: ''
+      program:
+        description: windows -- Rexx programs of this repository to run under Node before the suite, separated by spaces (their output is in the step's log), or nothing
+        type: string
+        default: ''
       backtraces:
         description: native, node -- backtraces (gdb) of a group about to time out, in its log directory
         type: boolean
@@ -280,6 +284,17 @@ jobs:
           # takes rexx.cmd before rexx.js: .CMD comes first in PATHEXT)
           echo "$(cygpath -w "$W/build-wasm/bin-node-test")" >> "$GITHUB_PATH"
           "$W/build-wasm/bin-node-test/rexx" -e 'parse version v; say v; say .RexxInfo~platform .RexxInfo~executable directory()'
+      - name: The programs
+        if: inputs.program != ''
+        continue-on-error: true
+        env:
+          PROGRAM: ${{ inputs.program }}
+        run: |
+          for p in $PROGRAM; do
+            echo "=== $p"
+            [ -f "$p" ] || { echo "no such program"; continue; }
+            ( cd "$(dirname "$p")" && timeout -k 10 300 rexx "$(basename "$p")" < /dev/null ) || echo "exit status $?"
+          done
       - name: Commands from Rexx (a quick look before the suite)
         continue-on-error: true
         run: |
