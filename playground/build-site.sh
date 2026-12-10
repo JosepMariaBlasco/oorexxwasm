@@ -39,7 +39,7 @@ cp "$HERE/src-htaccess" "$OUT/src/.htaccess"
 mkdir -p "$OUT/rexx-parser"
 cp "$OOREXX"/extensions/parser/parser/css/rexx-*.css "$OUT/rexx-parser/"
 
-python3 - "$HERE" "$OUT" "$OOREXX" "${OOREXX_REV:-13923}" <<'PY'
+python3 - "$HERE" "$OUT" "$OOREXX" "${OOREXX_REV:-13929}" <<'PY'
 import json, sys, datetime, os
 here, out, oorexx, rev = sys.argv[1:5]
 m = json.load(open(f"{here}/samples.json"))
