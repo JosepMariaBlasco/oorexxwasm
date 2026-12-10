@@ -5,7 +5,7 @@
 # status: ok | fail | crash | timeout | noresult
 # Usage: run-suite.sh REXX_CMD OUTDIR [JOBS=2] [TIMEOUT=300] [PATTERN]
 #   REXX_CMD: e.g. $ORX_WASM_WORK/build-wasm/bin-node-test/rexx (the variant with
-#   the test suite's native libraries, wasm/build-test.sh)  or
+#   the test suite's native libraries, the target rexx_node_test)  or
 #   $ORX_WASM_WORK/build-native/bin/rexx (a relative path is made absolute:
 #   the groups run from the suite's directory)
 #   PATTERN : optional grep -E filter on the group path

@@ -97,6 +97,6 @@ echo "== Node CLI build -> $BUILD/bin-node"
 EM_CONFIG="$(cd "$BUILD" && pwd)/.emscripten" cmake --build "$BUILD" --target rexx_node -j"$(nproc)" >/dev/null
 echo "== web build -> $BUILD/bin-web"
 EM_CONFIG="$(cd "$BUILD" && pwd)/.emscripten" cmake --build "$BUILD" --target rexx_web -j"$(nproc)" >/dev/null
-echo "== test variants (the test suite's native libraries) -> $BUILD/bin-node-test, bin-web-test"
-"$OOREXX/wasm/build-test.sh" "$BUILD" >/dev/null
+echo "== test builds (the test suite's native libraries) -> $BUILD/bin-node-test, bin-web-test"
+EM_CONFIG="$(cd "$BUILD" && pwd)/.emscripten" cmake --build "$BUILD" --target rexx_node_test rexx_web_test -j"$(nproc)" >/dev/null
 echo "== done"

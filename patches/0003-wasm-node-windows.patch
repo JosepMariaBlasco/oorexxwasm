@@ -35,7 +35,7 @@ layer's platform/hosted) and answers its other questions as Windows
   is still pending ends the process, Ctrl-Break is ignored, and a SysSleep
   is not interrupted.
 
-The target rexx_node (platform/node/launcher.cmd.in) and build-test.sh also
+The targets rexx_node and rexx_node_test (platform/node/launcher.cmd.in) also
 write rexx.cmd ... launchers (classes
 through REXX_PATH: cmd.exe would take rexx.js in PATH for "rexx").
 
@@ -44,7 +44,7 @@ The end of line is a Windows host's too: orxWasmLineEnd() answers
 and give CR LF, as native ooRexx on Windows does.
 ---
  CMake-build-readme.txt                        |  2 +-
- cmake/wasm-emscripten.cmake                   |  7 +-
+ cmake/wasm-emscripten.cmake                   |  8 +-
  .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
  common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
  common/platform/node/SysProcessNode.hpp       | 21 +++++
@@ -53,14 +53,13 @@ and give CR LF, as native ooRexx on Windows does.
  .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
  platform/node/launcher.cmd.in                 |  5 ++
  .../platform/node/SysNodeConnection.cpp       | 18 +++-
- wasm/build-test.sh                            |  6 ++
- 11 files changed, 330 insertions(+), 21 deletions(-)
+ 10 files changed, 325 insertions(+), 21 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
  create mode 100644 platform/node/launcher.cmd.in
 
 diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
-index eaf1a7f..4decba6 100644
+index 5140778..c16c2d5 100644
 --- a/CMake-build-readme.txt
 +++ b/CMake-build-readme.txt
 @@ -176,7 +176,7 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
@@ -73,7 +72,7 @@ index eaf1a7f..4decba6 100644
  
       cmake --build . --target rexx_node
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index f8f0131..9f01ab1 100644
+index 54ec790..503f634 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -13,6 +13,7 @@ target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEm
@@ -104,6 +103,12 @@ index f8f0131..9f01ab1 100644
  endforeach ()
  
  # The browser runtime (bin-web): rexx_exe linked again as a modular runtime
+@@ -264,4 +269,5 @@ foreach (ORX_NODE_TOOL rexxinstance detach_root_terminate)
+   set(ORX_NODE_OPTION "--orx-wasm-${ORX_NODE_TOOL} ")
+   configure_file(platform/node/launcher.in ${CMAKE_BINARY_DIR}/bin-node-test/${ORX_NODE_TOOL} @ONLY
+                  FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
++  configure_file(platform/node/launcher.cmd.in ${CMAKE_BINARY_DIR}/bin-node-test/${ORX_NODE_TOOL}.cmd @ONLY NEWLINE_STYLE CRLF)
+ endforeach ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
 index 59c2d4f..349a989 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
@@ -609,20 +614,3 @@ index ccd812d..e15c3ba 100644
      if (lengthBytesUTF8(name) >= size) return 0;
      stringToUTF8(name, buf, size);
      return 1;
-diff --git a/wasm/build-test.sh b/wasm/build-test.sh
-index 701b05b..672cba8 100755
---- a/wasm/build-test.sh
-+++ b/wasm/build-test.sh
-@@ -222,6 +222,12 @@ exec node "$DIR/rexx.js" --orx-wasm-detach_root_terminate "$@"
- SH
-     chmod +x "$BUILD/bin-node-test/detach_root_terminate"
-   fi
-+  printf '@echo off\r\nsetlocal\r\nset "REXX_PATH=%%~dp0;%%REXX_PATH%%"\r\nnode "%%~dp0rexx.js" --orx-wasm-rexxinstance %%*\r\n' \
-+    > "$BUILD/bin-node-test/rexxinstance.cmd"
-+  if [[ ${#extra[@]} -gt 0 ]]; then
-+    printf '@echo off\r\nnode "%%~dp0rexx.js" --orx-wasm-detach_root_terminate %%*\r\n' \
-+      > "$BUILD/bin-node-test/detach_root_terminate.cmd"
-+  fi
- fi
- if [[ $WHICH != node ]]; then
-   # bin-web (the target rexx_web) with these objects linked in: its link

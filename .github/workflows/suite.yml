@@ -7,7 +7,7 @@
 #             that tells port problems from upstream ones)
 #   node      the Node command-line build, in its variant with the test
 #             suite's native libraries (build-wasm/bin-node-test/rexx,
-#             wasm/build-test.sh: the API test groups need them)
+#             the target rexx_node_test: the API test groups need them)
 #   chromium, firefox, webkit
 #             the web build, in the same variant (bin-web-test), in a
 #             headless browser (tests/suite-browser/run.py)

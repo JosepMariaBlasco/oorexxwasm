@@ -74,7 +74,7 @@ the HTML canvas, no Java involved.
  create mode 100644 wasm/web/polygon-clipping.umd.min.js
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 9f01ab1..d73b982 100644
+index 503f634..331faea 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -188,7 +188,7 @@ list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
@@ -109,7 +109,7 @@ index 9f01ab1..d73b982 100644
      "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls@/usr/lib/ooRexx/socket.cls"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls@/usr/lib/ooRexx/streamsocket.cls"
-@@ -226,12 +228,16 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+@@ -226,13 +228,17 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex@/usr/lib/ooRexx/highlight.rex"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex"
@@ -127,6 +127,7 @@ index 9f01ab1..d73b982 100644
 +        ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/polygon-clipping.umd.min.js
          ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js
          ${ORX_WEB_DIR})
+ 
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
 index 70bb645..16066e1 100644
 --- a/interpreter/package/PackageManager.cpp

@@ -36,7 +36,7 @@ Applied in order on top of ooRexx SVN trunk **r13923** (the minimum)
 
 | Patch | What it adds |
 |---|---|
-| 0001 | Build variants with the test suite's native libraries linked in (`wasm/build-test.sh`), so the API test groups run under Node and in the browsers |
+| 0001 | Test builds with the test suite's native libraries linked in (the CMake targets `rexx_node_test`, `rexx_web_test`), so the API test groups run under Node and in the browsers |
 | 0002 | `.JSObject`: JavaScript objects from Rexx (the worker's and the page's), events, Rexx objects in JavaScript, Rexx from the page |
 | 0003 | Node on Windows: Windows file names (`C:\dir\file`; either slash is taken), `;` in `PATH` lists, commands through `cmd.exe` (`ADDRESS CMD`), the RexxAPI daemon on a named pipe, `.cmd` launchers |
 | 0004 | `ADDRESS JDOR`: Rony G. Flatscher's JDOR drawing commands on the browser's canvas (an example environment) |
@@ -159,7 +159,8 @@ The **official ooRexx test suite** (test/trunk at the same revision as the
 interpreter) runs with `tests/run-suite.sh` under Node and with
 `tests/suite-browser/run.py` in Chromium, Firefox and WebKit, on the variants
 with the test suite's native libraries (`build-wasm/bin-node-test`,
-`bin-web-test`, from `wasm/build-test.sh`: the API test groups need them).
+`bin-web-test`, the targets `rexx_node_test` and `rexx_web_test`: the API
+test groups need them).
 Results on
 r13906 with the series as it was then (test/trunk r13907; r13923 with
 today's series is the same code but for trunk's own changes since: the

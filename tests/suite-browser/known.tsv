@@ -24,7 +24,7 @@ processes	utilities/rexx/rexx_command	runs rexx as a command
 processes	utilities/rexxc/rexxc	runs rexxc as a command
 processes	utilities/rxqueue/rxQueue	runs rxqueue as a command
 processes	utilities/rxsubcom/rxsubcom	runs rxsubcom as a command
-processes	API/oo/METHOD	TESTTHROW05, TESTTHROW07 (test/trunk r13547, r13551) run rexx as a child process, RC 127; TEST_REXXC_WITH_NEWROUTINE_LOADPACKAGEFROMDATA: rexxc RC 127 (the API groups need wasm/build-test.sh's bin-web-test)
+processes	API/oo/METHOD	TESTTHROW05, TESTTHROW07 (test/trunk r13547, r13551) run rexx as a child process, RC 127; TEST_REXXC_WITH_NEWROUTINE_LOADPACKAGEFROMDATA: rexxc RC 127 (the API groups need the test build bin-web-test)
 processes	API/oo/ProcessInvocation	runs testbinaries' rexxinstance and detach_root_terminate as commands
 processes	API/oo/ProcessRexxStart	runs testbinaries' rexxinstance as a command
 sockets, flaky	extensions/rxsock/socketClass	server/client tests (no listen) and socket options (.nil); Node (test/trunk r13739+): TEST_SELECT_RETURNS_THE_SOCKETS now and then, select() answers before the data sent on the other connection has reached Node's event loop (the kernel has it at once)

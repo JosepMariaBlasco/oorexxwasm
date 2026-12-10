@@ -7,7 +7,7 @@
 #   BUILD/bin-node  Node command-line build (host files, commands, rxapi
 #                   daemon, real TCP/UDP) — the target rexx_node
 #   BUILD/bin-node-test  its variant with the test suite's native libraries
-#                   — oorexx/wasm/build-test.sh
+#                   — the target rexx_node_test
 #   --no-browser    skip the headless Chromium section (otherwise it runs when
 #                   Python Playwright is importable, and is reported SKIPPED
 #                   if it is not)
@@ -209,7 +209,7 @@ fi
 
 section "Node test variant, the test suite's native libraries ($NBT)"
 if [[ ! -x $NBT/rexx ]]; then
-  skip "Node test variant" "no $NBT/rexx (run oorexx/wasm/build-test.sh)"
+  skip "Node test variant" "no $NBT/rexx (build the target rexx_node_test)"
 else
   # in-process RexxAPI: the registrations do not outlive the check
   X="ORX_WASM_RXAPI=inprocess \"\$NBT/rexx\""

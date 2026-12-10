@@ -1,230 +1,415 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Sun, 11 Oct 2026 14:40:17 +0200
-Subject: [PATCH 1/7] WebAssembly port: build variants for the test suite's
+Subject: [PATCH 1/7] WebAssembly port: test builds with the test suite's
  native libraries
 
 The API test groups of the test suite (API/classic, API/oo) load the
-native libraries of testbinaries/, and two of them run
-testbinaries/rexxinstance as a command; with no dlopen in WebAssembly,
-none of their tests could run.  wasm/build-test.sh [BUILD_DIR]
-[node|web|both] builds, for testing only, variants of the two relinked
-builds with those libraries linked in (BUILD_DIR/bin-node-test,
-BUILD_DIR/bin-web-test):
+native libraries of testbinaries/, and two of them run rexxinstance and
+detach_root_terminate as commands; with no dlopen in WebAssembly, none of
+their tests could run, and testbinaries/ did not build there.  On the
+platforms that run inside a host (ORX_WASM), testbinaries/CMakeLists.txt
+now builds them for linking in (platform/hosted/TestLibrariesHosted.cmake),
+and two targets link them into test builds of the runtimes:
+cmake --build . --target rexx_node_test rexx_web_test (bin-node-test,
+bin-web-test; CMake-build-readme.txt, item 5).  For testing only: built
+only when asked for, never installed.
 
-- the libraries are compiled as they are and described by the table
-  orx_wasm_static_libraries() that SysLibrary looks up (patch 1); the
-  names more than one library defines get a prefix per library, mapped
-  back in the table, and the API macros that put a name in a method or
-  routine table are redefined to keep the name as written;
-- rexxinstance is one more tool in the Node variant's rexx.wasm, as rexxc
-  is (rexx.js --orx-wasm-rexxinstance, and a launcher), through a weak
-  hook in rexx.cpp's dispatcher (patch 1), orxWasmExtraTool(); so is
-  detach_root_terminate, which ProcessInvocation's Terminate() tests run
-  as a command (when the tree has it, trunk r13349 and later);
-- the Node variant links rexx_node's command again with them (bin-node-test),
-  the web variant links rexx_web's command again with them (bin-web-test).
+- orxtest_libraries: the libraries, and orx_wasm_static_libraries(), the
+  table SysLibraryHosted.cpp looks up in place of dlopen/dlsym.  The
+  libraries define some of the same names (RexxGetPackage, the TestXxx
+  functions of both orxfunction and orxmethod): each is first compiled as
+  it is, platform/hosted/StaticTables.cmake (cmake -P) lists with nm what
+  each defines and writes a wrapper per source that gives the shared names
+  a prefix per library, with the table of the source's entry points;
+- orxtest_tools: rexxinstance and detach_root_terminate as tools of the
+  rexx executable (rexx.js --orx-wasm-TOOL, the weak hook of RexxTools.cpp,
+  answered by platform/hosted/TestToolsHosted.cpp), with launchers;
+- rexx_node_test and rexx_web_test: rexx_node and rexx_web linked again
+  with them, in a copy of bin-node and bin-web.
 
-With them, the eight API groups pass under Node and in the browsers, as
-natively (796 tests).  The standard builds are unchanged.
+With them, the nine API groups pass under Node (902 tests), and in the
+browsers all but the tests that run a process (a browser has none).  Native builds and the
+standard WebAssembly builds are unchanged.
 ---
- wasm/build-test.sh | 234 +++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 234 insertions(+)
- create mode 100755 wasm/build-test.sh
+ CMake-build-readme.txt                        |   8 +
+ cmake/wasm-emscripten.cmake                   |  35 ++++
+ testbinaries/CMakeLists.txt                   |   7 +
+ .../platform/hosted/StaticTables.cmake        | 160 ++++++++++++++++++
+ .../platform/hosted/TestLibrariesHosted.cmake |  89 ++++++++++
+ .../platform/hosted/TestToolsHosted.cpp       |  36 ++++
+ utilities/rexx/platform/hosted/RexxTools.cpp  |   5 +-
+ 7 files changed, 338 insertions(+), 2 deletions(-)
+ create mode 100644 testbinaries/platform/hosted/StaticTables.cmake
+ create mode 100644 testbinaries/platform/hosted/TestLibrariesHosted.cmake
+ create mode 100644 testbinaries/platform/hosted/TestToolsHosted.cpp
 
-diff --git a/wasm/build-test.sh b/wasm/build-test.sh
-new file mode 100755
-index 0000000..701b05b
+diff --git a/CMake-build-readme.txt b/CMake-build-readme.txt
+index eaf1a7f..5140778 100644
+--- a/CMake-build-readme.txt
++++ b/CMake-build-readme.txt
+@@ -188,3 +188,11 @@ ooRexx on multiple platforms (Windows, Linux, macOS etc) using CMake.
+    ooRexx.js (with ooRexx-worker.js, see platform/browser/ooRexx.js):
+ 
+      cmake --build . --target rexx_web
++
++   The test suite's API groups (API/classic, API/oo) need the native
++   libraries of testbinaries/, which there is no dlopen to load: the test
++   builds link them into the executable, for testing only (never
++   installed), in the bin-node-test and bin-web-test subdirectories:
++
++     cmake --build . --target rexx_node_test rexx_web_test
++     cd /ooRexx/test/location && /build/location/bin-node-test/rexx testOORexx.rex -R ooRexx/API
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 182bb17..a6d1d33 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -214,3 +214,38 @@ add_custom_command(TARGET rexx_web POST_BUILD
+         ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx.js
+         ${CMAKE_CURRENT_SOURCE_DIR}/platform/browser/ooRexx-worker.js
+         ${ORX_WEB_DIR})
++
++# The test builds (bin-node-test, bin-web-test): rexx_node and rexx_web
++# linked again with the test suite's native libraries (testbinaries/,
++# platform/hosted/TestLibrariesHosted.cmake), for the API test groups of the
++# test suite; the Node one also has the programs the suite runs as commands
++# (rexxinstance, detach_root_terminate) as tools, with their launchers.  For
++# testing only: built only when asked for (cmake --build BUILD --target
++# rexx_node_test), and never installed.  Each starts as a copy of its
++# runtime's directory, whose rexx.js and rexx.wasm it then replaces.
++foreach (ORX_TEST_RUNTIME node web)
++  set(orx_test_base rexx_${ORX_TEST_RUNTIME})
++  set(orx_test_target ${orx_test_base}_test)
++  set(orx_test_dir ${CMAKE_BINARY_DIR}/bin-${ORX_TEST_RUNTIME}-test)
++  get_target_property(orx_test_sources ${orx_test_base} SOURCES)
++  add_executable(${orx_test_target} EXCLUDE_FROM_ALL ${orx_test_sources})
++  set_target_properties(${orx_test_target} PROPERTIES OUTPUT_NAME rexx RUNTIME_OUTPUT_DIRECTORY ${orx_test_dir})
++  foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES LINK_OPTIONS LINK_DEPENDS)
++    get_target_property(orx_value ${orx_test_base} ${orx_property})
++    if (orx_value)
++      set_target_properties(${orx_test_target} PROPERTIES ${orx_property} "${orx_value}")
++    endif ()
++  endforeach ()
++  target_link_libraries(${orx_test_target} "$<LINK_LIBRARY:WHOLE_ARCHIVE,orxtest_libraries>")
++  add_dependencies(${orx_test_target} ${orx_test_base})
++  add_custom_command(TARGET ${orx_test_target} PRE_LINK
++      COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/bin-${ORX_TEST_RUNTIME} ${orx_test_dir})
++endforeach ()
++target_link_libraries(rexx_node_test "$<LINK_LIBRARY:WHOLE_ARCHIVE,orxtest_tools>")
++# the launchers of the tools, written at configure time as rexx_node's are
++# (the copy of bin-node keeps them)
++foreach (ORX_NODE_TOOL rexxinstance detach_root_terminate)
++  set(ORX_NODE_OPTION "--orx-wasm-${ORX_NODE_TOOL} ")
++  configure_file(platform/node/launcher.in ${CMAKE_BINARY_DIR}/bin-node-test/${ORX_NODE_TOOL} @ONLY
++                 FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
++endforeach ()
+diff --git a/testbinaries/CMakeLists.txt b/testbinaries/CMakeLists.txt
+index 0a98692..1d5c4be 100644
+--- a/testbinaries/CMakeLists.txt
++++ b/testbinaries/CMakeLists.txt
+@@ -45,6 +45,13 @@ cmake_minimum_required (VERSION 2.8.12...99.99)
+ #/*----------------------------------------------------------------------------*/
+ project (oorexxtest)
+ 
++# On the platforms that run inside a host there is no dlopen: the libraries
++# are linked into a test build of the rexx executable instead
++if (ORX_WASM)
++   include(${PROJECT_SOURCE_DIR}/platform/hosted/TestLibrariesHosted.cmake)
++   return()
++endif ()
++
+ # handy macro for generating test executable targets
+ macro (generate_test_library target extension)
+    if (WIN32 AND ${ARGC} GREATER 2)
+diff --git a/testbinaries/platform/hosted/StaticTables.cmake b/testbinaries/platform/hosted/StaticTables.cmake
+new file mode 100644
+index 0000000..1ab1fbe
 --- /dev/null
-+++ b/wasm/build-test.sh
-@@ -0,0 +1,234 @@
-+#!/usr/bin/env bash
-+#/*----------------------------------------------------------------------------*/
-+#/*                                                                            */
-+#/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
-+#/*                                                                            */
-+#/* This program and the accompanying materials are made available under       */
-+#/* the terms of the Common Public License v1.0 which accompanies this         */
-+#/* distribution. A copy is also available at the following address:           */
-+#/* https://www.oorexx.org/license.html                                        */
-+#/*                                                                            */
-+#/* Redistribution and use in source and binary forms, with or                 */
-+#/* without modification, are permitted provided that the following            */
-+#/* conditions are met:                                                        */
-+#/*                                                                            */
-+#/* Redistributions of source code must retain the above copyright             */
-+#/* notice, this list of conditions and the following disclaimer.              */
-+#/* Redistributions in binary form must reproduce the above copyright          */
-+#/* notice, this list of conditions and the following disclaimer in            */
-+#/* the documentation and/or other materials provided with the distribution.   */
-+#/*                                                                            */
-+#/* Neither the name of Rexx Language Association nor the names                */
-+#/* of its contributors may be used to endorse or promote products             */
-+#/* derived from this software without specific prior written permission.      */
-+#/*                                                                            */
-+#/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
-+#/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
-+#/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
-+#/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
-+#/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
-+#/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
-+#/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
-+#/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
-+#/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
-+#/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
-+#/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
-+#/*                                                                            */
-+#/*----------------------------------------------------------------------------*/
-+# Variants of the Node and browser builds with the test suite's native
-+# libraries linked in, to run the API test groups (API/classic, API/oo) of
-+# the ooRexx test suite, which load them with ::METHOD ... EXTERNAL
-+# "LIBRARY orxmethod ...", RxFuncAdd(..., 'orxclassic1', ...) and
-+# RexxRegister*Dll(..., "orxexits", ...).  For testing only: the variants are
-+# not meant to be installed.
++++ b/testbinaries/platform/hosted/StaticTables.cmake
+@@ -0,0 +1,160 @@
++# Run by TestLibrariesHosted.cmake (cmake -P) once the libraries of
++# testbinaries/ are compiled as they are (the target orxtest_probe), to
++# write the sources that link them into one executable:
 +#
-+# There is no dlopen in WebAssembly, so the libraries of testbinaries/
-+# (orxfunction, orxmethod, orxclassic, orxclassic1, orxexits, orxinvocation)
-+# are compiled into the executable and described by the table
-+# orx_wasm_static_libraries() that SysLibrary looks up instead of
-+# dlopen/dlsym.  The libraries define some of the same names (RexxGetPackage,
-+# TestInt8Arg, ...): those get a prefix per library, the API macros that put
-+# a name in a method or routine table are redefined to keep the name as
-+# written, and the table maps the prefixed names back.  In the Node variant,
-+# testbinaries/rexxinstance (run as a command by the ProcessInvocation and
-+# ProcessRexxStart groups) is one more tool in the same rexx.wasm, as rexxc
-+# is: rexx.js --orx-wasm-rexxinstance, and an OUTDIR/rexxinstance launcher;
-+# so is testbinaries/detach_root_terminate (ProcessInvocation's Terminate()
-+# tests, when the tree has it).
++# - for each library, NAME-names.h: the names that more than one library
++#   defines (RexxGetPackage, the TestXxx functions that orxfunction and
++#   orxmethod both have, ...), each defined to a name with the library's
++#   prefix (orxfunction__TestInt8Arg), so that they no longer clash;
++# - for each source, a wrapper that includes that header, the source, and
++#   after it the table of the source's entry points (the names as written,
++#   so the header gives each one the library's own address);
++# - orxtest-static-libraries.cpp: orx_wasm_static_libraries(), the table
++#   that common/platform/hosted/SysLibraryHosted.cpp looks up in place of
++#   dlopen/dlsym;
++# - orxtest-rexxinstance.cpp and orxtest-detach_root_terminate.cpp: those
++#   programs as tools of the rexx executable (rexx.js --orx-wasm-TOOL),
++#   rexxinstance with the names of orxexits, the library it links.
 +#
-+# Usage: wasm/build-test.sh [BUILD_DIR=build-wasm] [node|web|both=both]
-+#   (BUILD_DIR: a build configured with emcmake, see CMake-build-readme.txt,
-+#   item 5; EM_CONFIG: BUILD_DIR/.emscripten)
-+# Output: BUILD_DIR/bin-node-test (bin-node, the target rexx_node, plus the
-+#   rexxinstance and detach_root_terminate launchers) and/or
-+#   BUILD_DIR/bin-web-test (bin-web, the target rexx_web)
-+set -euo pipefail
-+SRC=$(cd "$(dirname "$0")/.." && pwd)
-+BUILD=$(cd "${1:-$SRC/build-wasm}" && pwd)
-+WHICH=${2:-both}
-+case $WHICH in
-+  node|web|both) ;;
-+  *) echo "usage: wasm/build-test.sh [BUILD_DIR] [node|web|both]" >&2; exit 2 ;;
-+esac
-+export EM_CONFIG="$BUILD/.emscripten"
++# Variables: NM (llvm-nm), SOURCE_DIR (testbinaries/), OUTPUT_DIR, UNITS
++# (LIBRARY:SOURCE|..., in the order of the target's sources) and OBJECTS
++# (its objects, OBJ|OBJ|..., in the same order).  A file is rewritten only
++# when its content changes.
 +
-+EMXX=$(sed -E 's/ .*//' "$BUILD/CMakeFiles/rexx_exe.dir/link.txt")
-+EMCC=${EMXX%++}cc
-+LLVM=$(dirname "$EMXX")/../bin
-+WORK=$BUILD/testbinaries-wasm; rm -rf "$WORK"; mkdir -p "$WORK"
-+FLAGS=(-O2 -pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -DHAVE_CONFIG_H -DOPSYS_EMSCRIPTEN
-+       -I"$SRC/api" -I"$SRC/api/platform/unix" -I"$BUILD" -I"$SRC/testbinaries")
-+# library:source, as in testbinaries/CMakeLists.txt (orxexits has two)
-+UNITS="orxfunction:orxfunction.cpp orxmethod:orxmethod.cpp orxclassic:orxclassic.cpp
-+       orxclassic1:orxclassic1.c orxexits:orxclassicexits.cpp orxexits:orxinstance.cpp
-+       orxinvocation:orxinvocation.cpp"
++string(REPLACE "|" ";" units "${UNITS}")
++string(REPLACE "|" ";" objects "${OBJECTS}")
++list(LENGTH units unit_count)
++list(LENGTH objects object_count)
++if (NOT unit_count EQUAL object_count)
++  message(FATAL_ERROR "StaticTables.cmake: ${unit_count} sources, ${object_count} objects")
++endif ()
++math(EXPR last "${unit_count} - 1")
 +
-+compile() {   # compile SOURCE OBJECT [flags]
-+  local src=$1 obj=$2; shift 2
-+  case $src in
-+    *.c) "$EMCC" "${FLAGS[@]}" "$@" -c "$src" -o "$obj" ;;
-+    *)   "$EMXX" -std=gnu++11 "${FLAGS[@]}" "$@" -c "$src" -o "$obj" ;;
-+  esac
-+}
++function (write_if_changed file content)
++  file(WRITE "${file}.new" "${content}")
++  execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${file}.new" "${file}")
++  file(REMOVE "${file}.new")
++endfunction ()
 +
-+# pass 1: the names each library defines; those defined by more than one
-+# library (as identifiers: C++ names demangled) get a prefix in pass 2
-+n=0
-+for unit in $UNITS; do
-+  lib=${unit%%:*} src=${unit#*:} n=$((n + 1))
-+  compile "$SRC/testbinaries/$src" "$WORK/probe-$n.o"
-+  "$LLVM/llvm-nm" --defined-only --extern-only "$WORK/probe-$n.o" |
-+    awk -v lib="$lib" '$2 ~ /^[TDBR]$/ {print lib, $3}'
-+done | sort -u > "$WORK/defined.txt"
-+CLASHES=$(awk '{print $2}' "$WORK/defined.txt" | sort | uniq -d | "$LLVM/llvm-cxxfilt" |
-+          sed -E 's/\(.*//; s/.*:://' | sort -u)
++# pass 1: what each source defines.  The identifier of a C++ name is taken
++# from its mangling (_Z<length><name>...): the TestXxx_impl functions that
++# the RexxMethodN/RexxRoutineN macros define are C++ functions.
++set(libraries "")
++foreach (i RANGE ${last})
++  list(GET units ${i} unit)
++  list(GET objects ${i} object)
++  string(REGEX REPLACE ":.*" "" library "${unit}")
++  list(APPEND libraries ${library})
++  execute_process(COMMAND ${NM} --defined-only --extern-only "${object}"
++                  OUTPUT_VARIABLE listing RESULT_VARIABLE rc)
++  if (NOT rc EQUAL 0)
++    message(FATAL_ERROR "StaticTables.cmake: ${NM} ${object} failed")
++  endif ()
++  string(REPLACE "\n" ";" lines "${listing}")
++  set(entries_${i} "")
++  foreach (line IN LISTS lines)
++    if (NOT line MATCHES "^[0-9a-fA-F]* *([TDBR]) (.+)$")
++      continue ()
++    endif ()
++    set(type ${CMAKE_MATCH_1})
++    set(name ${CMAKE_MATCH_2})
++    if (name MATCHES "^_Z([0-9]+)(.*)$")
++      string(SUBSTRING "${CMAKE_MATCH_2}" 0 ${CMAKE_MATCH_1} identifier)
++    elseif (name MATCHES "^_Z")
++      continue ()
++    else ()
++      set(identifier ${name})
++      # the entry points: functions with C names
++      if (type STREQUAL "T" AND NOT name MATCHES "^__")
++        list(APPEND entries_${i} ${name})
++      endif ()
++    endif ()
++    list(APPEND defined_${identifier} ${library})
++    list(APPEND identifiers ${identifier})
++  endforeach ()
++endforeach ()
++list(REMOVE_DUPLICATES libraries)
++list(REMOVE_DUPLICATES identifiers)
 +
-+# pass 2: each source and its symbol table in one translation unit, so that
-+# every address is taken through the function's own declaration
-+objects=() tables=()
-+n=0
-+for unit in $UNITS; do
-+  lib=${unit%%:*} src=${unit#*:} n=$((n + 1))
-+  case $src in *.c) ext=c ;; *) ext=cpp ;; esac
-+  defs=()
-+  for c in $CLASHES; do defs+=("-D$c=${lib}__$c"); done
-+  table=orx_wasm_static_$n
-+  wrapper=$WORK/$n-$lib.$ext
-+  {
-+    echo "#ifdef __cplusplus"
-+    echo "#include <oorexxapi.h>"
-+    echo "#undef REXX_METHOD"
-+    echo "#define REXX_METHOD(n, e) { METHOD_TYPED_STYLE, 0, #n, (void *)e, 0, 0 }"
-+    echo "#undef REXX_TYPED_ROUTINE"
-+    echo "#define REXX_TYPED_ROUTINE(n, e) { ROUTINE_TYPED_STYLE, 0, #n, (void *)e, 0, 0 }"
-+    echo "#undef REXX_CLASSIC_ROUTINE"
-+    echo "#define REXX_CLASSIC_ROUTINE(n, e) { ROUTINE_CLASSIC_STYLE, 0, #n, (void *)e, 0, 0 }"
-+    echo "#endif"
-+    echo "#include \"$SRC/testbinaries/$src\""
-+  } > "$wrapper"
-+  compile "$wrapper" "$WORK/probe.o" "${defs[@]}"
-+  syms=$("$LLVM/llvm-nm" --defined-only --extern-only "$WORK/probe.o" |
-+         awk '$2 == "T" && $3 !~ /^(_Z|__)/ {print $3}' | sort -u)
-+  {
-+    echo "#ifdef __cplusplus"
-+    echo "extern \"C\" {"
-+    echo "#endif"
-+    echo "typedef struct { const char *name; void *address; } OrxWasmStaticSymbol;"
-+    echo "extern const OrxWasmStaticSymbol $table[];"
-+    echo "const OrxWasmStaticSymbol $table[] = {"
-+    for s in $syms; do echo "    { \"${s#"${lib}__"}\", (void *)&$s },"; done
-+    echo "    { 0, 0 }"
-+    echo "};"
-+    echo "#ifdef __cplusplus"
-+    echo "}"
-+    echo "#endif"
-+  } >> "$wrapper"
-+  compile "$wrapper" "$WORK/$n-$lib.o" "${defs[@]}"
-+  objects+=("$WORK/$n-$lib.o")
-+  tables+=("$lib:$table")
-+done
++# the names that more than one library defines
++set(clashes "")
++foreach (identifier IN LISTS identifiers)
++  list(REMOVE_DUPLICATES defined_${identifier})
++  list(LENGTH defined_${identifier} n)
++  if (n GREATER 1)
++    list(APPEND clashes ${identifier})
++  endif ()
++endforeach ()
++list(SORT clashes)
 +
-+# the table SysLibrary looks up
-+{
-+  echo 'extern "C" {'
-+  echo "typedef struct { const char *name; void *address; } OrxWasmStaticSymbol;"
-+  echo "typedef struct { const char *name; const OrxWasmStaticSymbol *symbols; } OrxWasmStaticLibrary;"
-+  for t in "${tables[@]}"; do echo "extern const OrxWasmStaticSymbol ${t#*:}[];"; done
-+  echo "const OrxWasmStaticLibrary *orx_wasm_static_libraries(void)"
-+  echo "{"
-+  echo "    static const OrxWasmStaticLibrary libraries[] = {"
-+  for t in "${tables[@]}"; do echo "        { \"${t%%:*}\", ${t#*:} },"; done
-+  echo "        { 0, 0 }"
-+  echo "    };"
-+  echo "    return libraries;"
-+  echo "}"
-+  echo "}"
-+} > "$WORK/static-libraries.cpp"
-+compile "$WORK/static-libraries.cpp" "$WORK/static-libraries.o"
-+objects+=("$WORK/static-libraries.o")
++foreach (library IN LISTS libraries)
++  set(text "/* the names ${library} shares with other test libraries (generated) */\n")
++  foreach (identifier IN LISTS clashes)
++    string(APPEND text "#define ${identifier} ${library}__${identifier}\n")
++  endforeach ()
++  write_if_changed("${OUTPUT_DIR}/${library}-names.h" "${text}")
++endforeach ()
 +
-+if [[ $WHICH != web ]]; then
-+  # rexxinstance, compiled with the names of orxexits (the library it links)
-+  defs=()
-+  for c in $CLASHES; do defs+=("-D$c=orxexits__$c"); done
-+  compile "$SRC/testbinaries/rexxinstance.cpp" "$WORK/rexxinstance.o" "${defs[@]}" -Dmain=orxWasmRexxinstanceMain
-+  # detach_root_terminate (ProcessInvocation's Terminate() tests, run as a
-+  # command; trunk r13349 and later)
-+  extra=()
-+  if [[ -f "$SRC/testbinaries/detach_root_terminate.cpp" ]]; then
-+    compile "$SRC/testbinaries/detach_root_terminate.cpp" "$WORK/detach_root_terminate.o" \
-+      -Dmain=orxWasmDetachRootTerminateMain
-+    extra+=("$WORK/detach_root_terminate.o")
-+  fi
-+  cat > "$WORK/extra-tool.cpp" <<'CPP'
++# pass 2: each source with its table, in one translation unit
++set(table_names "")
++foreach (i RANGE ${last})
++  list(GET units ${i} unit)
++  string(REGEX REPLACE ":.*" "" library "${unit}")
++  string(REGEX REPLACE ".*:" "" source "${unit}")
++  get_filename_component(extension "${source}" EXT)
++  set(table orx_wasm_static_${i})
++  set(text "/* ${source} with its table of entry points (generated) */\n")
++  string(APPEND text "#include \"${library}-names.h\"\n")
++  if (NOT extension STREQUAL ".c")
++    # the macros that put a name in a method or routine table: the name
++    # as written, not the one with the prefix
++    string(APPEND text "#include <oorexxapi.h>\n"
++        "#undef REXX_METHOD\n"
++        "#define REXX_METHOD(n, e) { METHOD_TYPED_STYLE, 0, #n, (void *)e, 0, 0 }\n"
++        "#undef REXX_TYPED_ROUTINE\n"
++        "#define REXX_TYPED_ROUTINE(n, e) { ROUTINE_TYPED_STYLE, 0, #n, (void *)e, 0, 0 }\n"
++        "#undef REXX_CLASSIC_ROUTINE\n"
++        "#define REXX_CLASSIC_ROUTINE(n, e) { ROUTINE_CLASSIC_STYLE, 0, #n, (void *)e, 0, 0 }\n")
++  endif ()
++  string(APPEND text "#include \"${SOURCE_DIR}/${source}\"\n\n"
++      "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
++      "typedef struct { const char *name; void *address; } OrxWasmStaticSymbol;\n"
++      "extern const OrxWasmStaticSymbol ${table}[];\n"
++      "const OrxWasmStaticSymbol ${table}[] =\n{\n")
++  list(SORT entries_${i})
++  foreach (name IN LISTS entries_${i})
++    string(APPEND text "    { \"${name}\", (void *)&${name} },\n")
++  endforeach ()
++  string(APPEND text "    { 0, 0 }\n};\n#ifdef __cplusplus\n}\n#endif\n")
++  write_if_changed("${OUTPUT_DIR}/orxtest-${i}${extension}" "${text}")
++  list(APPEND table_names "${library}:${table}")
++endforeach ()
++
++string(CONCAT text "/* the test libraries linked in, for SysLibraryHosted.cpp (generated) */\n"
++    "extern \"C\"\n{\n"
++    "typedef struct { const char *name; void *address; } OrxWasmStaticSymbol;\n"
++    "typedef struct { const char *name; const OrxWasmStaticSymbol *symbols; } OrxWasmStaticLibrary;\n")
++foreach (entry IN LISTS table_names)
++  string(REGEX REPLACE ".*:" "" table "${entry}")
++  string(APPEND text "extern const OrxWasmStaticSymbol ${table}[];\n")
++endforeach ()
++string(APPEND text "const OrxWasmStaticLibrary *orx_wasm_static_libraries(void)\n{\n"
++    "    static const OrxWasmStaticLibrary libraries[] =\n    {\n")
++foreach (entry IN LISTS table_names)
++  string(REGEX REPLACE ":.*" "" library "${entry}")
++  string(REGEX REPLACE ".*:" "" table "${entry}")
++  string(APPEND text "        { \"${library}\", ${table} },\n")
++endforeach ()
++string(APPEND text "        { 0, 0 }\n    };\n    return libraries;\n}\n}\n")
++write_if_changed("${OUTPUT_DIR}/orxtest-static-libraries.cpp" "${text}")
++
++# the programs run as commands, as tools of the rexx executable
++string(CONCAT text "/* rexxinstance as a tool (generated) */\n"
++    "#include \"orxexits-names.h\"\n"
++    "#define main orxWasmRexxinstanceMain\n"
++    "#include \"${SOURCE_DIR}/rexxinstance.cpp\"\n")
++write_if_changed("${OUTPUT_DIR}/orxtest-rexxinstance.cpp" "${text}")
++string(CONCAT text "/* detach_root_terminate as a tool (generated) */\n"
++    "#define main orxWasmDetachRootTerminateMain\n"
++    "#include \"${SOURCE_DIR}/detach_root_terminate.cpp\"\n")
++write_if_changed("${OUTPUT_DIR}/orxtest-detach_root_terminate.cpp" "${text}")
+diff --git a/testbinaries/platform/hosted/TestLibrariesHosted.cmake b/testbinaries/platform/hosted/TestLibrariesHosted.cmake
+new file mode 100644
+index 0000000..9eeef87
+--- /dev/null
++++ b/testbinaries/platform/hosted/TestLibrariesHosted.cmake
+@@ -0,0 +1,89 @@
++# The test suite's native libraries on the platforms that run inside a host
++# (ORX_WASM), included by testbinaries/CMakeLists.txt in place of the shared
++# libraries and executables it builds elsewhere.
++#
++# There is no dlopen in WebAssembly: the libraries (orxfunction, orxmethod,
++# orxclassic, orxclassic1, orxexits, orxinvocation) are linked into a test
++# build of the rexx executable, and described by orx_wasm_static_libraries(),
++# the table that common/platform/hosted/SysLibraryHosted.cpp looks up, so that
++# ::METHOD ... EXTERNAL "LIBRARY orxmethod ...", RxFuncAdd(...) and
++# RexxRegister*Dll(..., "orxexits", ...) find them by name.  The programs the
++# suite runs as commands, rexxinstance and detach_root_terminate, are tools of
++# the same executable (utilities/rexx/platform/hosted/RexxTools.cpp).
++#
++# Two static libraries, for a runtime to link in whole into its test build
++# (cmake/wasm-emscripten.cmake: the targets rexx_node_test, rexx_web_test):
++#   orxtest_libraries   the libraries and the table
++#   orxtest_tools       rexxinstance and detach_root_terminate
++# None of them is built unless a target that needs it is.
++#
++# The libraries define some of the same names: each is first compiled as it
++# is (orxtest_probe), StaticTables.cmake lists what each defines and writes a
++# wrapper per source that gives the shared names a prefix per library, with
++# the table of the source's entry points; those wrappers are compiled again.
++
++# library:source, as the libraries are built elsewhere (orxexits has two)
++set(orxtest_units orxfunction:orxfunction.cpp orxmethod:orxmethod.cpp
++    orxclassic:orxclassic.cpp orxclassic1:orxclassic1.c
++    orxexits:orxclassicexits.cpp orxexits:orxinstance.cpp
++    orxinvocation:orxinvocation.cpp)
++
++set(orxtest_sources "")
++set(orxtest_wrappers "")
++set(orxtest_index 0)
++foreach (orxtest_unit IN LISTS orxtest_units)
++  string(REGEX REPLACE ".*:" "" orxtest_source "${orxtest_unit}")
++  get_filename_component(orxtest_extension "${orxtest_source}" EXT)
++  list(APPEND orxtest_sources ${PROJECT_SOURCE_DIR}/${orxtest_source})
++  list(APPEND orxtest_wrappers ${CMAKE_CURRENT_BINARY_DIR}/orxtest-${orxtest_index}${orxtest_extension})
++  math(EXPR orxtest_index "${orxtest_index} + 1")
++endforeach ()
++string(REPLACE ";" "|" orxtest_unit_arg "${orxtest_units}")
++
++# the compile options of librexx (Emscripten: threads, its exceptions)
++get_target_property(orxtest_options rexx COMPILE_OPTIONS)
++if (NOT orxtest_options)
++  set(orxtest_options "")
++endif ()
++
++macro (orxtest_library target)
++  add_library(${target} ${ARGN})
++  target_include_directories(${target} PRIVATE
++      ${build_api_dir}
++      ${build_api_platform_dir}
++      ${PROJECT_SOURCE_DIR}
++      ${CMAKE_CURRENT_BINARY_DIR})
++  target_compile_options(${target} PRIVATE ${orxtest_options})
++endmacro ()
++
++# pass 1: the libraries as they are, to see what each defines
++orxtest_library(orxtest_probe OBJECT EXCLUDE_FROM_ALL ${orxtest_sources})
++
++set(orxtest_generated ${orxtest_wrappers}
++    ${CMAKE_CURRENT_BINARY_DIR}/orxtest-static-libraries.cpp
++    ${CMAKE_CURRENT_BINARY_DIR}/orxtest-rexxinstance.cpp
++    ${CMAKE_CURRENT_BINARY_DIR}/orxtest-detach_root_terminate.cpp)
++add_custom_command(OUTPUT ${orxtest_generated}
++    COMMAND ${CMAKE_COMMAND}
++        -DNM=${CMAKE_NM}
++        -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
++        -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}
++        "-DUNITS=${orxtest_unit_arg}"
++        "-DOBJECTS=$<JOIN:$<TARGET_OBJECTS:orxtest_probe>,|>"
++        -P ${PROJECT_SOURCE_DIR}/platform/hosted/StaticTables.cmake
++    DEPENDS orxtest_probe $<TARGET_OBJECTS:orxtest_probe>
++        ${PROJECT_SOURCE_DIR}/platform/hosted/StaticTables.cmake
++    COMMENT "Linking the test libraries in: their names and tables"
++    VERBATIM)
++
++# pass 2: the wrappers
++orxtest_library(orxtest_libraries STATIC EXCLUDE_FROM_ALL ${orxtest_wrappers}
++    ${CMAKE_CURRENT_BINARY_DIR}/orxtest-static-libraries.cpp)
++orxtest_library(orxtest_tools STATIC EXCLUDE_FROM_ALL
++    ${CMAKE_CURRENT_BINARY_DIR}/orxtest-rexxinstance.cpp
++    ${CMAKE_CURRENT_BINARY_DIR}/orxtest-detach_root_terminate.cpp
++    ${PROJECT_SOURCE_DIR}/platform/hosted/TestToolsHosted.cpp)
++
++# provoke_locks.rex, as elsewhere (the program it runs is native only)
++configure_file(${PROJECT_SOURCE_DIR}/provoke_locks.rex
++               ${CMAKE_BINARY_DIR}/bin/provoke_locks.rex COPYONLY)
+diff --git a/testbinaries/platform/hosted/TestToolsHosted.cpp b/testbinaries/platform/hosted/TestToolsHosted.cpp
+new file mode 100644
+index 0000000..76b0b52
+--- /dev/null
++++ b/testbinaries/platform/hosted/TestToolsHosted.cpp
+@@ -0,0 +1,36 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++/**
++ * The programs of testbinaries/ that the test suite runs as commands
++ * (rexxinstance, detach_root_terminate), linked into the rexx executable of
++ * a test build as tools: rexx --orx-wasm-TOOL arguments.  They answer the
++ * weak hook of utilities/rexx/platform/hosted/RexxTools.cpp.
++ */
++
 +#include <string.h>
++
 +int orxWasmRexxinstanceMain(int argc, char **argv);
-+int orxWasmDetachRootTerminateMain(int argc, char **argv) __attribute__((weak));
-+// rexx.cpp: the tools a build adds (rexx.js --orx-wasm-TOOL)
++int orxWasmDetachRootTerminateMain(int argc, char **argv);
++
 +extern "C" bool orxWasmExtraTool(const char *tool, int argc, char **argv, int *rc)
 +{
 +    if (strcmp(tool, "rexxinstance") == 0)
@@ -232,43 +417,26 @@ index 0000000..701b05b
 +        *rc = orxWasmRexxinstanceMain(argc, argv);
 +        return true;
 +    }
-+    if (strcmp(tool, "detach_root_terminate") == 0 && orxWasmDetachRootTerminateMain)
++    if (strcmp(tool, "detach_root_terminate") == 0)
 +    {
 +        *rc = orxWasmDetachRootTerminateMain(argc, argv);
 +        return true;
 +    }
 +    return false;
 +}
-+CPP
-+  compile "$WORK/extra-tool.cpp" "$WORK/extra-tool.o"
-+  # bin-node (the target rexx_node) with these objects linked in: its link
-+  # command again, to bin-node-test, and its other files
-+  cmake --build "$BUILD" --target rexx_node >/dev/null
-+  NT=$BUILD/bin-node-test; rm -rf "$NT"; cp -R "$BUILD/bin-node" "$NT"
-+  cmd=$(cat "$BUILD/CMakeFiles/rexx_node.dir/link.txt")
-+  cmd=$(sed -E "s# -o [^ ]*rexx\.js # -o $NT/rexx.js #" <<<"$cmd")
-+  (cd "$BUILD" && eval "$cmd" "${objects[@]}" "$WORK/rexxinstance.o" ${extra[@]+"${extra[@]}"} "$WORK/extra-tool.o")
-+  cat > "$BUILD/bin-node-test/rexxinstance" <<'SH'
-+#!/usr/bin/env bash
-+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-+PATH="$DIR:$PATH" exec node "$DIR/rexx.js" --orx-wasm-rexxinstance "$@"
-+SH
-+  chmod +x "$BUILD/bin-node-test/rexxinstance"
-+  if [[ ${#extra[@]} -gt 0 ]]; then
-+    cat > "$BUILD/bin-node-test/detach_root_terminate" <<'SH'
-+#!/usr/bin/env bash
-+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-+exec node "$DIR/rexx.js" --orx-wasm-detach_root_terminate "$@"
-+SH
-+    chmod +x "$BUILD/bin-node-test/detach_root_terminate"
-+  fi
-+fi
-+if [[ $WHICH != node ]]; then
-+  # bin-web (the target rexx_web) with these objects linked in: its link
-+  # command again, to bin-web-test, and its other files
-+  cmake --build "$BUILD" --target rexx_web >/dev/null
-+  WT=$BUILD/bin-web-test; rm -rf "$WT"; cp -R "$BUILD/bin-web" "$WT"
-+  cmd=$(cat "$BUILD/CMakeFiles/rexx_web.dir/link.txt")
-+  cmd=$(sed -E "s# -o [^ ]*rexx\.js # -o $WT/rexx.js #" <<<"$cmd")
-+  (cd "$BUILD" && eval "$cmd" "${objects[@]}")
-+fi
+diff --git a/utilities/rexx/platform/hosted/RexxTools.cpp b/utilities/rexx/platform/hosted/RexxTools.cpp
+index b658d1d..8c83198 100644
+--- a/utilities/rexx/platform/hosted/RexxTools.cpp
++++ b/utilities/rexx/platform/hosted/RexxTools.cpp
+@@ -24,8 +24,9 @@ extern char **environ;
+ // the host's RexxAPI daemon, run as a process of its own: rexx --orx-wasm-rxapi
+ // (SysHostApiDaemon.hpp); a weak symbol, NULL where the host has no daemon
+ int orxWasmRxapiMain() __attribute__((weak));
+-// more tools a particular build links in (wasm/build-test.sh: the test
+-// suite's rexxinstance); a weak symbol, NULL in the builds that have none.
++// more tools a particular build links in (the test builds: the test suite's
++// rexxinstance and detach_root_terminate, testbinaries/platform/hosted/
++// TestToolsHosted.cpp); a weak symbol, NULL in the builds that have none.
+ // Returns true, with the tool's return code in *rc, if it knows the tool.
+ extern "C" bool orxWasmExtraTool(const char *tool, int argc, char **argv, int *rc) __attribute__((weak));
+ 

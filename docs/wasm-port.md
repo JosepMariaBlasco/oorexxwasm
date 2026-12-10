@@ -367,24 +367,36 @@ newImage 300 200; color red; moveTo 10 10; fillRect 100 50; winShow
   logical fonts map to CSS families, as on Windows); XOR mode is
   approximated; text antialiasing cannot be turned off.
 
-## The test suite's API groups (`wasm/build-test.sh`)
+## The test suite's API groups (the targets `rexx_node_test`, `rexx_web_test`)
 
 The API test groups of the ooRexx test suite (`API/classic`, `API/oo`) load
 the native libraries of `testbinaries/` (`orxfunction`, `orxmethod`,
 `orxclassic`, `orxclassic1`, `orxexits`, `orxinvocation`), and two of them
-run `testbinaries/rexxinstance` as a command.  There is no `dlopen` in
-WebAssembly, so `wasm/build-test.sh [BUILD_DIR] [node|web|both]` builds
-variants of the two relinked builds with those libraries linked in, for
-testing only: `BUILD_DIR/bin-node-test` (with `rexxinstance` as one more
-tool of `rexx.wasm`, as `rexxc` is) and `BUILD_DIR/bin-web-test`.
+run `rexxinstance` and `detach_root_terminate` as commands.  There is no
+`dlopen` in WebAssembly, so on the WebAssembly platforms
+`testbinaries/CMakeLists.txt` builds those libraries for linking in
+(`testbinaries/platform/hosted/`), and two targets link them into test
+builds, for testing only (built only when asked for, never installed):
+
+```sh
+cmake --build BUILD_DIR --target rexx_node_test rexx_web_test
+```
+
+`BUILD_DIR/bin-node-test` is `bin-node` with the libraries, and with
+`rexxinstance` and `detach_root_terminate` as more tools of `rexx.wasm`,
+as `rexxc` is (with launchers); `BUILD_DIR/bin-web-test` is `bin-web` with
+the libraries.
 
 The libraries are described by a table, `orx_wasm_static_libraries()`, that
 `SysLibrary` looks up before `dlopen`/`dlsym` (a weak symbol: absent in the
 standard builds), so `::METHOD ... EXTERNAL "LIBRARY orxmethod ..."`,
 `RxFuncAdd(..., 'orxclassic1', ...)` and `RexxRegister*Dll(...)` find them
-unchanged.  The libraries define some of the same names; the script gives
-those a prefix per library and maps them back in the table.  Run the groups
-from the test suite's directory:
+unchanged.  The libraries define some of the same names (`RexxGetPackage`,
+the `TestXxx` functions of both `orxfunction` and `orxmethod`): each is
+compiled once as it is, `StaticTables.cmake` lists with `nm` what each
+defines and writes a wrapper per source that gives the shared names a
+prefix per library, with the table of the source's entry points, and the
+wrappers are compiled.  Run the groups from the test suite's directory:
 
 ```sh
 BUILD_DIR/bin-node-test/rexx testOORexx.rex -R ooRexx/API

@@ -4,8 +4,8 @@
 # setup-env.sh reuses such a pack, instead of installing Emscripten and
 # compiling, when its MANIFEST matches the current patches: from OUT if it is
 # there, else from the branch saved-build (scripts/publish-build.sh).
-# Run after the final build (and the targets rexx_node and rexx_web,
-# build-test.sh).
+# Run after the final build (and the targets rexx_node, rexx_web,
+# rexx_node_test and rexx_web_test).
 # Usage: save-build.sh [BUILD_DIR=$ORX_WASM_WORK/build-wasm] [OUT=$ORX_WASM_WORK/saved-build]
 set -euo pipefail
 ORX_WASM_WORK=${ORX_WASM_WORK:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)}   # where oorexx/, build-wasm/ ... live
@@ -22,13 +22,13 @@ fi
 if [[ -d "$BUILD/bin-web" ]]; then      # the target rexx_web (playground)
   mkdir -p "$S/bin-web" && cp -a "$BUILD/bin-web/." "$S/bin-web/"
 fi
-# oorexx/wasm/build-test.sh: the variants with the test suite's native
-# libraries (the API test groups); they cannot be relinked without the
+# the targets rexx_node_test and rexx_web_test: the test builds with the
+# test suite's native libraries (the API test groups); they cannot be relinked without the
 # build tree, so they travel too
 if [[ -d "$BUILD/bin-node-test" ]]; then
   mkdir -p "$S/bin-node-test"
   (cd "$BUILD/bin-node-test" && cp -a rexx rexxc rxqueue rxsubcom rexxinstance *.cmd rexx.js rexx.wasm rexx.img *.cls *.rex parser "$S/bin-node-test/")
-  # the launchers of the extra test tools (wasm/build-test.sh), when built
+  # the launchers of the extra test tools, when built
   [[ -f "$BUILD/bin-node-test/detach_root_terminate" ]] && cp -a "$BUILD/bin-node-test/detach_root_terminate" "$S/bin-node-test/"
 fi
 if [[ -d "$BUILD/bin-web-test" ]]; then
