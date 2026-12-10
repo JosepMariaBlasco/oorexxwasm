@@ -2,7 +2,7 @@ Index: common/platform/node/node-times.js
 ===================================================================
 --- common/platform/node/node-times.js	(nonexistent)
 +++ common/platform/node/node-times.js	(working copy)
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,130 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -51,24 +51,42 @@ Index: common/platform/node/node-times.js
 +//   1970 so that the truncation keeps the microsecond asked for.
 +// - SYSCALLS.writeStat (stat() and its kind): the nanoseconds come from
 +//   the milliseconds of Node's fs.Stats, a double whose last digit may fall
-+//   short, and Math.floor() then loses a microsecond; here 200 ns are added
-+//   to the milliseconds first.
++//   short, and Math.floor() then loses a microsecond, and before 1970 they
++//   come out negative; here the times are written again from the
++//   milliseconds plus 200 ns, with nanoseconds that are never negative.
 +addToLibrary({
 +  $orxNodeTimes__deps: ['$SYSCALLS'],
 +  $orxNodeTimes__postset: 'orxNodeTimes();',
 +  $orxNodeTimes: () => {
 +    var writeStat = SYSCALLS.writeStat;
 +    SYSCALLS.writeStat = (buf, stat) => {
-+      var adjusted = Object.assign({}, stat);
-+      for (var key of ['atimeMs', 'mtimeMs', 'ctimeMs']) {
-+        if (typeof stat[key] == 'number' && stat[key] >= 0) {
-+          adjusted[key] = stat[key] + 0.0002;
-+        }
++      var rc = writeStat(buf, stat);
++      // seconds and nanoseconds from milliseconds, before 1970 too (the
++      // nanoseconds are never negative)
++      function split(ms) {
++        var t = ms + 0.0002;
++        var sec = Math.floor(t / 1000);
++        var nsec = Math.floor((t - sec * 1000) * 1_000_000);
++        if (nsec > 999_999_999) { sec++; nsec -= 1_000_000_000; }
++        return [sec, nsec];
 +      }
-+      if (adjusted.atimeMs === undefined) adjusted.atime = stat.atime;
-+      if (adjusted.mtimeMs === undefined) adjusted.mtime = stat.mtime;
-+      if (adjusted.ctimeMs === undefined) adjusted.ctime = stat.ctime;
-+      return writeStat(buf, adjusted);
++      var t;
++      if (typeof stat.atimeMs == 'number') {
++        t = split(stat.atimeMs);
++        {{{ makeSetValue('buf', C_STRUCTS.stat.st_atim.tv_sec, 't[0]', 'i64') }}};
++        {{{ makeSetValue('buf', C_STRUCTS.stat.st_atim.tv_nsec, 't[1]', SIZE_TYPE) }}};
++      }
++      if (typeof stat.mtimeMs == 'number') {
++        t = split(stat.mtimeMs);
++        {{{ makeSetValue('buf', C_STRUCTS.stat.st_mtim.tv_sec, 't[0]', 'i64') }}};
++        {{{ makeSetValue('buf', C_STRUCTS.stat.st_mtim.tv_nsec, 't[1]', SIZE_TYPE) }}};
++      }
++      if (typeof stat.ctimeMs == 'number') {
++        t = split(stat.ctimeMs);
++        {{{ makeSetValue('buf', C_STRUCTS.stat.st_ctim.tv_sec, 't[0]', 'i64') }}};
++        {{{ makeSetValue('buf', C_STRUCTS.stat.st_ctim.tv_nsec, 't[1]', SIZE_TYPE) }}};
++      }
++      return rc;
 +    };
 +  },
 +
