@@ -1,5 +1,5 @@
 d100fecbcc993835ce59e7090552914cd4e0bab06dc42a898533e7fae93b3a0a  0001-wasm-js-objects.patch
-6f715a2779c22f95eda8805ef2ceaae622d3dd3dd2a765de67c7181de5c1298e  0002-wasm-node-windows.patch
+56e10d21596488053a0584471c0ab0f64373fd4d3c7fc51f1d42e81f244c9702  0002-wasm-node-windows.patch
 ec389dfa78adec1b9e468bd8f04c9f02f8ddf19108875edab8c02fb30ff58c84  0003-wasm-web-jdor.patch
 aa22386336395921f2eefae80f90d2b4d96541a2507f6a7a6143e12bced29ab9  0004-wasm-address-fetch.patch
 b76849df43e68b21c9abe18f7ac6ba7ac2d61ccf01c2e9144a30c588363654a1  0005-wasm-address-dom.patch

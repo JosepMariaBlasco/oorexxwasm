@@ -27,6 +27,11 @@ layer's platform/hosted) and answers its other questions as Windows
   target through one file; a program run directly is looked up as cmd.exe
   would, and a .cmd or .bat runs through cmd.exe; CD in-process takes
   backslashes as separators;
+- takes a period or a space at the end of a name as Windows does (a
+  name that ends in one period loses it, the last name every period and
+  space at its end; not in a name that starts with \\?\): Node gives
+  Windows every name with \\?\, which skips that, and would make files
+  such as "f." (node-pre.js, for every name that reaches Node);
 - deletes directories with rmdir() (remove() stops at unlink()'s EPERM),
   takes TMPDIR, TEMP or TMP, is case-insensitive, and SysFileTree accepts
   backslashes;
@@ -43,17 +48,17 @@ The end of line is a Windows host's too: orxWasmLineEnd() answers
 "\r\n" (SysFileSystemNode.cpp), so LINEOUT, SAY and .endOfLine write
 and give CR LF, as native ooRexx on Windows does.
 ---
- CMake-build-readme.txt                        |  2 +-
- cmake/wasm-emscripten.cmake                   |  8 +-
- .../emscripten/SysProcessEmscripten.cpp       | 16 +++-
- common/platform/node/SysProcessNode.cpp       | 82 +++++++++++++++++-
- common/platform/node/SysProcessNode.hpp       | 21 +++++
- common/platform/node/node-pre.js              | 75 +++++++++++++++-
- .../platform/node/SysFileSystemNode.cpp       | 34 ++++++++
- .../platform/node/SystemCommandsNode.cpp      | 85 ++++++++++++++++++-
- platform/node/launcher.cmd.in                 |  5 ++
- .../platform/node/SysNodeConnection.cpp       | 18 +++-
- 10 files changed, 325 insertions(+), 21 deletions(-)
+ CMake-build-readme.txt                        |   2 +-
+ cmake/wasm-emscripten.cmake                   |   8 +-
+ .../emscripten/SysProcessEmscripten.cpp       |  16 ++-
+ common/platform/node/SysProcessNode.cpp       |  82 ++++++++++++-
+ common/platform/node/SysProcessNode.hpp       |  21 ++++
+ common/platform/node/node-pre.js              | 116 +++++++++++++++++-
+ .../platform/node/SysFileSystemNode.cpp       |  34 +++++
+ .../platform/node/SystemCommandsNode.cpp      |  85 ++++++++++++-
+ platform/node/launcher.cmd.in                 |   5 +
+ .../platform/node/SysNodeConnection.cpp       |  18 ++-
+ 10 files changed, 366 insertions(+), 21 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
  create mode 100644 platform/node/launcher.cmd.in
@@ -276,7 +281,7 @@ index 0000000..7327b7c
 +
 +#endif
 diff --git a/common/platform/node/node-pre.js b/common/platform/node/node-pre.js
-index 9867321..44107fa 100644
+index 9867321..8a39e97 100644
 --- a/common/platform/node/node-pre.js
 +++ b/common/platform/node/node-pre.js
 @@ -46,12 +46,21 @@
@@ -304,7 +309,7 @@ index 9867321..44107fa 100644
      }
      for (var s in orxSignals) process.removeAllListeners(s);
      process.kill(process.pid, name);
-@@ -60,8 +69,66 @@ if (!ENVIRONMENT_IS_PTHREAD && !/^--orx-wasm-/.test(process.argv[2] || ''))
+@@ -60,8 +69,107 @@ if (!ENVIRONMENT_IS_PTHREAD && !/^--orx-wasm-/.test(process.argv[2] || ''))
  }
  
  Module['preRun'] = (Module['preRun'] || []).concat([function() {
@@ -368,6 +373,47 @@ index 9867321..44107fa 100644
 +      if (trailing(path) && !FS.isDir(mode)) throw new FS.ErrnoError(EISDIR);
 +      return origMknod(path, mode, dev);
 +    };
++  }
++  // Windows: a period or a space at the end of a name goes as Windows takes
++  // it.  Windows drops them when it normalizes a path, but Node gives it every
++  // name with \\?\, which skips that, and would make "f." or "f " (files
++  // that most programs cannot open).  A name that ends in one period loses
++  // it ("d.\x" is d\x, but "d..\x" stays), and the last name loses every
++  // period and space at its end ("a. ." is a); a name that starts with \\?\
++  // goes as it is.  The interpreter does the same to the names it qualifies
++  // (WindowsFileNames, platform/hosted/SysFileSystemWindowsHost.cpp); this is
++  // for those it does not (SysMkDir("d."))
++  if (process.platform === 'win32')
++  {
++    var BACKSLASH = String.fromCharCode(92);
++    var windowsName = function(path) {
++      if (typeof path !== 'string' || path.slice(0, 4) === BACKSLASH + BACKSLASH + '?' + BACKSLASH) return path;
++      var parts = path.split(/([\\/])/);              // the names at even indices
++      var first = /^[\\/][\\/]/.test(path) ? 8 : 0;  // \\server\share stay
++      var last = parts.length - 1;
++      for (var i = first; i <= last; i += 2) {
++        var s = parts[i];
++        if (s === '' || s === '.' || s === '..') continue;
++        parts[i] = i === last ? s.replace(/[. ]+$/, '') : s.replace(/([^.])\.$/, '$1');
++      }
++      // "..." is the current directory (and "" stays "")
++      var name = parts.join('');
++      return name === '' && path !== '' ? '.' : name;
++    };
++    // the functions of FS that take names (NODERAWFS's), and which arguments
++    var named = {lookupPath: [0], chdir: [0], mknod: [0], mkdir: [0], symlink: [1],
++                 link: [0, 1], rename: [0, 1], rmdir: [0], readdir: [0], unlink: [0],
++                 readlink: [0], stat: [0], statfs: [0], chmod: [0], chown: [0],
++                 truncate: [0], utime: [0], open: [0]};
++    Object.keys(named).forEach(function(f) {
++      var orig = FS[f], at = named[f];
++      if (typeof orig !== 'function') return;
++      FS[f] = function() {
++        var args = Array.prototype.slice.call(arguments);
++        at.forEach(function(i) { args[i] = windowsName(args[i]); });
++        return orig.apply(this, args);
++      };
++    });
 +  }
    // LINES()/CHARS() on STDIN: SysFile::hasData() asks ioctl(FIONREAD), which
    // Emscripten answers 0 (success) without writing the count, so the caller

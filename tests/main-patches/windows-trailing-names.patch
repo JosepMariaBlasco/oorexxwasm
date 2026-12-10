@@ -1,64 +1,11 @@
-diff --git a/common/platform/node/node-pre.js b/common/platform/node/node-pre.js
-index 44107fa..8a39e97 100644
---- a/common/platform/node/node-pre.js
-+++ b/common/platform/node/node-pre.js
-@@ -129,6 +129,47 @@ Module['preRun'] = (Module['preRun'] || []).concat([function() {
-       return origMknod(path, mode, dev);
-     };
-   }
-+  // Windows: a period or a space at the end of a name goes as Windows takes
-+  // it.  Windows drops them when it normalizes a path, but Node gives it every
-+  // name with \\?\, which skips that, and would make "f." or "f " (files
-+  // that most programs cannot open).  A name that ends in one period loses
-+  // it ("d.\x" is d\x, but "d..\x" stays), and the last name loses every
-+  // period and space at its end ("a. ." is a); a name that starts with \\?\
-+  // goes as it is.  The interpreter does the same to the names it qualifies
-+  // (WindowsFileNames, platform/hosted/SysFileSystemWindowsHost.cpp); this is
-+  // for those it does not (SysMkDir("d."))
-+  if (process.platform === 'win32')
-+  {
-+    var BACKSLASH = String.fromCharCode(92);
-+    var windowsName = function(path) {
-+      if (typeof path !== 'string' || path.slice(0, 4) === BACKSLASH + BACKSLASH + '?' + BACKSLASH) return path;
-+      var parts = path.split(/([\\/])/);              // the names at even indices
-+      var first = /^[\\/][\\/]/.test(path) ? 8 : 0;  // \\server\share stay
-+      var last = parts.length - 1;
-+      for (var i = first; i <= last; i += 2) {
-+        var s = parts[i];
-+        if (s === '' || s === '.' || s === '..') continue;
-+        parts[i] = i === last ? s.replace(/[. ]+$/, '') : s.replace(/([^.])\.$/, '$1');
-+      }
-+      // "..." is the current directory (and "" stays "")
-+      var name = parts.join('');
-+      return name === '' && path !== '' ? '.' : name;
-+    };
-+    // the functions of FS that take names (NODERAWFS's), and which arguments
-+    var named = {lookupPath: [0], chdir: [0], mknod: [0], mkdir: [0], symlink: [1],
-+                 link: [0, 1], rename: [0, 1], rmdir: [0], readdir: [0], unlink: [0],
-+                 readlink: [0], stat: [0], statfs: [0], chmod: [0], chown: [0],
-+                 truncate: [0], utime: [0], open: [0]};
-+    Object.keys(named).forEach(function(f) {
-+      var orig = FS[f], at = named[f];
-+      if (typeof orig !== 'function') return;
-+      FS[f] = function() {
-+        var args = Array.prototype.slice.call(arguments);
-+        at.forEach(function(i) { args[i] = windowsName(args[i]); });
-+        return orig.apply(this, args);
-+      };
-+    });
-+  }
-   // LINES()/CHARS() on STDIN: SysFile::hasData() asks ioctl(FIONREAD), which
-   // Emscripten answers 0 (success) without writing the count, so the caller
-   // saw whatever its variable held (LINES() was always 1).  Answer it for the
-diff --git a/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
-index ea25324..4a34a3d 100644
---- a/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
-+++ b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
-@@ -131,11 +131,63 @@ static size_t windowsRootLength(const char *name)
- }
+Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
+===================================================================
+--- interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(revision 13937)
++++ interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(working copy)
+@@ -132,10 +132,62 @@
  
  
-+/**
+ /**
 + * What Windows does to the names of a path when it normalizes it
 + * (GetFullPathName(), and every function that opens a file), and Node does
 + * not (it gives Windows every name with \\?\, which skips this): a name
@@ -108,7 +55,7 @@ index ea25324..4a34a3d 100644
 +}
 +
 +
- /**
++/**
   * canonicalizeName(): the name gets the current directory, or the current
   * drive (\dir), and . and .. are removed after the root part (C: with its
   * letter in upper case, or \\server\share): C:\dir\file.  The work is done
@@ -118,7 +65,7 @@ index ea25324..4a34a3d 100644
   *
   * @param name   The current working name.
   *
-@@ -147,6 +199,8 @@ bool WindowsFileNames::canonicalize(FileNameBuffer &name)
+@@ -147,6 +199,8 @@
      {
          return false;
      }
@@ -127,7 +74,7 @@ index ea25324..4a34a3d 100644
      setDelimiters(name, '/');
  
      FileNameBuffer full;
-@@ -222,6 +276,10 @@ bool WindowsFileNames::canonicalize(FileNameBuffer &name)
+@@ -222,6 +276,10 @@
      {
          return false;
      }
