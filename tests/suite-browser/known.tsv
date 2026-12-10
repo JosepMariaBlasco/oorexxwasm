@@ -16,7 +16,7 @@ processes	base/keyword/SIGNAL	command FAILURE
 processes	base/rexxutil/Macrospace	'rexx -e ...' RC 127
 processes	base/rexxutil/SysSearchPath	SysSearchPath('PATH', 'sh'): no shell
 processes	base/rexxutil/SysStemSort	TEST_UNTRAPPED_ERRORS (test/trunk r13285, bug #2120): runs a second rexx, RC 127
-processes	base/runtime.objects/environmentEntries	address '' 'exit': .rs -1; Windows (Node): .endOfLine is '0D0A'x on a Windows host (trunk r13889, orxWasmLineEnd()), the test expects '0A'x on every hosted platform (a question for test/trunk)
+processes	base/runtime.objects/environmentEntries	address '' 'exit': .rs -1; Windows (Node): .endOfLine is '0D0A'x on a Windows host (trunk r13889, orxWasmLineEnd()), the test expected '0A'x on every hosted platform; fixed in test/trunk r13922 (drop this part when the references move past it)
 processes	base/source.file/incorrectCharacters	'rexx ...' RC 127
 processes	base/special.variables/RESULT_RC_SIGL	external rexx RC 127
 processes	regressions/bug2003_guard_when	'rexx guard_when.rex' RC 127
