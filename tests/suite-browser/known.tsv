@@ -10,7 +10,7 @@ processes	base/class/RexxQueue	'rexx -e ...' RC 127
 processes	base/class/Routine	rexxc: RC 127
 processes	base/class/Stream	'id -u' / 'rexx ...' RC 127
 processes	base/directives/OPTIONS	command results RC 127
-processes	base/keyword/ADDRESS	shell commands (cd, exit, cat, sort...) RC 127; test/trunk r13616+ (#2182): TEST_COMMAND_CD_TILDE_HOME_UNSET runs a rexx child process
+processes	base/keyword/ADDRESS	shell commands (cd, exit, cat, sort...) RC 127; test/trunk r13616+ (#2182): TEST_COMMAND_CD_TILDE_HOME_UNSET runs a rexx child process; Windows (Node): test/trunk r13947's TEST_COMMAND_UNSET, TEST_COMMAND_EXPORT_LONG_VALUE and TEST_COMMAND_EXPORT_LONG_NAMES (#2218) read the variables through a child process and expect a Unix shell (natively they return on Windows, isWindows; under Node the platform is NODE: todo of the hosted names), 8 failures of 90 (run 48601701618)
 processes	base/keyword/PARSE	external command RC 127
 processes	base/keyword/SIGNAL	command FAILURE
 processes	base/rexxutil/Macrospace	'rexx -e ...' RC 127
