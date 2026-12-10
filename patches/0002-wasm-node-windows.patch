@@ -72,7 +72,7 @@ index 5140778..c16c2d5 100644
  
       cmake --build . --target rexx_node
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 54ec790..503f634 100644
+index d19a0d6..16b66ee 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
 @@ -13,6 +13,7 @@ target_sources(rexx PRIVATE ${build_common_dir}/platform/emscripten/SysProcessEm
@@ -83,7 +83,7 @@ index 54ec790..503f634 100644
           ${build_interpreter_dir}/platform/node/SystemCommandsNode.cpp
           ${build_rexxapi_common_dir}/platform/node/SysNodeConnection.cpp)
  
-@@ -141,7 +142,10 @@ add_custom_command(TARGET rexx_node POST_BUILD
+@@ -143,7 +144,10 @@ add_custom_command(TARGET rexx_node POST_BUILD
      COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
      COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser ${ORX_NODE_DIR}/parser)
  # the launchers: rexx, and the tools of the same rexx.js (rexx.js
@@ -95,7 +95,7 @@ index 54ec790..503f634 100644
  foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
    if (ORX_NODE_TOOL STREQUAL "rexx")
      set(ORX_NODE_OPTION "")
-@@ -151,6 +155,7 @@ foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
+@@ -153,6 +157,7 @@ foreach (ORX_NODE_TOOL rexx rexxc rxqueue rxsubcom)
    configure_file(platform/node/launcher.in ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} @ONLY)
    file(COPY ${CMAKE_BINARY_DIR}/node-launchers/${ORX_NODE_TOOL} DESTINATION ${ORX_NODE_DIR}
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
@@ -103,7 +103,7 @@ index 54ec790..503f634 100644
  endforeach ()
  
  # The browser runtime (bin-web): rexx_exe linked again as a modular runtime
-@@ -264,4 +269,5 @@ foreach (ORX_NODE_TOOL rexxinstance detach_root_terminate)
+@@ -266,4 +271,5 @@ foreach (ORX_NODE_TOOL rexxinstance detach_root_terminate)
    set(ORX_NODE_OPTION "--orx-wasm-${ORX_NODE_TOOL} ")
    configure_file(platform/node/launcher.in ${CMAKE_BINARY_DIR}/bin-node-test/${ORX_NODE_TOOL} @ONLY
                   FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

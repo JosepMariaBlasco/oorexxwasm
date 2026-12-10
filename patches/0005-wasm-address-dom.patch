@@ -29,10 +29,10 @@ part of the posted RFE.
  create mode 100644 wasm/web/dom.cls
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 743d6fd..86a5f7b 100644
+index 10d10fb..147e7a5 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
-@@ -233,6 +233,7 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+@@ -235,6 +235,7 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/commandwords.cls@/usr/lib/ooRexx/commandwords.cls"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/fetch.cls@/usr/lib/ooRexx/fetch.cls"
