@@ -31,7 +31,11 @@ layer's platform/hosted) and answers its other questions as Windows
   name that ends in one period loses it, the last name every period and
   space at its end; not in a name that starts with \\?\): Node gives
   Windows every name with \\?\, which skips that, and would make files
-  such as "f." (node-pre.js, for every name that reaches Node);
+  such as "f." (node-pre.js, for every name that reaches Node); and a
+  device's name (NUL, CON, COM1 to COM9..., in any directory of a drive,
+  not nul.txt) as the device: Node gets \\.\NUL, which it opens as the
+  device instead of making a file NUL, and the device exists and is a
+  file, as Windows says;
 - deletes directories with rmdir() (remove() stops at unlink()'s EPERM),
   takes TMPDIR, TEMP or TMP, is case-insensitive, and SysFileTree accepts
   backslashes;
@@ -51,14 +55,14 @@ and give CR LF, as native ooRexx on Windows does.
  CMake-build-readme.txt                        |   2 +-
  cmake/wasm-emscripten.cmake                   |   8 +-
  .../emscripten/SysProcessEmscripten.cpp       |  16 ++-
- common/platform/node/SysProcessNode.cpp       |  82 ++++++++++++-
- common/platform/node/SysProcessNode.hpp       |  21 ++++
- common/platform/node/node-pre.js              | 116 +++++++++++++++++-
+ common/platform/node/SysProcessNode.cpp       |  82 ++++++++++-
+ common/platform/node/SysProcessNode.hpp       |  21 +++
+ common/platform/node/node-pre.js              | 136 +++++++++++++++++-
  .../platform/node/SysFileSystemNode.cpp       |  34 +++++
- .../platform/node/SystemCommandsNode.cpp      |  85 ++++++++++++-
+ .../platform/node/SystemCommandsNode.cpp      |  85 ++++++++++-
  platform/node/launcher.cmd.in                 |   5 +
  .../platform/node/SysNodeConnection.cpp       |  18 ++-
- 10 files changed, 366 insertions(+), 21 deletions(-)
+ 10 files changed, 386 insertions(+), 21 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
  create mode 100644 platform/node/launcher.cmd.in
@@ -281,7 +285,7 @@ index 0000000..7327b7c
 +
 +#endif
 diff --git a/common/platform/node/node-pre.js b/common/platform/node/node-pre.js
-index 9867321..8a39e97 100644
+index 9867321..bb49312 100644
 --- a/common/platform/node/node-pre.js
 +++ b/common/platform/node/node-pre.js
 @@ -46,12 +46,21 @@
@@ -309,7 +313,7 @@ index 9867321..8a39e97 100644
      }
      for (var s in orxSignals) process.removeAllListeners(s);
      process.kill(process.pid, name);
-@@ -60,8 +69,107 @@ if (!ENVIRONMENT_IS_PTHREAD && !/^--orx-wasm-/.test(process.argv[2] || ''))
+@@ -60,8 +69,127 @@ if (!ENVIRONMENT_IS_PTHREAD && !/^--orx-wasm-/.test(process.argv[2] || ''))
  }
  
  Module['preRun'] = (Module['preRun'] || []).concat([function() {
@@ -382,7 +386,8 @@ index 9867321..8a39e97 100644
 +  // period and space at its end ("a. ." is a); a name that starts with \\?\
 +  // goes as it is.  The interpreter does the same to the names it qualifies
 +  // (WindowsFileNames, platform/hosted/SysFileSystemWindowsHost.cpp); this is
-+  // for those it does not (SysMkDir("d."))
++  // for those it does not (SysMkDir("d.")).  A device's name (NUL, COM1...)
++  // goes as \\.\NUL, which Node opens as the device
 +  if (process.platform === 'win32')
 +  {
 +    var BACKSLASH = String.fromCharCode(92);
@@ -398,7 +403,11 @@ index 9867321..8a39e97 100644
 +      }
 +      // "..." is the current directory (and "" stays "")
 +      var name = parts.join('');
-+      return name === '' && path !== '' ? '.' : name;
++      if (name === '' && path !== '') return '.';
++      // a device as the last name on a drive (dir\nul:) is the device, as
++      // WindowsFileNames::deviceName() takes it; Node would make a file NUL
++      var device = first ? null : /(?:^|[\\/:])(nul|con|aux|prn|conin\$|conout\$|com[1-9]|lpt[1-9]):?[. ]*$/i.exec(name);
++      return device ? BACKSLASH + BACKSLASH + '.' + BACKSLASH + device[1] : name;
 +    };
 +    // the functions of FS that take names (NODERAWFS's), and which arguments
 +    var named = {lookupPath: [0], chdir: [0], mknod: [0], mkdir: [0], symlink: [1],
@@ -414,6 +423,21 @@ index 9867321..8a39e97 100644
 +        return orig.apply(this, args);
 +      };
 +    });
++    // Windows says that a device named as a file (NUL, COM1) exists, and is
++    // a file, whether it is there or not (GetFileAttributes()); Node says a
++    // character device, or fails (CON).  The same, but for a name written
++    // as \\.\NUL, which native ooRexx does not take as a file either
++    var deviceStat = FS.stat;
++    FS.stat = function(path, dontFollow) {
++      var name = windowsName(path);
++      if (typeof name !== 'string' || name === path || name.slice(0, 4) !== BACKSLASH + BACKSLASH + '.' + BACKSLASH) {
++        return deviceStat(path, dontFollow);
++      }
++      var st = fs.statSync(process.execPath);
++      var file = Object.create(Object.getPrototypeOf(st));
++      Object.assign(file, st, {mode: 33206, size: 0, blocks: 0, nlink: 1});   // 0100666
++      return file;
++    };
 +  }
    // LINES()/CHARS() on STDIN: SysFile::hasData() asks ioctl(FIONREAD), which
    // Emscripten answers 0 (success) without writing the count, so the caller

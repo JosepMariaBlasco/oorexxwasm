@@ -1,56 +1,7 @@
-diff --git a/common/platform/node/node-pre.js b/common/platform/node/node-pre.js
-index 8a39e97..bb49312 100644
---- a/common/platform/node/node-pre.js
-+++ b/common/platform/node/node-pre.js
-@@ -137,7 +137,8 @@ Module['preRun'] = (Module['preRun'] || []).concat([function() {
-   // period and space at its end ("a. ." is a); a name that starts with \\?\
-   // goes as it is.  The interpreter does the same to the names it qualifies
-   // (WindowsFileNames, platform/hosted/SysFileSystemWindowsHost.cpp); this is
--  // for those it does not (SysMkDir("d."))
-+  // for those it does not (SysMkDir("d.")).  A device's name (NUL, COM1...)
-+  // goes as \\.\NUL, which Node opens as the device
-   if (process.platform === 'win32')
-   {
-     var BACKSLASH = String.fromCharCode(92);
-@@ -153,7 +154,11 @@ Module['preRun'] = (Module['preRun'] || []).concat([function() {
-       }
-       // "..." is the current directory (and "" stays "")
-       var name = parts.join('');
--      return name === '' && path !== '' ? '.' : name;
-+      if (name === '' && path !== '') return '.';
-+      // a device as the last name on a drive (dir\nul:) is the device, as
-+      // WindowsFileNames::deviceName() takes it; Node would make a file NUL
-+      var device = first ? null : /(?:^|[\\/:])(nul|con|aux|prn|conin\$|conout\$|com[1-9]|lpt[1-9]):?[. ]*$/i.exec(name);
-+      return device ? BACKSLASH + BACKSLASH + '.' + BACKSLASH + device[1] : name;
-     };
-     // the functions of FS that take names (NODERAWFS's), and which arguments
-     var named = {lookupPath: [0], chdir: [0], mknod: [0], mkdir: [0], symlink: [1],
-@@ -169,6 +174,21 @@ Module['preRun'] = (Module['preRun'] || []).concat([function() {
-         return orig.apply(this, args);
-       };
-     });
-+    // Windows says that a device named as a file (NUL, COM1) exists, and is
-+    // a file, whether it is there or not (GetFileAttributes()); Node says a
-+    // character device, or fails (CON).  The same, but for a name written
-+    // as \\.\NUL, which native ooRexx does not take as a file either
-+    var deviceStat = FS.stat;
-+    FS.stat = function(path, dontFollow) {
-+      var name = windowsName(path);
-+      if (typeof name !== 'string' || name === path || name.slice(0, 4) !== BACKSLASH + BACKSLASH + '.' + BACKSLASH) {
-+        return deviceStat(path, dontFollow);
-+      }
-+      var st = fs.statSync(process.execPath);
-+      var file = Object.create(Object.getPrototypeOf(st));
-+      Object.assign(file, st, {mode: 33206, size: 0, blocks: 0, nlink: 1});   // 0100666
-+      return file;
-+    };
-   }
-   // LINES()/CHARS() on STDIN: SysFile::hasData() asks ioctl(FIONREAD), which
-   // Emscripten answers 0 (success) without writing the count, so the caller
-diff --git a/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
-index 4a34a3d..d06e08b 100644
---- a/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
-+++ b/interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
+Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
+===================================================================
+--- interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(revision 13942)
++++ interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(working copy)
 @@ -26,6 +26,7 @@
  #include <errno.h>
  #include <stdlib.h>
@@ -59,11 +10,10 @@ index 4a34a3d..d06e08b 100644
  #include <unistd.h>
  
  class WindowsFileNames : public HostFileNames
-@@ -181,13 +182,58 @@ static void trimNames(FileNameBuffer &path)
- }
+@@ -182,12 +183,57 @@
  
  
-+/**
+ /**
 + * A device of Windows (NUL, CON, AUX, PRN, COM1 to COM9, LPT1 to LPT9,
 + * CONIN$, CONOUT$) as the last name of a path on a drive, in any case and
 + * with a colon, periods or spaces at its end ("dir\nul:"), is the device,
@@ -107,7 +57,7 @@ index 4a34a3d..d06e08b 100644
 +}
 +
 +
- /**
++/**
   * canonicalizeName(): the name gets the current directory, or the current
   * drive (\dir), and . and .. are removed after the root part (C: with its
   * letter in upper case, or \\server\share): C:\dir\file.  The work is done
@@ -119,7 +69,7 @@ index 4a34a3d..d06e08b 100644
   *
   * @param name   The current working name.
   *
-@@ -287,6 +333,10 @@ bool WindowsFileNames::canonicalize(FileNameBuffer &name)
+@@ -287,6 +333,10 @@
      }
      name += rest;
      setDelimiters(name, '\\');
