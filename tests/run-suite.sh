@@ -26,10 +26,13 @@ mkdir -p "$OUT/logs"; OUT=$(cd "$OUT" && pwd)
 cd "$SUITE"
 export PATH=$SUITE:$SUITE/framework:$PATH REXX OUT TMO SUITE
 # On Windows (Git Bash) the commands the tests run are Windows's (find, sort,
-# findstr), not MSYS's: System32 first, as windows-native.yml does
+# findstr), not MSYS's: System32 first in the PATH of rexx alone (this script
+# needs GNU's timeout, sort and find), as windows-native.yml does
+TESTPATH=$PATH
 if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null; then
-  export PATH=$(cygpath -u "$SYSTEMROOT")/System32:$PATH
+  TESTPATH=$(cygpath -u "$SYSTEMROOT")/System32:$PATH
 fi
+export TESTPATH
 find ooRexx -name '*.testGroup' | grep -E "$PAT" | sort > "$OUT/all.txt"
 grep -vE "$SERIAL" "$OUT/all.txt" > "$OUT/groups.txt"
 grep -E "$SERIAL" "$OUT/all.txt" > "$OUT/serial.txt"
@@ -52,7 +55,7 @@ one() {
       done > "$log.bt" ) &
     bt=$!
   fi
-  timeout -k 10 "$TMO" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} > "$log" 2>&1 < /dev/null
+  timeout -k 10 "$TMO" env PATH="$TESTPATH" "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} > "$log" 2>&1 < /dev/null
   rc=$?; t1=$(date +%s)
   if [ -n "${bt:-}" ]; then kill "$bt" 2>/dev/null; wait "$bt" 2>/dev/null; bt=; fi
   ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
