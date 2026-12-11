@@ -3,8 +3,8 @@
  *
  * One line per name: the name, then each part D, P, N, L and E in brackets,
  * so that native ooRexx and the hosted builds can be compared line by line.
- * The names with a colon after a delimiter come last: if one ends the
- * program, the lines before it still say what they say.
+ * Natively each name runs in a process of its own (`.RexxInfo~executable`):
+ * native FILESPEC ends the process on a colon after the last delimiter.
  */
 parse source . . me
 say "#" me
@@ -22,13 +22,30 @@ names = .array~of( -
 )
 
 signal on syntax
-do n over names
-  say "["n"]" -
-      "D["filespec("D", n)"]" "P["filespec("P", n)"]" "N["filespec("N", n)"]" -
-      "L["filespec("L", n)"]" "E["filespec("E", n)"]"
+parse arg one
+if one \== "" then do                  -- a child: one name, by its index
+  call parts names[one]
+  exit 0
+end
+exe = .RexxInfo~executable
+do i = 1 to names~items
+  -- natively each name in a process of its own: one that ends the process
+  -- (FILESPEC of a colon after the last delimiter) does not end the probe
+  if .RexxInfo~platform~caselessStartsWith("Windows") then do
+    address cmd '""'exe'" "'me'"' i'"'
+    if rc \== 0 then say "["names[i]"] ends the process, rc" rc
+  end
+  else call parts names[i]
 end
 say "# end"
 exit 0
+
+parts: procedure
+  use arg n
+  say "["n"]" -
+      "D["filespec("D", n)"]" "P["filespec("P", n)"]" "N["filespec("N", n)"]" -
+      "L["filespec("L", n)"]" "E["filespec("E", n)"]"
+  return
 
 syntax:
   say "SYNTAX" condition("o")~code condition("o")~message
