@@ -1,0 +1,11 @@
+--- interpreter/runtime/RexxUtilCommon.cpp	2026-12-11 15:03:02.731518116 +0100
++++ interpreter/runtime/RexxUtilCommon.cpp	2026-12-11 15:03:02.738621380 +0100
+@@ -309,7 +309,7 @@
+ }
+ 
+ 
+-// this next section are platform-independent methods for the TreeFinder class.
++// this next section are platform-independent methods for the TreeFinder class (a control).
+ // platform-specific methods are located in the appropriate SysRexxUtil.cpp file.
+ TreeFinder::TreeFinder(RexxCallContext *c, const char *f, RexxObjectPtr sa, const char *opts, const char *targetAttr, const char *newAttr) :
+     context(c), stemArray(c, sa, 2), filePath(c), fileSpec(c),
