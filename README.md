@@ -164,21 +164,23 @@ with the test suite's native libraries (`build-wasm/bin-node-test`,
 `bin-web-test`, the targets `rexx_node_test` and `rexx_web_test`: the API
 test groups need them).
 Results on
-r13929 with today's series (test/trunk r13928), 444 test groups (all in
+r13969 with today's series (test/trunk r13969), 447 test groups (all in
 GitHub Actions; native is the same patched tree):
 
 | | groups passing |
 |---|---:|
-| native (same series) | 442 |
-| Node | 427 |
+| native (same series) | 445 |
+| Node | 428 |
 | Chromium | 374 |
 | Firefox | 374 |
 | WebKit | 374 |
-| Windows (Node) | 411 |
+| Windows (Node) | 419 |
 
 Every difference with native has a known cause (mostly: no processes in the
 browser, and test/trunk r13515 and later run many tests as child processes;
 ooSockets is not built for WebAssembly):
+[`results/suite-platforms-r13969-series.md`](results/suite-platforms-r13969-series.md),
+for r13929
 [`results/suite-platforms-r13928-series.md`](results/suite-platforms-r13928-series.md),
 for r13906
 [`results/suite-platforms-r13907-series.md`](results/suite-platforms-r13907-series.md),
