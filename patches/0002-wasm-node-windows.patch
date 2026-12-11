@@ -57,7 +57,7 @@ and give CR LF, as native ooRexx on Windows does.
 ---
  CMake-build-readme.txt                        |   2 +-
  cmake/wasm-emscripten.cmake                   |   8 +-
- .../emscripten/SysProcessEmscripten.cpp       |  16 ++-
+ .../emscripten/SysProcessEmscripten.cpp       |   4 +-
  common/platform/node/SysProcessNode.cpp       | 113 ++++++++++++++-
  common/platform/node/SysProcessNode.hpp       |  21 +++
  common/platform/node/node-pre.js              | 136 +++++++++++++++++-
@@ -65,7 +65,7 @@ and give CR LF, as native ooRexx on Windows does.
  .../platform/node/SystemCommandsNode.cpp      |  85 ++++++++++-
  platform/node/launcher.cmd.in                 |   5 +
  .../platform/node/SysNodeConnection.cpp       |  18 ++-
- 10 files changed, 417 insertions(+), 21 deletions(-)
+ 10 files changed, 407 insertions(+), 19 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
  create mode 100644 platform/node/launcher.cmd.in
@@ -122,35 +122,20 @@ index d19a0d6..16b66ee 100644
 +  configure_file(platform/node/launcher.cmd.in ${CMAKE_BINARY_DIR}/bin-node-test/${ORX_NODE_TOOL}.cmd @ONLY NEWLINE_STYLE CRLF)
  endforeach ()
 diff --git a/common/platform/emscripten/SysProcessEmscripten.cpp b/common/platform/emscripten/SysProcessEmscripten.cpp
-index 59c2d4f..349a989 100644
+index 59c2d4f..2298f46 100644
 --- a/common/platform/emscripten/SysProcessEmscripten.cpp
 +++ b/common/platform/emscripten/SysProcessEmscripten.cpp
-@@ -33,13 +33,21 @@
+@@ -33,8 +33,8 @@
   */
  EM_JS(int, wasmScriptDirectory, (char *buf, int size), {
      if (typeof process !== 'object' || !process.versions || !process.versions.node ||
 -        typeof scriptDirectory !== 'string' || scriptDirectory.length === 0 ||
 -        scriptDirectory.charAt(0) !== '/')
-+        typeof scriptDirectory !== 'string' || scriptDirectory.length === 0)
++        typeof scriptDirectory !== 'string' || typeof require !== 'function' ||
++        !require('path').isAbsolute(scriptDirectory))   // as the host's names are
      {
          return 0;
      }
--    if (lengthBytesUTF8(scriptDirectory) >= size) return 0;
--    stringToUTF8(scriptDirectory, buf, size);
-+    var dir = scriptDirectory;
-+    // Windows: C:... or a share's name, as it is.  (No backslashes in EM_JS
-+    // code: the preprocessor passes them on as they are)
-+    var win = process.platform === 'win32';
-+    var bs = String.fromCharCode(92);
-+    if (dir.charAt(0) !== '/' && !(win && (/^[A-Za-z]:/.test(dir) || dir.substr(0, 2) === bs + bs)))
-+    {
-+        return 0;
-+    }
-+    if (lengthBytesUTF8(dir) >= size) return 0;
-+    stringToUTF8(dir, buf, size);
-     return 1;
- });
- 
 diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
 index 7f22d12..0c21572 100644
 --- a/common/platform/node/SysProcessNode.cpp
