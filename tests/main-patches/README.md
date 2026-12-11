@@ -7,7 +7,8 @@ the root of a main/trunk working copy.
 
 | File | What it changes |
 |---|---|
-| (none now) | `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952 |
+| `filespec-colon.patch` | FILESPEC: a drive (Windows: up to the first colon) that ends after the last directory delimiter has no path after it; natively on Windows such a name (`\\?\C:`, `a\b:c`) ended the process (with `tests/suite-patches/filespec-colon.patch`) |
+| (gone) | `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952 |
 
 A file stays here while it is being tried; it goes once the change is in
 trunk.
