@@ -27,13 +27,15 @@ Index: interpreter/platform/hosted/SysFileSystemHosted.hpp
 ===================================================================
 --- interpreter/platform/hosted/SysFileSystemHosted.hpp	(revision 13964)
 +++ interpreter/platform/hosted/SysFileSystemHosted.hpp	(working copy)
-@@ -46,6 +46,14 @@
+@@ -46,6 +46,16 @@
      virtual void forPlatform(FileNameBuffer &name) = 0;
      // SysFileSystem::canonicalizeName()
      virtual bool canonicalize(FileNameBuffer &name) = 0;
 +    // a qualified name, with what exists of it as the file system stores it
 +    // (a qualified stream name, a name a search found)
 +    virtual void storedName(FileNameBuffer &name) = 0;
++    // whether a name of a directory matches a pattern (SysFileIterator)
++    virtual bool matches(const char *name, const char *pattern) = 0;
 +    // SysFileSystem::isHidden(), of a name that exists
 +    virtual bool isHidden(const char *name) = 0;
 +    // what a RexxUtil function that works on files returns for the error e
@@ -57,17 +59,18 @@ Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
  #include <errno.h>
  #include <stdlib.h>
  #include <string.h>
-@@ -43,6 +46,9 @@
+@@ -43,6 +46,10 @@
      void fromHost(FileNameBuffer &name) override;
      void forPlatform(FileNameBuffer &name) override;
      bool canonicalize(FileNameBuffer &name) override;
 +    void storedName(FileNameBuffer &name) override;
++    bool matches(const char *name, const char *pattern) override;
 +    bool isHidden(const char *name) override;
 +    int systemError(int e, const char *name) override;
      int removeDirectory(const char *name) override;
      // NTFS names are case-insensitive (by default)
      bool isCaseSensitive(const char *name) override { return false; }
-@@ -354,6 +360,180 @@
+@@ -354,6 +361,275 @@
  
  
  /**
@@ -84,7 +87,11 @@ Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
 + */
 +static bool storedEntry(const char *directory, const char *name, size_t length, FileNameBuffer &stored)
 +{
-+    DIR *handle = opendir(*directory == '\0' ? "." : directory);
++    // the platform's code opens a directory by a name with forward slashes
++    FileNameBuffer open;
++    open = *directory == '\0' ? "." : directory;
++    setDelimiters(open, '/');
++    DIR *handle = opendir(open);
 +    if (handle != NULL)
 +    {
 +        struct dirent *entry;
@@ -183,6 +190,97 @@ Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
 +
 +
 +/**
++ * The length of the character that starts at text, in UTF-8.
++ */
++static size_t characterLength(const char *text)
++{
++    size_t length = 1;
++    while ((text[length] & 0xC0) == 0x80)
++    {
++        length++;
++    }
++    return length;
++}
++
++
++/**
++ * Whether a name matches a pattern (windowsHostFileNames()->matches()), the
++ * first *.* already made *.
++ */
++static bool windowsMatch(const char *name, const char *pattern)
++{
++    for (;;)
++    {
++        if (*pattern == '*')
++        {
++            while (*pattern == '*')
++            {
++                pattern++;
++            }
++            for (;;)
++            {
++                if (windowsMatch(name, pattern))
++                {
++                    return true;
++                }
++                if (*name == '\0')
++                {
++                    return false;
++                }
++                name += characterLength(name);
++            }
++        }
++        if (*name == '\0')
++        {
++            // a ? that ends the pattern may match nothing
++            return *pattern == '\0' || (pattern[0] == '?' && pattern[1] == '\0');
++        }
++        if (*pattern == '\0')
++        {
++            return false;
++        }
++        if (*pattern == '?')
++        {
++            name += characterLength(name);
++        }
++        else if (toupper((unsigned char)*name) == toupper((unsigned char)*pattern))
++        {
++            name++;
++        }
++        else
++        {
++            return false;
++        }
++        pattern++;
++    }
++}
++
++
++/**
++ * Whether a name of a directory matches a pattern of SysFileTree, as native
++ * ooRexx on Windows matches it (FindFirstFile() and then PathMatchSpecEx(),
++ * SysFileIterator of platform/windows; measured, tests/windows/wildcards.rex
++ * of the WebAssembly port): in any case; * any characters, ? one; the first
++ * "*.*" of the pattern is "*" ("*.*" matches every name, "*.*.*" every name
++ * with a period); a ? that ends the pattern may also match nothing at the
++ * end of the name ("noext?" matches noext, "noext??" does not); [ and ] are
++ * characters like any other.
++ */
++bool WindowsFileNames::matches(const char *name, const char *pattern)
++{
++    const char *star = strstr(pattern, "*.*");
++    if (star == NULL)
++    {
++        return windowsMatch(name, pattern);
++    }
++    FileNameBuffer first;
++    first.set(pattern, star - pattern + 1);
++    first += star + 3;
++    return windowsMatch(name, first);
++}
++
++
++/**
 + * Only the hidden attribute makes a file hidden on Windows (a name that
 + * starts with a period does not), and the host may tell it
 + * (orxWasmFileHidden()); without it a file is not hidden.
@@ -252,7 +350,7 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
 ===================================================================
 --- interpreter/platform/unix/SysFileSystem.cpp	(revision 13964)
 +++ interpreter/platform/unix/SysFileSystem.cpp	(working copy)
-@@ -88,6 +88,20 @@
+@@ -88,6 +88,35 @@
      return c == '/';
  }
  
@@ -270,10 +368,25 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
 +#endif
 +}
 +
++/**
++ * Whether a name of a directory matches a pattern: fnmatch(), or as a host
++ * whose file names are its own matches it.
++ */
++static inline bool matchesPattern(const char *pattern, const char *name, int flags)
++{
++#if defined(ORX_WASM)
++    if (hostFileNames() != NULL)
++    {
++        return hostFileNames()->matches(name, pattern);
++    }
++#endif
++    return fnmatch(pattern, name, flags) == 0;
++}
++
  const char SysFileSystem::EOF_Marker = 0x1A;
  const char *SysFileSystem::EOL_Marker = "\n";
  #if !defined(ORX_WASM)
-@@ -122,6 +136,10 @@
+@@ -122,6 +151,10 @@
          // reset to a null string for any failures
          fullName = "";
      }
@@ -284,7 +397,7 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
      return;
  }
  
-@@ -397,6 +415,7 @@
+@@ -397,6 +430,7 @@
      struct stat64 dummy;
      if (stat64(resolvedName, &dummy) == 0 &&  S_ISREG(dummy.st_mode))
      {
@@ -292,7 +405,7 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
          return true;
      }
  
-@@ -474,6 +493,7 @@
+@@ -474,6 +508,7 @@
                      // this needs to be a regular file
                      if (S_ISREG(dummy.st_mode))
                      {
@@ -300,7 +413,7 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
                          return true;
                      }
                      resolvedName = "";
-@@ -1090,6 +1110,12 @@
+@@ -1090,6 +1125,12 @@
      {
          return false;
      }
@@ -313,6 +426,15 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
  
      size_t length = strlen(name);
      for (size_t index = length - 1; index > 0; index--)
+@@ -2060,7 +2101,7 @@
+     }
+ 
+     // use fnmatch() to handle all of the globbing
+-    while (fnmatch(patternSpec, testName, flags) != 0)
++    while (!matchesPattern(patternSpec, testName, flags))
+     {
+ #ifndef HAVE_FNM_CASEFOLD
+         // free the uppercase copy of the last test (only a caseless
 Index: interpreter/platform/unix/SysRexxUtil.cpp
 ===================================================================
 --- interpreter/platform/unix/SysRexxUtil.cpp	(revision 13964)
@@ -413,3 +535,45 @@ Index: interpreter/runtime/RexxUtilCommon.hpp
  /**
   * <routineName> argument <argPos> must not be a null string
   *
+diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
+index 2aaa241..0c21572 100644
+--- a/common/platform/node/SysProcessNode.cpp
++++ b/common/platform/node/SysProcessNode.cpp
+@@ -87,6 +87,37 @@ extern "C" int orxWasmRealPath(const char *name, char *buf, int size)
+ }
+ 
+ 
++// the last name of an existing file as Windows stores it (Node's
++// fs.realpathSync.native(), GetFinalPathNameByHandle()), into buf
++EM_JS(int, wasmStoredName, (const char *name, char *buf, int size), {
++    try
++    {
++        var r = require('path').win32.basename(require('fs').realpathSync.native(UTF8ToString(name)));
++        if (lengthBytesUTF8(r) >= size) return 0;
++        stringToUTF8(r, buf, size);
++        return 1;
++    }
++    catch (e)
++    {
++        return 0;
++    }
++});
++/**
++ * The host function for the name a Windows host's file system stores
++ * (SysWasmHost.hpp), asked when a directory does not list a name as it is
++ * written: an 8.3 name (PROGRA~1), whose long name Windows gives.  Only on
++ * a Windows host.
++ */
++extern "C" int orxWasmStoredName(const char *name, char *buf, int size)
++{
++    if (!nodeWindowsHost())
++    {
++        return 0;
++    }
++    return wasmStoredName(name, buf, size);
++}
++
++
+ /**
+  * The host function for the names of environment variables (SysWasmHost.hpp):
+  * on Windows they are case-insensitive; common/platform/node/node-pre.js gives the runtime
