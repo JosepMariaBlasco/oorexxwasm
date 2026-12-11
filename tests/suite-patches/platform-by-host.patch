@@ -161,15 +161,14 @@ Index: ooRexx/base/class/File.testGroup
      return
  
    -- On a recent Windows 10 with enabled Windows Subsystem for Linux, NTFS
-@@ -937,7 +943,7 @@
+@@ -937,6 +943,7 @@
  
  -- [bugs:#1724] File attributes for Windows system files cannot be read
  ::method test_system_files_windows_only
--  if \.RexxInfo~platform~caselessStartsWith("WINDOWS") then
-+  if \self~isWindows then
++  -- SysBootDrive is native Windows's
+   if \.RexxInfo~platform~caselessStartsWith("WINDOWS") then
      return
  
-   numeric digits 18 -- we expect very large file sizes
 Index: ooRexx/base/keyword/ADDRESS.testGroup
 ===================================================================
 --- ooRexx/base/keyword/ADDRESS.testGroup	(revision 13956)
