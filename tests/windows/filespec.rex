@@ -28,11 +28,12 @@ if one \== "" then do                  -- a child: one name, by its index
   exit 0
 end
 exe = .RexxInfo~executable
+say "# executable" exe
 do i = 1 to names~items
   -- natively each name in a process of its own: one that ends the process
   -- (FILESPEC of a colon after the last delimiter) does not end the probe
   if .RexxInfo~platform~caselessStartsWith("Windows") then do
-    address cmd '""'exe'" "'me'"' i'"'
+    address cmd exe me i                -- CI's paths have no spaces
     if rc \== 0 then say "["names[i]"] ends the process, rc" rc
   end
   else call parts names[i]
