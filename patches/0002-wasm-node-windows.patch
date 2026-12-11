@@ -483,7 +483,7 @@ index 0000000..b59798b
 +    return nodeWindowsHost() ? "\r\n" : NULL;
 +}
 diff --git a/interpreter/platform/node/SystemCommandsNode.cpp b/interpreter/platform/node/SystemCommandsNode.cpp
-index 0fccc45..c96e4cb 100644
+index ef86c81..5a2fecf 100644
 --- a/interpreter/platform/node/SystemCommandsNode.cpp
 +++ b/interpreter/platform/node/SystemCommandsNode.cpp
 @@ -9,10 +9,13 @@
@@ -562,7 +562,7 @@ index 0fccc45..c96e4cb 100644
 +        }
 +        catch (e)
 +        {
-+            return 127;
++            return -100001;                    // WASM_CMD_NOT_STARTED
 +        }
 +    }
      var options = {
@@ -586,7 +586,7 @@ index 0fccc45..c96e4cb 100644
 +        {
 +            try { fs.closeSync(same.fd); fs.unlinkSync(same.name); } catch (e2) { }
 +        }
-         return 127;
+         return -100001;                        // WASM_CMD_NOT_STARTED
      }
 +    if (same)
 +    {
