@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Wed, 7 Oct 2026 15:51:21 +0200
-Subject: [PATCH 4/6] wasm: ADDRESS FETCH, HTTP from classic Rexx (browser and
+Subject: [PATCH 3/5] wasm: ADDRESS FETCH, HTTP from classic Rexx (browser and
  Node)
 
 wasm/web/fetch.cls, written in Rexx over the interpreter's .CommandHandler

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Josep Maria Blasco <josep.maria.blasco@epbcn.com>
 Date: Wed, 7 Oct 2026 18:46:16 +0200
-Subject: [PATCH 5/6] wasm: ADDRESS DOM, the page from classic Rexx (browser)
+Subject: [PATCH 4/5] wasm: ADDRESS DOM, the page from classic Rexx (browser)
 
 wasm/web/dom.cls, written in Rexx over the interpreter's .CommandHandler
 (RFE #882, trunk r13288) and js.cls (the page realm):

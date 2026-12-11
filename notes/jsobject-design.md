@@ -7,7 +7,8 @@ patch was split in two, 0007 again from 09/12/2026, when the generic
 layer went into trunk, 0006 from r13890, when Emscripten's base runtime
 did too, 0005 from r13892, with the Node command line, 0004 from r13914, with the
 RexxAPI daemon, 0003 from r13916, with real sockets, 0002 from r13923, with
-the browser runtime, 0001 since r13929, with the test builds). Model: OLEObject on Windows.*
+the browser runtime, 0001 since r13929, with the test builds; the same
+since r13972, when Node on Windows, 0002, went into trunk). Model: OLEObject on Windows.*
 
 The first part of this note is the design as proposed; the sections on the
 phases record what was built and where the implementation departed from the
@@ -376,7 +377,7 @@ sample says so).
 
 Iteration and coalescing are built; batching and copying values across
 realms are not. ADDRESS DOM and ADDRESS FETCH were designed separately
-(`dom-fetch-design.md`; patches 0004 and 0005). The whole JS integration is
+(`dom-fetch-design.md`; patches 0003 and 0004). The whole JS integration is
 a prototype; it is a sister of Rony G. Flatscher's BSF4ooRexx, and good
 documentation for developers is the next step.
 
@@ -401,7 +402,7 @@ documentation for developers is the next step.
   (`.JSTyped~undefined`, handed to web-js.cpp by `JsSetup`; record U both
   ways), whose string is "undefined". A property that does not exist reads
   as `.js~undefined`; `~hasProperty` tells the two apart. dom.cls (patch
-  0005) checks JavaScript values with a `missing()` routine (null or
+  0004) checks JavaScript values with a `missing()` routine (null or
   undefined).
 - Tests: qualify-node-cli.sh 17 (+1: Map/array/object with DO WITH, the
   error, latest keeps detail 5 of 5), later also `max 2` keeps events 4 and
@@ -452,7 +453,7 @@ For the bridges to agree with each other (BSF4ooRexx for Java, oorexxnet for
   `Array.isArray` accepts and that has no own `constructor`.
 - Tests: qualify-node-cli.sh 22 (+1: arrays from 1, DO WITH, index 0,
   typed array, Array methods, box and unbox, errors); web-api.py's js core
-  case now reads `a[1]` as the first element. `fetch.cls` (patch 0004)
+  case now reads `a[1]` as the first element. `fetch.cls` (patch 0003)
   reads the headers' `[name, value]` pairs as `pair[1]`, `pair[2]`.
 - The living specification (`docs/ooRexx-WASM-and-JavaScript.md`) says
   all this; the version posted on 8 October stays as sent in
