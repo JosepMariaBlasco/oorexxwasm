@@ -25,6 +25,11 @@ SERIAL=${SERIAL:-'API/classic/CLASSIC|API/oo/FUNCTION|rexxutil/Macrospace'}
 mkdir -p "$OUT/logs"; OUT=$(cd "$OUT" && pwd)
 cd "$SUITE"
 export PATH=$SUITE:$SUITE/framework:$PATH REXX OUT TMO SUITE
+# On Windows (Git Bash) the commands the tests run are Windows's (find, sort,
+# findstr), not MSYS's: System32 first, as windows-native.yml does
+if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null; then
+  export PATH=$(cygpath -u "$SYSTEMROOT")/System32:$PATH
+fi
 find ooRexx -name '*.testGroup' | grep -E "$PAT" | sort > "$OUT/all.txt"
 grep -vE "$SERIAL" "$OUT/all.txt" > "$OUT/groups.txt"
 grep -E "$SERIAL" "$OUT/all.txt" > "$OUT/serial.txt"
