@@ -8,7 +8,7 @@ Index: ooRexx/base/bif/FILESPEC.testGroup
  
 +::method testDrive02
 +  -- on Windows the drive goes up to the first colon, wherever it is; one
-+  -- after the last directory delimiter ended the process (bug #NNNN)
++  -- after the last directory delimiter ended the process (bug #2220)
 +  if .ooRexxUnit.OSName == "WINDOWS" then do
 +      self~assertSame("\\?\C:", filespec("D", "\\?\C:\x"))
 +      self~assertSame("\", filespec("P", "\\?\C:\x"))
