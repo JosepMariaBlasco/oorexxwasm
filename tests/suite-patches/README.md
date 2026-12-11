@@ -5,9 +5,7 @@ directory). `suite.yml` takes one's name as its `test_patch` input, and
 `windows-native.yml` its path (`tests/suite-patches/NAME.patch`), to run
 the suite with the change before it is committed. A patch goes away once test/trunk has it.
 
-Now: `filespec-colon.patch`, FILESPEC's `testDrive02` (Windows: the drive up to the first colon; a colon after the last delimiter ended the process), with `tests/main-patches/filespec-colon.patch`.
-
-Before, `environmentEntries-hosted-endofline.patch` (on a hosted platform
+None now. The last one, `filespec-colon.patch` (FILESPEC's `testDrive02`, bug #2220), is in test/trunk since r13955; before it, `environmentEntries-hosted-endofline.patch` (on a hosted platform
 `.endofline` is the host's: `'0A'x` or `'0D0A'x`, the same as
 `.RexxInfo~endofline`), is in test/trunk since r13922; before it,
 `host-separators.patch` (the framework's directory
