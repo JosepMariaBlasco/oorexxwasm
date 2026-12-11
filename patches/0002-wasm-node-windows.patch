@@ -39,6 +39,9 @@ layer's platform/hosted) and answers its other questions as Windows
 - deletes directories with rmdir() (remove() stops at unlink()'s EPERM),
   takes TMPDIR, TEMP or TMP, is case-insensitive, and SysFileTree accepts
   backslashes;
+- gives the long name of an 8.3 name (PROGRA~1) as Windows stores it,
+  orxWasmStoredName() through fs.realpathSync.native(), for the names
+  QUALIFY(), STREAM, DIRECTORY() and a search give as stored;
 - has the RexxAPI daemon listen on a named pipe;
 - treats Ctrl-C as ooRexx for Windows does: a second Ctrl-C while a HALT
   is still pending ends the process, Ctrl-Break is ignored, and a SysSleep
@@ -55,14 +58,14 @@ and give CR LF, as native ooRexx on Windows does.
  CMake-build-readme.txt                        |   2 +-
  cmake/wasm-emscripten.cmake                   |   8 +-
  .../emscripten/SysProcessEmscripten.cpp       |  16 ++-
- common/platform/node/SysProcessNode.cpp       |  82 ++++++++++-
+ common/platform/node/SysProcessNode.cpp       | 113 ++++++++++++++-
  common/platform/node/SysProcessNode.hpp       |  21 +++
  common/platform/node/node-pre.js              | 136 +++++++++++++++++-
  .../platform/node/SysFileSystemNode.cpp       |  34 +++++
  .../platform/node/SystemCommandsNode.cpp      |  85 ++++++++++-
  platform/node/launcher.cmd.in                 |   5 +
  .../platform/node/SysNodeConnection.cpp       |  18 ++-
- 10 files changed, 386 insertions(+), 21 deletions(-)
+ 10 files changed, 417 insertions(+), 21 deletions(-)
  create mode 100644 common/platform/node/SysProcessNode.hpp
  create mode 100644 interpreter/platform/node/SysFileSystemNode.cpp
  create mode 100644 platform/node/launcher.cmd.in
@@ -149,7 +152,7 @@ index 59c2d4f..349a989 100644
  });
  
 diff --git a/common/platform/node/SysProcessNode.cpp b/common/platform/node/SysProcessNode.cpp
-index 7f22d12..2aaa241 100644
+index 7f22d12..0c21572 100644
 --- a/common/platform/node/SysProcessNode.cpp
 +++ b/common/platform/node/SysProcessNode.cpp
 @@ -9,10 +9,11 @@
@@ -166,7 +169,7 @@ index 7f22d12..2aaa241 100644
  #include "SysProcessEmscripten.hpp"
  #include "SysWasmHost.hpp"
  #include <emscripten.h>
-@@ -25,15 +26,88 @@
+@@ -25,15 +26,119 @@
   */
  extern "C" int orxWasmExecutablePath(char *buf, int size)
  {
@@ -230,6 +233,37 @@ index 7f22d12..2aaa241 100644
 +        return -1;
 +    }
 +    return wasmRealPath(name, buf, size) ? 1 : 0;
++}
++
++
++// the last name of an existing file as Windows stores it (Node's
++// fs.realpathSync.native(), GetFinalPathNameByHandle()), into buf
++EM_JS(int, wasmStoredName, (const char *name, char *buf, int size), {
++    try
++    {
++        var r = require('path').win32.basename(require('fs').realpathSync.native(UTF8ToString(name)));
++        if (lengthBytesUTF8(r) >= size) return 0;
++        stringToUTF8(r, buf, size);
++        return 1;
++    }
++    catch (e)
++    {
++        return 0;
++    }
++});
++/**
++ * The host function for the name a Windows host's file system stores
++ * (SysWasmHost.hpp), asked when a directory does not list a name as it is
++ * written: an 8.3 name (PROGRA~1), whose long name Windows gives.  Only on
++ * a Windows host.
++ */
++extern "C" int orxWasmStoredName(const char *name, char *buf, int size)
++{
++    if (!nodeWindowsHost())
++    {
++        return 0;
++    }
++    return wasmStoredName(name, buf, size);
 +}
 +
 +
