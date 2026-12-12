@@ -30,10 +30,10 @@ qualify-node-cli.sh and web-api.py.  Not part of the posted RFE.
  create mode 100644 wasm/web/fetch.cls
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index a9e000c..10d10fb 100644
+index 9ed790a..5c493f3 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
-@@ -138,7 +138,9 @@ set(orx_node_files
+@@ -141,7 +141,9 @@ set(orx_node_files
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex
      # the JavaScript bridge's classes
@@ -44,7 +44,7 @@ index a9e000c..10d10fb 100644
  add_custom_command(TARGET rexx_node POST_BUILD
      COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
      COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
-@@ -231,6 +233,8 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+@@ -234,6 +236,8 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/wasm/web/js.cls@/usr/lib/ooRexx/js.cls"

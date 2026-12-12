@@ -172,10 +172,10 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
  create mode 100644 wasm/web/js.cls
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 3f7d12a..16b66ee 100644
+index 40c5fc3..6179428 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
-@@ -98,10 +98,19 @@ foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LI
+@@ -98,12 +98,21 @@ foreach (orx_property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LI
  endforeach ()
  get_target_property(orx_node_link rexx_exe LINK_OPTIONS)
  list(FILTER orx_node_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=|^-sFORCE_FILESYSTEM=")
@@ -188,15 +188,17 @@ index 3f7d12a..16b66ee 100644
 +target_link_libraries(rexx_node "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_node_extra>")
  target_link_options(rexx_node PRIVATE ${orx_node_link} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node
      "SHELL:--js-library ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-times.js"
+     "SHELL:--js-library ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sharing.js"
+     "SHELL:-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$orxNodeSharing"
      "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-pre.js"
 -    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sockets-pre.js")
 +    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sockets-pre.js"
 +    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js"
 +    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js")
- set_property(TARGET rexx_node APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-times.js)
+ set_property(TARGET rexx_node APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-times.js
+     ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sharing.js)
  add_dependencies(rexx_node rexx_img)
- set(orx_node_files
-@@ -127,7 +136,9 @@ set(orx_node_files
+@@ -130,7 +139,9 @@ set(orx_node_files
      # directory
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex
      ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex
@@ -207,7 +209,7 @@ index 3f7d12a..16b66ee 100644
  add_custom_command(TARGET rexx_node POST_BUILD
      COMMAND ${CMAKE_COMMAND} -E copy ${orx_node_files} ${ORX_NODE_DIR}
      COMMAND ${CMAKE_COMMAND} -E remove_directory ${ORX_NODE_DIR}/parser
-@@ -178,8 +189,8 @@ get_target_property(orx_web_link rexx_exe LINK_OPTIONS)
+@@ -181,8 +192,8 @@ get_target_property(orx_web_link rexx_exe LINK_OPTIONS)
  list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
  # what the browser adds, linked whole after the libraries: the interactive
  # standard input and the output marks (web-stdin.cpp, which wraps read() and
@@ -218,7 +220,7 @@ index 3f7d12a..16b66ee 100644
  target_include_directories(rexx_web_extra PRIVATE ${build_api_dir} ${build_api_platform_dir} ${CMAKE_BINARY_DIR})
  target_compile_definitions(rexx_web_extra PRIVATE HAVE_CONFIG_H OPSYS_EMSCRIPTEN)
  target_compile_options(rexx_web_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${ORX_WASM_EH})
-@@ -188,15 +199,18 @@ target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
+@@ -191,15 +202,18 @@ target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
  # mainScriptUrlOrBlob: the pthreads must load rexx.js, not the worker script
  # that hosts the runtime
  set(orx_web_incoming "[ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob]")
@@ -239,7 +241,7 @@ index 3f7d12a..16b66ee 100644
      "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls@/usr/lib/ooRexx/socket.cls"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls@/usr/lib/ooRexx/streamsocket.cls"
-@@ -213,13 +227,15 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+@@ -216,13 +230,15 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/parser/parser@/usr/lib/ooRexx/parser"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex@/usr/lib/ooRexx/highlight.rex"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
