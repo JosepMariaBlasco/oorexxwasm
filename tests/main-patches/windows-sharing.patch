@@ -1,0 +1,208 @@
+diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
+index 147e7a5..3126988 100644
+--- a/cmake/wasm-emscripten.cmake
++++ b/cmake/wasm-emscripten.cmake
+@@ -107,11 +107,14 @@ target_compile_options(rexx_node_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${
+ target_link_libraries(rexx_node "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_node_extra>")
+ target_link_options(rexx_node PRIVATE ${orx_node_link} -sNODERAWFS=1 -sNODERAWSOCKETS=1 -sENVIRONMENT=node
+     "SHELL:--js-library ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-times.js"
++    "SHELL:--js-library ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sharing.js"
++    "SHELL:-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$orxNodeSharing"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-pre.js"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sockets-pre.js"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-realm.js"
+     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/wasm/js-bridge.js")
+-set_property(TARGET rexx_node APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-times.js)
++set_property(TARGET rexx_node APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-times.js
++    ${CMAKE_CURRENT_SOURCE_DIR}/common/platform/node/node-sharing.js)
+ add_dependencies(rexx_node rexx_img)
+ set(orx_node_files
+     ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img
+diff --git a/common/platform/hosted/SysWasmHost.hpp b/common/platform/hosted/SysWasmHost.hpp
+index 06ed22a..6d41600 100644
+--- a/common/platform/hosted/SysWasmHost.hpp
++++ b/common/platform/hosted/SysWasmHost.hpp
+@@ -112,6 +112,15 @@ int orxWasmFileHidden(const char *name) __attribute__((weak));
+  * or it does not fit (NULL: the name as it is written).
+  */
+ int orxWasmStoredName(const char *name, char *buf, int size) __attribute__((weak));
++/**
++ * open() with a sharing mode, for a host that has them (Windows): the file
++ * named, with the C library's open() flags and mode, and share one of
++ * SysFile.hpp's RX_SH_DENYRW, RX_SH_DENYWR, RX_SH_DENYRD, RX_SH_DENYNO
++ * (Windows' _SH_* values).  A descriptor of the C library's; -1 with errno
++ * set (a sharing violation is EACCES, as natively); -2 to use the C
++ * library's open() (NULL: always).  SysFile::open().
++ */
++int orxWasmOpen(const char *name, int flags, int mode, int share) __attribute__((weak));
+ // 1 if the names of the host's environment variables are case-insensitive
+ // (the environment then has them in upper case)
+ int orxWasmEnvironmentCaseless() __attribute__((weak));
+diff --git a/common/platform/node/node-sharing.js b/common/platform/node/node-sharing.js
+new file mode 100644
+index 0000000..0c73cc3
+--- /dev/null
++++ b/common/platform/node/node-sharing.js
+@@ -0,0 +1,61 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++// Sharing modes for the Node command line (the target rexx_node, which
++// reaches the host's files with NODERAWFS): a --js-library, included by
++// -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE.
++//
++// On a Windows host, orxWasmOpen() (interpreter/platform/node/
++// SysFileSystemNode.cpp) asks for a file that nobody else may open while it
++// is open, and that cannot be opened while it is open elsewhere (Windows'
++// _SH_DENYRW), by adding Module.orxNodeExclusive to the flags of an
++// ordinary open().  Emscripten passes those flags to Node through
++// NODEFS.flagsForNode(), which refuses a flag it does not know; here that
++// one becomes libuv's UV_FS_O_EXLOCK (uv/win.h, 0x10000000: no sharing),
++// which Node does not list in fs.constants but passes on in a number.  It
++// is a bit that no flag of Emscripten's C library uses.  Without this
++// library (another target), Module.orxNodeExclusive is not there and the
++// flag is never asked for.
++addToLibrary({
++  $orxNodeSharing__deps: ['$NODEFS'],
++  $orxNodeSharing__postset: 'orxNodeSharing();',
++  $orxNodeSharing: () => {
++    var flagsForNode = NODEFS.flagsForNode;
++    NODEFS.flagsForNode = (flags) => {
++      if (flags & 0x10000000) return flagsForNode(flags & ~0x10000000) | 0x10000000;
++      return flagsForNode(flags);
++    };
++    Module['orxNodeExclusive'] = 0x10000000;
++  },
++});
+diff --git a/common/platform/unix/SysFile.cpp b/common/platform/unix/SysFile.cpp
+index 45f6674..1f7d980 100644
+--- a/common/platform/unix/SysFile.cpp
++++ b/common/platform/unix/SysFile.cpp
+@@ -118,7 +118,8 @@ SysFile::SysFile()
+  *                   function.
+  * @param openMode   Open mode.  Same flag values as _sopen().
+  * @param shareMode  The sharing mode.
+- *                   (not used on Unix platforms.)
++ *                   (not used on Unix platforms; a WebAssembly build passes
++ *                   it to its host, which may keep it: orxWasmOpen())
+  *
+  * @return true if the file was opened successfully, false otherwise.
+  *
+@@ -132,6 +133,11 @@ bool SysFile::open(const char *name, int openFlags, int openMode, int shareMode)
+     flags = openFlags;           // save the initial flag values
+ 
+     // we must open this with the NOINHERIT flag added
++#if defined(ORX_WASM)
++    // a host may keep the sharing mode (SysWasmHost.hpp)
++    fileHandle = orxWasmOpen != NULL ? orxWasmOpen(name, openFlags, openMode, shareMode) : -2;
++    if (fileHandle == -2)
++#endif
+     fileHandle = ::open64(name, openFlags, (mode_t)openMode);
+     if ( fileHandle == -1 )
+     {
+diff --git a/common/platform/unix/SysFile.hpp b/common/platform/unix/SysFile.hpp
+index 658488d..218f6b3 100644
+--- a/common/platform/unix/SysFile.hpp
++++ b/common/platform/unix/SysFile.hpp
+@@ -59,10 +59,18 @@
+ #define RX_O_TRUNC        O_TRUNC
+ #define RX_O_APPEND       O_APPEND
+ // openMode flags
++#if defined(ORX_WASM)
++// a host may keep them (orxWasmOpen(), SysWasmHost.hpp): Windows' values
++#define RX_SH_DENYWR      0x20
++#define RX_SH_DENYRD      0x30
++#define RX_SH_DENYRW      0x10
++#define RX_SH_DENYNO      0x40
++#else
+ #define RX_SH_DENYWR      0
+ #define RX_SH_DENYRD      0
+ #define RX_SH_DENYRW      0
+ #define RX_SH_DENYNO      0
++#endif
+ // shareMode flags
+ #define RX_S_IWRITE       (S_IWUSR | S_IWGRP | S_IWOTH)
+ #define RX_S_IREAD        (S_IRUSR | S_IRGRP | S_IROTH)
+diff --git a/interpreter/platform/node/SysFileSystemNode.cpp b/interpreter/platform/node/SysFileSystemNode.cpp
+index b59798b..03e0a2a 100644
+--- a/interpreter/platform/node/SysFileSystemNode.cpp
++++ b/interpreter/platform/node/SysFileSystemNode.cpp
+@@ -13,10 +13,20 @@
+  * host's.
+  */
+ 
++#include <emscripten.h>
++#include <errno.h>
++#include <fcntl.h>
++#include "SysFile.hpp"
+ #include "SysFileSystemHosted.hpp"
+ #include "SysProcessNode.hpp"
+ #include "SysWasmHost.hpp"
+ 
++// the open() flag that has Node open a file unshared (node-sharing.js, a
++// --js-library of rexx_node), or 0 (other targets that link this file)
++EM_JS(int, orxNodeExclusiveFlag, (), {
++    return Module['orxNodeExclusive'] | 0;
++});
++
+ /**
+  * The host's file names (SysFileSystemHosted.hpp).
+  */
+@@ -32,3 +42,26 @@ extern "C" const char *orxWasmLineEnd(void)
+ {
+     return nodeWindowsHost() ? "\r\n" : NULL;
+ }
++
++/**
++ * A Windows host keeps one sharing mode, RX_SH_DENYRW (an OPEN without
++ * SHARED, SHAREREAD or SHAREWRITE): the file is opened unshared
++ * (node-sharing.js), so that it cannot be opened again while this one is
++ * open, and this open fails if it is open already.  libuv has no other
++ * sharing mode: the rest, and every other host, take the C library's open(),
++ * which shares.
++ */
++extern "C" int orxWasmOpen(const char *name, int flags, int mode, int share)
++{
++    int exclusive = share == RX_SH_DENYRW && nodeWindowsHost() ? orxNodeExclusiveFlag() : 0;
++    if (exclusive == 0)
++    {
++        return -2;
++    }
++    int fd = open(name, flags | exclusive, mode);
++    if (fd == -1 && errno == EBUSY)
++    {
++        errno = EACCES;         // a sharing violation, as natively
++    }
++    return fd;
++}
