@@ -83,5 +83,3 @@ sockets, flaky	samples/scclient	Windows (Node), CI: 'Bind failed: 2' / 'SockBind
 sockets, flaky	samples/scserver	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass
 sockets, flaky	samples/sfclient	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass
 sockets, flaky	samples/sfserver	Windows (Node), CI: 'Bind failed: 2' / 'SockBind failed: 2' once with the whole suite run in parallel (the four samples use the same port); alone they pass
-upstream	base/bif/CHARS	Node: TEST_CHARS_FIFO_KEEPS_DATA (test/trunk r13991, bug #2223) reads a FIFO: Emscripten's NODERAWFS (6.0.12) opens every file seekable (only a TTY not), so a FIFO is read with a position (pread) and Node gives ESPIPE: nothing is read
-upstream	base/bif/LINES	Node: TEST_LINES_FIFO_KEEPS_DATA (test/trunk r13991, bug #2223) reads a FIFO: Emscripten's NODERAWFS (6.0.12) opens every file seekable (only a TTY not), so a FIFO is read with a position (pread) and Node gives ESPIPE: nothing is read
