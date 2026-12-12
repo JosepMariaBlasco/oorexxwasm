@@ -7,7 +7,8 @@ the root of a main/trunk working copy.
 
 | File | What it changes |
 |---|---|
-| (none now) | `windows-attributes.patch` until r13992, `windows-sharing.patch` until r13982, `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952, `filespec-colon.patch` until r13954, `windows-filespec-drive.patch` until r13956, `windows-commands.patch` until r13959, `windows-temporary-path.patch` until r13964, `windows-names.patch` (and its main/trunk part `windows-names-trunk.patch`, and `control-comment.patch`, a control for `windows-native.yml`) until r13968 |
+| `node-streams.patch` | made on r13994 with the series: NODERAWFS opens a FIFO, a socket or a character device as seekable and reads it with a position (ESPIPE); `node-streams.js` marks those streams as not seekable |
+| (before) | `windows-attributes.patch` until r13992, `windows-sharing.patch` until r13982, `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952, `filespec-colon.patch` until r13954, `windows-filespec-drive.patch` until r13956, `windows-commands.patch` until r13959, `windows-temporary-path.patch` until r13964, `windows-names.patch` (and its main/trunk part `windows-names-trunk.patch`, and `control-comment.patch`, a control for `windows-native.yml`) until r13968 |
 
 A file stays here while it is being tried; it goes once the change is in
 trunk.
