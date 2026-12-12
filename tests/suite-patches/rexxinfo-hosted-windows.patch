@@ -1,0 +1,15 @@
+Index: ooRexx/base/class/RexxInfo.testGroup
+===================================================================
+--- ooRexx/base/class/RexxInfo.testGroup	(revision 13980)
++++ ooRexx/base/class/RexxInfo.testGroup	(working copy)
+@@ -182,8 +182,8 @@
+   -- executable's name may also be "rexx-oorexx" if update-alternatives is used
+   if .RexxInfo~platform~caselessStartsWith("Windows") then
+     self~assertSame("rexx.exe", .RexxInfo~executable~name, ".RexxInfo~executable '" .RexxInfo~executable "' name expected to be 'rexx.exe'")
+-  -- Node.js on Windows runs rexx.js through the launcher rexx.cmd
+-  else if .RexxInfo~platform == "NODE", .File~separator == "\" then
++  -- a hosted platform on Windows (NODE, JAVA) runs through the launcher rexx.cmd
++  else if .File~separator == "\" then
+     self~assertSame("rexx.cmd", .RexxInfo~executable~name, ".RexxInfo~executable '" .RexxInfo~executable "' name expected to be 'rexx.cmd'")
+   else
+     self~assertOneOrAnother("rexx", "rexx-oorexx", .RexxInfo~executable~name, ".RexxInfo~executable '" .RexxInfo~executable "' name expected to be 'rexx' or 'rexx-oorexx'")
