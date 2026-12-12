@@ -1,0 +1,14 @@
+Index: ooRexx/base/rexxutil/SysFileTree.testGroup
+===================================================================
+--- ooRexx/base/rexxutil/SysFileTree.testGroup	(revision 13991)
++++ ooRexx/base/rexxutil/SysFileTree.testGroup	(working copy)
+@@ -59,7 +59,8 @@
+ 
+ ::class SysFileTree.testGroup subclass ooTestCase public
+ 
+-::constant isWindows (.RexxInfo~platform~caselessStartsWith("Windows"))
++-- Windows, natively or as a host (NODE, JAVA on Windows): its file names say so
++::constant isWindows (.File~separator == "\")
+ ::constant isUnix (\self~isWindows)
+ -- to retrieve access attributes on Unix we need rxunixsys SysStat()
+ -- we load it here, silently failing when on Windows
