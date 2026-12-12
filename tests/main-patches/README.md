@@ -7,8 +7,7 @@ the root of a main/trunk working copy.
 
 | File | What it changes |
 |---|---|
-| `node-streams-prerun.patch` | made on r13995 with the series: `node-streams.js` wraps `FS.open` before `main()` (`addOnPreRun`), not in its `__postset`, whose order with NODERAWFS's is not fixed |
-| (before) | `node-streams.patch` until r13995, `windows-attributes.patch` until r13992, `windows-sharing.patch` until r13982, `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952, `filespec-colon.patch` until r13954, `windows-filespec-drive.patch` until r13956, `windows-commands.patch` until r13959, `windows-temporary-path.patch` until r13964, `windows-names.patch` (and its main/trunk part `windows-names-trunk.patch`, and `control-comment.patch`, a control for `windows-native.yml`) until r13968 |
+| (none now) | `node-streams-prerun.patch` until r13999, `node-streams.patch` until r13995, `windows-attributes.patch` until r13992, `windows-sharing.patch` until r13982, `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952, `filespec-colon.patch` until r13954, `windows-filespec-drive.patch` until r13956, `windows-commands.patch` until r13959, `windows-temporary-path.patch` until r13964, `windows-names.patch` (and its main/trunk part `windows-names-trunk.patch`, and `control-comment.patch`, a control for `windows-native.yml`) until r13968 |
 
 A file stays here while it is being tried; it goes once the change is in
 trunk.
