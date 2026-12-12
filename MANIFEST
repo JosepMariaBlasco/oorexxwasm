@@ -1,0 +1,7 @@
+ooRexx SVN trunk r13983
+Emscripten 6.0.12
+patch 0001-wasm-js-objects.patch 2a6d428f3253278aaae52d77fcba7f4c56d4fa68cc095072cc88d84b8385b4b5
+patch 0002-wasm-web-jdor.patch 0280bcf3604ac6bd4be6e83344af16d0176e573b83b45e88b40e3606c261af0d
+patch 0003-wasm-address-fetch.patch 57c270ea76ae101e220e6472bcd728fc0950cecf388109e67ca5a8835f680dac
+patch 0004-wasm-address-dom.patch 531395ba8402b3f7833536740664f6c96a6f6f8c9388bac3d12600e3040d8f76
+patch 0005-wasm-js-command-environments.patch 9b51f28042a6aea881dbb5c289555b11817918ffd5d77266468e2fec7de4abdb
