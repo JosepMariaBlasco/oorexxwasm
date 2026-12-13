@@ -46,8 +46,19 @@ sources in the `platform/emscripten` (Node and the browsers) and
   interpreter, not what it was compiled for: `NODE` under Node, `BROWSER` in
   a browser (a page or a worker) and `EMSCRIPTEN` anywhere else.  The same
   `rexx.wasm` serves them all, so it is asked at run time; whatever says it
-  is Node (Deno, Bun) is `NODE`.  `SysVersion()` still gives Emscripten's
-  name and version;
+  is Node (Deno, Bun) is `NODE`;
+* `SysVersion()` is the outermost system a program can reach: under Node,
+  what native ooRexx says on that machine (`Linux 6.8.0-...`,
+  `Windows 10.0.26100`), and `BROWSER` in a browser;
+* `wasmsystem.cls` (class `WasmSystem`, class methods only; native side
+  `rxwasmsys`, linked in) says what the build and the host are:
+  `toolchain` and `toolchainVersion` (`Emscripten`, `6.0.12`), `target`
+  (`wasm32-emscripten`), `runtime` and `runtimeVersion` (`V8` and its
+  version under Node), `host` (the first word of `PARSE SOURCE`) and
+  `hostVersion` (Node's).  In a browser `runtime` names the engine (`V8`,
+  `SpiderMonkey`, `JavaScriptCore`) and `runtimeVersion` and `hostVersion`
+  are the null string: no answer is both true and the same in every
+  browser;
 * no curses / orxncurses;
 * external commands: under Node run as host processes (`child_process`); in
   the browser they fail closed (RC 127);
@@ -63,8 +74,8 @@ sources in the `platform/emscripten` (Node and the browsers) and
 * static `rexx` (linked `--whole-archive`, so the `_rexx_init()` constructor
   that creates the interpreter locks is kept) and `rexxapi`;
 * extension packages embedded in the interpreter (no dlopen):
-  rxsock, rxregexp, rxmath (registered in the image), hostemu and rxunixsys
-  (registered on first request) — see `PackageManager::embeddedPackages`;
+  rxsock, rxregexp, rxmath (registered in the image), hostemu, rxunixsys
+  and rxwasmsys (registered on first request) — see `PackageManager::embeddedPackages`;
 * the interpreter runs on a pthread (`-sPROXY_TO_PTHREAD`), so the JS main
   thread stays free to start workers and deliver WebSocket events; a pool of
   4 workers is pre-started (`-sPTHREAD_POOL_SIZE=4`);

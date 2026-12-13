@@ -83,6 +83,19 @@ address system 'printf "a\nb\n"' with output stem o.; say 'stem='o.0 o.2
 EOF
 check "host files + environment" '^hola$' '^env=xyz$' -- \
   "QTEST_VAR=xyz $X -e 'call lineout \"$T/h.txt\",\"hola\"; call lineout \"$T/h.txt\"; say linein(\"$T/h.txt\"); say \"env=\"value(\"QTEST_VAR\",,\"ENVIRONMENT\")' && test -f '$T/h.txt'"
+# --- SysVersion() as native ooRexx on this machine; wasmsystem.cls, found
+# next to rexx.img as a native installation's classes are
+cat > "$T/wsys.rex" <<'EOF'
+say 'SysVersion='SysVersion()
+w = .WasmSystem
+say w~toolchain w~toolchainVersion w~target
+say w~runtime w~runtimeVersion
+say w~host w~hostVersion
+::requires 'wasmsystem.cls'
+EOF
+WSYS_OS=$(node -e 'const os = require("os"); console.log((os.type() === "Windows_NT" ? "Windows" : os.type()) + " " + os.release())')
+check "SysVersion and wasmsystem.cls" "^SysVersion=$WSYS_OS\$" '^Emscripten [0-9.]+ wasm32-emscripten$' \
+  "^V8 $(node -p process.versions.v8)\$" "^NODE $(node -p process.versions.node)\$" -- "$X wsys.rex"
 check "external commands: output, rc, ADDRESS WITH" '^hi$' '^rc=0$' '^rc=3$' '^stem=2 b$' -- "$X cmds.rex"
 check "host errno values (stream ERROR:2)" '^ERROR:2$' -- \
   "$X -e 'say stream(\"$T/no/such/dir/x\", \"c\", \"open read\")'"

@@ -88,6 +88,12 @@ check 'version' '^Open Object Rexx Version 5\.3\.0' '^Addressing mode: 32$' -- n
 # what runs the interpreter, not what it was compiled for
 check 'platform name' '^NODE NODE$' -- node ./rexx.js -e 'parse source name .; say name .RexxInfo~platform'
 
+# SysVersion() is what native ooRexx says on this machine; wasmsystem.cls
+# says what the build and the host are
+SYSV=$(node -e 'const os = require("os"); console.log((os.type() === "Windows_NT" ? "Windows" : os.type()) + " " + os.release())')
+V8V=$(node -p 'process.versions.v8'); NODEV=$(node -p 'process.versions.node')
+check 'SysVersion and wasmsystem.cls' "^SysVersion=$SYSV\$" '^Emscripten [0-9]+\.[0-9]+\.[0-9]+ wasm32-emscripten$' "^V8 $V8V\$" "^NODE $NODEV\$" '^new=93\.967$' -- node ./rexx.js -e 'p = .context~package~loadPackage("wasmsystem.cls"); w = .WasmSystem; say "SysVersion="SysVersion(); say w~toolchain w~toolchainVersion w~target; say w~runtime w~runtimeVersion; say w~host w~hostVersion; do; w~new; catch c = syntax; say "new="c~code; end'
+
 check 'core' '^1267650600228229401496703205376$' '^ananab$' -- node ./rexx.js -e 'numeric digits 50; say 2 ** 100; say "banana"~reverse'
 
 check 'RxSock primitive' '^5\.3\.0$' '^socket=[0-9]+$' '^close=0$' -- node ./rexx.js -e 'say SockVersion(); s=SockSocket("AF_INET","SOCK_STREAM","IPPROTO_TCP"); say "socket="s; say "close="SockClose(s)'

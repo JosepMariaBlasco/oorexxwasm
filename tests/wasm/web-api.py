@@ -79,6 +79,12 @@ CASES = [
   # what runs the interpreter (the image comes from a build under Node)
   ("platform name", 'parse source name .; say name .RexxInfo~platform', {},
    lambda r: r["out"] == "BROWSER BROWSER\n" and r["rc"] == 0),
+  # SysVersion() is BROWSER; wasmsystem.cls names the engine, and gives no
+  # version of it or of the browser
+  ("wasm system", 'say SysVersion(); w = .WasmSystem; say w~toolchain w~target; '
+     'say "["w~runtime"]["w~runtimeVersion"]"; say w~host"["w~hostVersion"]"; ::requires "wasmsystem.cls"', {},
+   lambda r: r["rc"] == 0 and r["out"] == "BROWSER\nEmscripten wasm32-emscripten\n[%s][]\nBROWSER[]\n" %
+     {"chromium": "V8", "firefox": "SpiderMonkey", "webkit": "JavaScriptCore"}[os.environ.get("ENGINE", "chromium")]),
   ("rc", 'exit 3', {}, lambda r: r["rc"] == 3),
   ("utf8", 'say "añø€"', {}, lambda r: r["out"] == "añø€\n"),
   ("stderr", 'call lineout "STDERR", "oops"', {}, lambda r: r["err"] == "oops\n"),
