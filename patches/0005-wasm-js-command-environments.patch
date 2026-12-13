@@ -92,7 +92,7 @@ index 45d60ac..b16599b 100644
  
      launch(opts, onSession) {
 diff --git a/wasm/web-js.cpp b/wasm/web-js.cpp
-index cde4475..a9c075a 100644
+index 54e0b75..2f38d86 100644
 --- a/wasm/web-js.cpp
 +++ b/wasm/web-js.cpp
 @@ -344,10 +344,28 @@ static void answered(SyncCall *sc)
@@ -124,7 +124,7 @@ index cde4475..a9c075a 100644
      // Under Node, the RexxAPI's sockets need an event loop that runs while
      // the main runtime thread waits for a synchronous handler: their own
      // thread's.  Starting it takes the main runtime thread, which is free
-@@ -1217,10 +1235,16 @@ static RexxObjectPtr result(RexxThreadContext *c, const std::string &reply)
+@@ -1218,10 +1236,16 @@ static RexxObjectPtr result(RexxThreadContext *c, const std::string &reply)
          RexxObjectPtr cond = toRexx(c, reply, pos);
          if (isHaltSyntax(c, cond))
          {
@@ -145,7 +145,7 @@ index cde4475..a9c075a 100644
              return c->Nil();
          }
          reraise(c, cond);
-@@ -1668,6 +1692,74 @@ RexxMethod0(RexxObjectPtr, js_await)
+@@ -1669,6 +1693,74 @@ RexxMethod0(RexxObjectPtr, js_await)
      return request(context, OP_AWAIT, s);
  }
  
@@ -220,7 +220,7 @@ index cde4475..a9c075a 100644
  // introspection: TYPEOF, CLASSNAME, PROPERTYNAMES, MAKEARRAY, SUPPLIER (its data), BYTESTRING,
  // INSTANCEOF(c), HASPROPERTY(n)
  static RexxObjectPtr info(RexxMethodContext *context, const char *what, RexxObjectPtr arg)
-@@ -2115,6 +2207,7 @@ static RexxMethodEntry jsMethods[] =
+@@ -2116,6 +2208,7 @@ static RexxMethodEntry jsMethods[] =
      REXX_METHOD(js_has, js_has),
      REXX_METHOD(js_info, js_info),
      REXX_METHOD(js_uninit, js_uninit),

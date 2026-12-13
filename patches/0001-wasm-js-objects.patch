@@ -162,9 +162,9 @@ Rexx has read it, even if JavaScript collects the proxy meanwhile.
  wasm/extra-packages.cpp                |   66 +
  wasm/js-bridge.js                      |  241 +++
  wasm/js-realm.js                       | 1044 ++++++++++++
- wasm/web-js.cpp                        | 2145 ++++++++++++++++++++++++
+ wasm/web-js.cpp                        | 2146 ++++++++++++++++++++++++
  wasm/web/js.cls                        |  797 +++++++++
- 9 files changed, 4566 insertions(+), 9 deletions(-)
+ 9 files changed, 4567 insertions(+), 9 deletions(-)
  create mode 100644 wasm/extra-packages.cpp
  create mode 100644 wasm/js-bridge.js
  create mode 100644 wasm/js-realm.js
@@ -2001,10 +2001,10 @@ index 0000000..d36ed50
 +})();
 diff --git a/wasm/web-js.cpp b/wasm/web-js.cpp
 new file mode 100644
-index 0000000..fdc311d
+index 0000000..737a504
 --- /dev/null
 +++ b/wasm/web-js.cpp
-@@ -0,0 +1,2145 @@
+@@ -0,0 +1,2146 @@
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
 +/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
@@ -2816,8 +2816,9 @@ index 0000000..fdc311d
 +static std::string strOf(RexxThreadContext *c, RexxObjectPtr v)
 +{
 +    if (v == NULLOBJECT) return "";
-+    CSTRING str = c->ObjectToStringValue(v);
-+    return str == NULL || c->CheckCondition() ? std::string() : std::string(str);
++    RexxStringObject str = c->ObjectToString(v);    // all its bytes, 00 included
++    return str == NULLOBJECT || c->CheckCondition() ? std::string() :
++        std::string(c->StringData(str), c->StringLength(str));
 +}
 +
 +// what SUPPLIER gives, as DO WITH INDEX k ITEM v OVER x sees it: the (index,

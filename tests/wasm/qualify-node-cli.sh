@@ -350,7 +350,7 @@ check "JavaScript objects: Rexx objects in JavaScript (RexxProxy)" '^29 passed, 
   "$X '$(cd "$(dirname "$0")" && pwd)/js-proxy.rex'"
 # --- errors both ways (RexxError's fields and cause, additional[3]) and text
 # (no U+FFFD: a string that is not UTF-8, or not well-formed, is an error)
-check "JavaScript objects: errors both ways, and text" '^103 passed, 0 failed$' '!^FAIL ' -- \
+check "JavaScript objects: errors both ways, and text" '^105 passed, 0 failed$' '!^FAIL ' -- \
   "$X '$(cd "$(dirname "$0")" && pwd)/js-errors.rex'"
 # --- booleans: .LogicalWrapper (logicalwrapper.cls) both ways across the bridge
 check "JavaScript objects: booleans both ways (.LogicalWrapper)" '^25 passed, 0 failed$' '!^FAIL ' -- \

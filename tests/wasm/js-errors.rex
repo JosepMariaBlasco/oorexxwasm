@@ -214,6 +214,9 @@ catch syntax
 end
 call check "a property name", condition("O")~additional[1]~pos("the name is not valid UTF-8") > 0
 call check ".js~bytes passes the bytes", F("b", "return b.constructor.name + ' ' + b[0]")~call(.nil, .js~bytes("ff"x)) == "Uint8Array 255"
+hexOf = F("b", "return b.length + ':' + Array.from(b).map(x => x.toString(16).padStart(2, '0')).join('')")
+call check ".js~bytes passes 00 bytes (first)", hexOf~call(.nil, .js~bytes("00616263"x)) == "4:00616263"
+call check ".js~bytes passes 00 bytes (inside, last)", hexOf~call(.nil, .js~bytes("610062ff00"x)) == "5:610062ff00"
 call check "a Rexx object's string may be any bytes (RexxProxy)", F("o", "return typeof o")~call(.nil, .Bytes~new) == "object"
 
 -- A JavaScript string comes to Rexx as UTF-8: it must be well-formed

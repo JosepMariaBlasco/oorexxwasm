@@ -393,7 +393,7 @@ CASES = [
      lambda r: r["out"] == "trapped the description\n2\n" and r["rc"] == 0),
   # errors both ways and text, in the worker's realm: the portable test
   ("js errors", open(f"{HERE}/js-errors.rex").read(), {"js": {"worker": True}},
-     lambda r: "103 passed, 0 failed" in r["out"] and r["rc"] == 0),
+     lambda r: "105 passed, 0 failed" in r["out"] and r["rc"] == 0),
   # booleans both ways (.LogicalWrapper), in the worker's realm: the portable test
   ("js booleans", open(f"{HERE}/js-booleans.rex").read(), {"js": {"worker": True}},
      lambda r: "25 passed, 0 failed" in r["out"] and r["rc"] == 0),
