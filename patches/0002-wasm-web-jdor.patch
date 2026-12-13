@@ -74,10 +74,10 @@ the HTML canvas, no Java involved.
  create mode 100644 wasm/web/polygon-clipping.umd.min.js
 
 diff --git a/cmake/wasm-emscripten.cmake b/cmake/wasm-emscripten.cmake
-index 1d191f9..7a538f7 100644
+index 7a5eb2d..b995959 100644
 --- a/cmake/wasm-emscripten.cmake
 +++ b/cmake/wasm-emscripten.cmake
-@@ -197,7 +197,7 @@ list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
+@@ -198,7 +198,7 @@ list(FILTER orx_web_link EXCLUDE REGEX "--preload-file|^-sENVIRONMENT=")
  # what the browser adds, linked whole after the libraries: the interactive
  # standard input and the output marks (web-stdin.cpp, which wraps read() and
  # write()), and the packages that are linked in
@@ -86,7 +86,7 @@ index 1d191f9..7a538f7 100644
  target_include_directories(rexx_web_extra PRIVATE ${build_api_dir} ${build_api_platform_dir} ${CMAKE_BINARY_DIR})
  target_compile_definitions(rexx_web_extra PRIVATE HAVE_CONFIG_H OPSYS_EMSCRIPTEN)
  target_compile_options(rexx_web_extra PRIVATE -UNDEBUG -std=gnu++11 -pthread ${ORX_WASM_EH})
-@@ -206,18 +206,20 @@ target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
+@@ -207,18 +207,20 @@ target_link_libraries(rexx_web "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexx_web_extra>")
  # mainScriptUrlOrBlob: the pthreads must load rexx.js, not the worker script
  # that hosts the runtime
  set(orx_web_incoming "[ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob]")
@@ -109,7 +109,7 @@ index 1d191f9..7a538f7 100644
      "SHELL:--preload-file ${ORX_IMAGE_OUTPUT_LOCATION}/rexx.img@/rexx.img"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/socket.cls@/usr/lib/ooRexx/socket.cls"
      "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/extensions/rxsock/streamsocket.cls@/usr/lib/ooRexx/streamsocket.cls"
-@@ -236,13 +238,17 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
+@@ -238,13 +240,17 @@ target_link_options(rexx_web PRIVATE ${orx_web_link}
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/highlight.rex@/usr/lib/ooRexx/highlight.rex"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/rexxcheck.rex@/usr/lib/ooRexx/rexxcheck.rex"
      "SHELL:--preload-file ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fencedcode.rex@/usr/lib/ooRexx/fencedcode.rex"
@@ -129,10 +129,10 @@ index 1d191f9..7a538f7 100644
          ${ORX_WEB_DIR})
  
 diff --git a/interpreter/package/PackageManager.cpp b/interpreter/package/PackageManager.cpp
-index 641d1fd..d9ee92a 100644
+index 5212385..0a74bef 100644
 --- a/interpreter/package/PackageManager.cpp
 +++ b/interpreter/package/PackageManager.cpp
-@@ -102,8 +102,8 @@ const PackageManager::EmbeddedPackage PackageManager::embeddedPackages[] =
+@@ -104,8 +104,8 @@ const PackageManager::EmbeddedPackage PackageManager::embeddedPackages[] =
  };
  
  // More packages a particular WASM build links in (wasm/extra-packages.cpp:

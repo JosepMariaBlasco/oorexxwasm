@@ -162,8 +162,8 @@ jobs:
           #   PATTERN  only the groups whose path matches (grep -E)
           # A queue per directory, JOBS queues at a time: tests write files
           # next to themselves.  The Windows SysFileTree group joins the queue
-          # of rexxutil/, whose SysFileTree group runs the same tests, one of
-          # them on a file of the current directory.  The groups of $SERIAL
+          # of rexxutil/: one test of each SysFileTree group works on a file
+          # of the current directory.  The groups of $SERIAL
           # share state through rxapi: they run last, one after another.
           set -u
           REXX=${1:?}; SUITE=${2:?}; OUT=${3:?}; JOBS=${4:-2}; TMO=${5:-300}; PAT=${6:-.}
