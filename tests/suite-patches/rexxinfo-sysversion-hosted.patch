@@ -1,0 +1,21 @@
+Index: ooRexx/base/class/RexxInfo.testGroup
+===================================================================
+--- ooRexx/base/class/RexxInfo.testGroup	(revision 14004)
++++ ooRexx/base/class/RexxInfo.testGroup	(working copy)
+@@ -141,11 +141,13 @@
+   -- on Windows, .RexxInfo~platform returns "WindowsNT", but SysVersion returns "Windows .."
+   parse value SysVersion() with platform .
+   self~assertTrue(platform~length > 0, "SysVersion() should return a non-null string")
+-  if platform~caselessStartsWith("Windows") then
+-    self~assertTrue(.RexxInfo~platform~caselessStartsWith(platform), ".RexxInfo~platform should match SysVersion() first token")
+   -- a hosted interpreter (Node.js, a browser, a JVM) names its host, which
+   -- is not the operating system that SysVersion() is about
+-  else if \.ooRexxUnit.isHosted then
++  if .ooRexxUnit.isHosted then
++    nop
++  else if platform~caselessStartsWith("Windows") then
++    self~assertTrue(.RexxInfo~platform~caselessStartsWith(platform), ".RexxInfo~platform should match SysVersion() first token")
++  else
+     self~assertEquals(platform~upper, .RexxInfo~platform~upper, ".RexxInfo~platform should be equal to SysVersion() first token")
+ 
+ ::method test_rexxInfo_architecture

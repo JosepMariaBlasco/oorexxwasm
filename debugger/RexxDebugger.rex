@@ -242,7 +242,7 @@ if \uiloaded & SysVersion()~translate~pos("WINDOWS") = 1 then do
   end  
 end
 -- ooRexx/WASM (browser): a front end in the page, RexxDebuggerWebUI.rex, next to this file
-if \uiloaded & SysVersion()~translate~pos("EMSCRIPTEN") = 1 then do
+if \uiloaded & .RexxInfo~platform = "BROWSER" then do
   webui = FILESPEC('L', .context~package~name)'RexxDebuggerWebUI.rex'
   if .File~new(webui)~canread then do; call (webui); uiloaded = .true; end
 end

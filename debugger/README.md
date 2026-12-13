@@ -19,8 +19,9 @@ Dom Wise's [ooRexx debugger](https://sourceforge.net/p/oorexxdebugger/) (MIT,
 
 - `RexxDebugger.rex`: the debugger's core, vendored from its git repository
   (`git.code.sf.net/p/oorexxdebugger/code`) at v1.45 (d51f1ee), with one
-  addition in `findandloadui` (marked "ooRexx/WASM"): under Emscripten it
-  loads `RexxDebuggerWebUI.rex` from its own directory.
+  addition in `findandloadui` (marked "ooRexx/WASM"): in a browser
+  (`.RexxInfo~platform` is `BROWSER`) it loads `RexxDebuggerWebUI.rex` from
+  its own directory.
 - `RexxDebuggerWebUI.rex`: the web front end, class `DebuggerUI` (as the
   debugger's ooDialog and Swing ones). It draws through a JavaScript object
   of the page, `window.orxDebugger`, whose interface is described at the top
