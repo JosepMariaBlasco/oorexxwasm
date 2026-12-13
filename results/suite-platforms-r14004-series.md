@@ -21,24 +21,34 @@ directory).
 
 | | groups | passing | tests | failures | errors |
 |---|---:|---:|---:|---:|---:|
-| native (same series) | 448 | 446 | 26,662 | 2 | 0 |
-| Node | 448 | 428 | 25,989 | 2 | 18 |
+| native (same series) | 448 | 448 | 26,662 | 0 | 0 |
+| Node | 448 | 430 | 25,989 | 0 | 18 |
 | Chromium | 448 | 374 | 25,981 | 192 | 225 |
 | Firefox | 448 | 374 | 25,981 | 192 | 225 |
 | WebKit | 448 | 374 | 25,981 | 189 | 225 |
-| Windows (Node) | 448 | 426 | 25,989 | 4 | 19 |
+| Windows (Node) | 448 | 428 | 25,989 | 3 | 19 |
 
 Compared group by group with the run on r13999 (`tests/suite-check.py`):
 no regressions on any platform.
 
 - Windows (Node): `rexxutil/SysFileTree` passes (r14000); `SysSleep`
-  passed this time (`flaky`). Left: `CHAROUT`, `LINEOUT` (native too),
-  `class/File` 2 (`TEST_FILE_TIMESTAMPS`,
+  passed this time (`flaky`). Left: `class/File` 2 (3 in run 49101377326, the `flaky` `*_FRACTIONS`) (`TEST_FILE_TIMESTAMPS`,
   `TEST_ISCASESENSITIVE_FSUTIL_WINDOWS_ONLY`), DateTime's
   `TEST_SETSTARTOFWEEK` (an error), ooSockets (not built, 18 groups).
 - Every WebAssembly platform: `Revocation` is one more ooSockets group, not
   built (one error).
 - Firefox: `class/File`'s `flaky` `*_FRACTIONS`, 4 this time (3 before).
+
+Native, Node and Windows were run again in run 49101377326 (branch
+`stdout-pipe`, now in main): `tests/run-suite.sh` gives each group's
+standard output a pipe instead of the log file. `CHAROUT`'s
+`test_stdout_start` and `LINEOUT`'s `test_line_transient` position the
+standard output and expect 93.958 (a transient stream); with the log file
+as standard output positioning is valid, and they failed on every platform
+that runs `run-suite.sh`, native included. Now they pass there; no
+regressions. Their CSVs are from that run. (The browsers do not use
+`run-suite.sh`; their `CHAROUT` and `LINEOUT` fail for causes of their own,
+in `known.tsv`.)
 
 The CSVs are the run's artifacts as they came. Every group that does not
 pass has its cause in `tests/suite-browser/known.tsv`.

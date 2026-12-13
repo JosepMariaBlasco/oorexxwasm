@@ -171,12 +171,12 @@ GitHub Actions; native is the same patched tree):
 
 | | groups passing |
 |---|---:|
-| native (same series) | 446 |
-| Node | 428 |
+| native (same series) | 448 |
+| Node | 430 |
 | Chromium | 374 |
 | Firefox | 374 |
 | WebKit | 374 |
-| Windows (Node) | 426 |
+| Windows (Node) | 428 |
 
 Every difference with native has a known cause (mostly: no processes in the
 browser, and test/trunk r13515 and later run many tests as child processes;
