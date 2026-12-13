@@ -25,7 +25,9 @@ window.runGroup = async (dir, name, timeoutMs, startMs) => {
   const f = {};
   for (const [k, v] of Object.entries(files)) f[k] = v.slice();
   const run = rexx.run({
-    args: ['testOORexx.rex', '-R', dir, '-f', name, '-U'], files: f, cwd: '/suite',
+    // the group file itself: testOORexx.rex -R dir -f name also runs a group
+    // of the same name below dir (SysFileTree, samples)
+    args: [dir + '/' + name + '.testGroup'], files: f, cwd: '/suite',
     env: { PATH: '/suite:/suite/framework:/' }, stdin: '',
     onOut: (t) => { out += t; }, onErr: (t) => { err += t; },
   });

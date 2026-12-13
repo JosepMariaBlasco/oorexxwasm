@@ -9,7 +9,9 @@
 #   $ORX_WASM_WORK/build-native/bin/rexx (a relative path is made absolute:
 #   the groups run from the suite's directory)
 #   PATTERN : optional grep -E filter on the group path
-#   $SUITE_OPTIONS: extra testOORexx options (e.g. -S: each test case as it starts)
+#   $SUITE_OPTIONS: extra testOORexx options (e.g. -S: each test case as it starts);
+#   with them each group runs through testOORexx.rex -R DIR -f NAME, which also
+#   runs a namesake group below DIR; without them, the group file itself
 # Needs the suite checked out in $SUITE (default $ORX_WASM_WORK/oorexx-test).
 # Groups that share system-wide state through rxapi (the macrospace) run one
 # after another at the end, never alongside each other: $SERIAL.
@@ -58,7 +60,12 @@ one() {
       done > "$log.bt" ) &
     bt=$!
   fi
-  timeout -k 10 "$TMO" env PATH="$TESTPATH" $RUNNER "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} 2>&1 < /dev/null | cat > "$log"
+  # the group file itself, with the framework in PATH: testOORexx.rex's -R DIR
+  # -f NAME also runs a group of the same name below DIR (SysFileTree,
+  # samples); only $SUITE_OPTIONS, which are testOORexx's, need that way
+  if [ -n "${SUITE_OPTIONS:-}" ]; then set -- testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U $SUITE_OPTIONS
+  else set -- "$g"; fi
+  timeout -k 10 "$TMO" env PATH="$TESTPATH" $RUNNER "$REXX" "$@" 2>&1 < /dev/null | cat > "$log"
   # stdout a pipe, not the log file: a terminal's or a pipe's stream is
   # transient, as CHAROUT's test_stdout_start and LINEOUT's
   # test_line_transient expect (positioning a file is valid)

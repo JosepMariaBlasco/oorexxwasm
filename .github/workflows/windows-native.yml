@@ -185,8 +185,12 @@ jobs:
             g=$1; log="$OUT/logs/${g//\//_}.log"; t0=$(date +%s)
             # stdin empty: some tests depend on what it is, and a command that
             # a test runs must not read the list of groups (cmd.exe does)
-            "$TOOLS/timeout" -k 10 "$TMO" "$TOOLS/env" PATH="$TESTPATH" "$REXX" testOORexx.rex \
-              -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} > "$log" 2>&1 < /dev/null
+            # the group file itself, with the framework in PATH: testOORexx.rex's
+            # -R DIR -f NAME also runs a group of the same name below DIR
+            # (SysFileTree, samples); only $SUITE_OPTIONS (testOORexx's) need it
+            if [ -n "${SUITE_OPTIONS:-}" ]; then set -- testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U $SUITE_OPTIONS
+            else set -- "$g"; fi
+            "$TOOLS/timeout" -k 10 "$TMO" "$TOOLS/env" PATH="$TESTPATH" "$REXX" "$@" > "$log" 2>&1 < /dev/null
             rc=$?; t1=$(date +%s)
             ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
             asr=$(grep -m1 '^Assertions:' "$log" | awk '{print $2}')
