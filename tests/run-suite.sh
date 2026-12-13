@@ -58,8 +58,11 @@ one() {
       done > "$log.bt" ) &
     bt=$!
   fi
-  timeout -k 10 "$TMO" env PATH="$TESTPATH" $RUNNER "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} > "$log" 2>&1 < /dev/null
-  rc=$?; t1=$(date +%s)
+  timeout -k 10 "$TMO" env PATH="$TESTPATH" $RUNNER "$REXX" testOORexx.rex -R "$(dirname "$g")" -f "$(basename "$g" .testGroup)" -U ${SUITE_OPTIONS:-} 2>&1 < /dev/null | cat > "$log"
+  # stdout a pipe, not the log file: a terminal's or a pipe's stream is
+  # transient, as CHAROUT's test_stdout_start and LINEOUT's
+  # test_line_transient expect (positioning a file is valid)
+  rc=${PIPESTATUS[0]}; t1=$(date +%s)
   if [ -n "${bt:-}" ]; then kill "$bt" 2>/dev/null; wait "$bt" 2>/dev/null; bt=; fi
   ran=$(grep -m1 '^Tests ran:' "$log" | awk '{print $3}')
   asr=$(grep -m1 '^Assertions:' "$log" | awk '{print $2}')
