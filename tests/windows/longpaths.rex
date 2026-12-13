@@ -29,6 +29,14 @@ do i = 1 to min(f.0, 4)
   say "  " i length(f.i) left(f.i, 60) "..." right(f.i, 30)
 end
 if f.0 > 4 then say "   ..." f.0 length(f.[f.0]) right(f.[f.0], 30)
+-- each directory listed alone, around 260 characters
+do n = 2 to 6
+  rc = SysFileTree(dirs[n] || "*", "h.", "B")
+  l = .File~new(dirs[n])~list
+  say "level" n "length" length(dirs[n]) "SysFileTree rc" rc "lines" h.0 " .File~list" (l~isNil)~?(".nil", l~items)
+  rc = SysFileTree(substr(dirs[n], 5) || "*", "h.", "B")
+  say "        without \\?\ SysFileTree rc" rc "lines" h.0
+end
 -- without the prefix
 plain = substr(root, 5)
 rc = SysFileTree(plain || dir, "g.", "so")
