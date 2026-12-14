@@ -9,15 +9,25 @@ signal on syntax
 failures = 0
 base = .File~new(.File~temporaryPath, "orx-case-" || random(1, 99999))~absolutePath
 call SysMkDir base
+here = directory()
+say "-- temporaryPath" .File~temporaryPath", base" base", exists" SysIsFileDirectory(base)
 
 -- a directory as Windows makes it: not case-sensitive
 call check .File~new(base)~isCaseSensitive, 0, "empty directory (fsutil's message)"
 call write base"\name.txt", "x"
+call see base
+say "-- name.txt exists" SysFileExists(base"\name.txt") .File~new(base"\name.txt")~exists
 call check .File~new(base)~isCaseSensitive, 0, "directory with name.txt (NAME.TXT found)"
 call check .File~new(base"\name.txt")~isCaseSensitive, 0, "name.txt"
 call check .File~new(base"\none\deeper")~isCaseSensitive, 0, "a name that does not exist (its directory)"
 call check SysFileCopy(base"\name.txt", base"\NAME.TXT") \= 0, 1, "SysFileCopy name.txt NAME.TXT refused (the same file)"
 call check SysFileCopy(base"\name.txt", base"\copy.txt"), 0, "SysFileCopy name.txt copy.txt"
+call directory base
+call check SysFileCopy("name.txt", "copy2.txt"), 0, "SysFileCopy name.txt copy2.txt (in the directory)"
+'copy /y name.txt copy3.txt > nul'
+say "-- cmd copy rc" rc
+call directory here
+call see base
 call check SysFileCopy(base"\name.txt", base"\copy.txt"), 0, "SysFileCopy over another file"
 'mklink /H "'base'\hard.txt" "'base'\name.txt" > nul'
 if rc = 0 then
@@ -33,8 +43,10 @@ if rc \= 0 then do
   say "-- fsutil setCaseSensitiveInfo failed, rc" rc "(nothing more to check)"
   signal done
 end
+call see sens
 call check .File~new(sens)~isCaseSensitive, 1, "empty case-sensitive directory (fsutil's message)"
 call write sens"\x.txt", "x"
+call see sens
 call check .File~new(sens)~isCaseSensitive, 1, "case-sensitive directory with x.txt (X.TXT not there)"
 call check .File~new(sens"\x.txt")~isCaseSensitive, 1, "x.txt in it"
 call write sens"\a.txt", "lower"
@@ -53,6 +65,11 @@ done:
 'rmdir /s /q "'base'"'
 say failures "failures"
 exit failures > 0
+
+see: procedure expose here
+  use arg dir
+  'node "'here'\case-sensitive.js" "'dir'"'
+  return
 
 check: procedure expose failures
   use arg got, expected, what
