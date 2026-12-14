@@ -2,7 +2,7 @@ Index: interpreter/platform/unix/SysRexxUtil.cpp
 ===================================================================
 --- interpreter/platform/unix/SysRexxUtil.cpp	(revision 14039)
 +++ interpreter/platform/unix/SysRexxUtil.cpp	(working copy)
-@@ -722,6 +722,25 @@
+@@ -722,6 +722,32 @@
   */
  void TreeFinder::fixupFilePath()
  {
@@ -18,6 +18,13 @@ Index: interpreter/platform/unix/SysRexxUtil.cpp
 +        fullPath = filePath;
 +        if (SysFileSystem::canonicalizeName(fullPath))
 +        {
++            // canonicalizeName() gives the drive in upper case
++            // (as qualify() does); _fullpath() keeps it as written
++            if (filePath.at(0) != '\0' && filePath.at(1) == ':' &&
++                toupper((unsigned char)filePath.at(0)) == fullPath.at(0))
++            {
++                fullPath.at(0) = filePath.at(0);
++            }
 +            filePath = fullPath;
 +        }
 +        filePath.addFinalPathDelimiter();
