@@ -7,7 +7,7 @@
    expected, what came. */
 signal on syntax
 failures = 0
-base = .File~new(.File~temporaryPath, "orx-case-" || random(1, 99999))~absolutePath
+base = .File~new("orx-case-" || random(1, 99999), .File~temporaryPath)~absolutePath
 call SysMkDir base
 here = directory()
 say "-- temporaryPath" .File~temporaryPath", base" base", exists" SysIsFileDirectory(base)

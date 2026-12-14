@@ -12,7 +12,9 @@ try {
     catch (e) { console.log('   node: lstat', other, e.code); }
   }
 } catch (e) { console.log('   node: readdir', e.code); }
-try {
-  const out = cp.execFileSync('fsutil.exe', ['file', 'queryCaseSensitiveInfo', path.win32.resolve(dir)], {encoding: 'utf8'});
-  console.log('   node: fsutil', JSON.stringify(out.trim()));
-} catch (e) { console.log('   node: fsutil failed', e.status, JSON.stringify(String(e.stdout || '').trim())); }
+for (const d of [path.win32.resolve(dir), path.win32.resolve(process.env.SystemRoot || 'C:/Windows')]) {
+  try {
+    const out = cp.execFileSync('fsutil.exe', ['file', 'queryCaseSensitiveInfo', d], {encoding: 'utf8'});
+    console.log('   node: fsutil', JSON.stringify(d), JSON.stringify(out.trim()));
+  } catch (e) { console.log('   node: fsutil failed', JSON.stringify(d), e.status, JSON.stringify(String(e.stdout || '').trim())); }
+}
