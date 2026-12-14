@@ -168,7 +168,7 @@ Index: interpreter/platform/node/SysFileSystemNode.cpp
 ===================================================================
 --- interpreter/platform/node/SysFileSystemNode.cpp	(revision 14056)
 +++ interpreter/platform/node/SysFileSystemNode.cpp	(working copy)
-@@ -179,7 +179,151 @@
+@@ -179,7 +179,149 @@
      return wasmFileAttributes(name) == attributes ? 1 : 0;
  }
  
@@ -235,19 +235,17 @@ Index: interpreter/platform/node/SysFileSystemNode.cpp
 +        var reference = globalThis.orxCaseReference;
 +        if (reference === undefined)
 +        {
-+            // the Windows directory (where SystemRoot does not reach: C:)
++            // the Windows directory (the interpreter's process.env may not
++            // have SystemRoot: then C:'s)
 +            var windows = path.resolve(process.env.SystemRoot || process.env.windir || 'C:/Windows');
 +            reference = globalThis.orxCaseReference = fs.statSync(windows).isDirectory() ? query(windows) : null;
-+            if (process.env.ORX_CASE_DEBUG) console.error('orxCase reference', JSON.stringify({SystemRoot: process.env.SystemRoot, windir: process.env.windir, windows: windows, reference: reference}));
 +        }
 +        var message = query(dir);
-+        if (process.env.ORX_CASE_DEBUG) console.error('orxCase', JSON.stringify({dir: dir, reference: reference, message: message}));
 +        if (reference === null || message === null) return -1;
 +        return message === reference ? 0 : 1;
 +    }
 +    catch (e)
 +    {
-+        if (process.env.ORX_CASE_DEBUG) console.error('orxCase failed', String(e && e.stack || e));
 +        return -1;
 +    }
 +});

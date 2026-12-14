@@ -44,9 +44,6 @@ if rc \= 0 then do
   signal done
 end
 call see sens
-call value "ORX_CASE_DEBUG", 1, "ENVIRONMENT"
-'rexx "'here'\case-sensitive-one.rex"' sens
-call value "ORX_CASE_DEBUG", "", "ENVIRONMENT"
 call check .File~new(sens)~isCaseSensitive, 1, "empty case-sensitive directory (fsutil's message)"
 call write sens"\x.txt", "x"
 call see sens
