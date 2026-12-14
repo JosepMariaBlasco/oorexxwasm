@@ -44,6 +44,9 @@ if rc \= 0 then do
   signal done
 end
 call see sens
+call value "ORX_CASE_DEBUG", 1, "ENVIRONMENT"
+'rexx "'here'\case-sensitive-one.rex"' sens
+call value "ORX_CASE_DEBUG", "", "ENVIRONMENT"
 call check .File~new(sens)~isCaseSensitive, 1, "empty case-sensitive directory (fsutil's message)"
 call write sens"\x.txt", "x"
 call see sens
@@ -53,7 +56,7 @@ call write sens"\a.txt", "lower"
 call write sens"\A.TXT", "upper"
 call check .File~new(sens)~isCaseSensitive, 1, "case-sensitive directory with a.txt and A.TXT"
 call check SysFileTree(sens"\*.TXT", "found.", "FO"), 0, "SysFileTree *.TXT"
-call check found.0, 1, "SysFileTree *.TXT finds A.TXT only"
+call check found.0, 2, "SysFileTree *.TXT finds a.txt and A.TXT (a pattern matches without case, as FindFirstFile)"
 call check SysFileCopy(sens"\a.txt", sens"\A.TXT"), 0, "SysFileCopy a.txt A.TXT (two files)"
 call check charin(sens"\A.TXT", 1, 5), "lower", "A.TXT has a.txt's content"
 call stream sens"\A.TXT", "c", "close"

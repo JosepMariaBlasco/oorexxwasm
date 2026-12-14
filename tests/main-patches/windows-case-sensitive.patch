@@ -54,6 +54,94 @@ Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
   * A drive letter, "C:": a name that has one is not searched for (C:file is
   * relative to that drive's directory).
   */
+@@ -365,8 +375,12 @@
+ 
+ /**
+  * The name of an entry of a directory as the directory lists it: the one
+- * whose name is name in any case (NTFS is case-insensitive), or, when none
+- * is, the host's (an 8.3 name, orxWasmStoredName()).
++ * whose name is name as it is written, or else the one whose name is name
++ * in another case, if name as it is written exists (NTFS is
++ * case-insensitive; a directory made case-sensitive, fsutil file
++ * setCaseSensitiveInfo, is not: there A.TXT is not a.txt, as natively,
++ * where GetLongPathName() fails for it); or, when none is, the host's (an
++ * 8.3 name, orxWasmStoredName()).
+  *
+  * @param directory The directory, with backslashes (a root ends with one).
+  * @param name      The entry's name, as it is written.
+@@ -377,6 +391,17 @@
+  */
+ static bool storedEntry(const char *directory, const char *name, size_t length, FileNameBuffer &stored)
+ {
++    // the name in the directory, as it is written
++    FileNameBuffer full;
++    full = directory;
++    if (*directory != '\0' && !full.endsWith('\\'))
++    {
++        full += '\\';
++    }
++    FileNameBuffer last;
++    last.set(name, length);
++    full += last;
++
+     // the platform's code opens a directory by a name with forward slashes
+     FileNameBuffer open;
+     open = *directory == '\0' ? "." : directory;
+@@ -385,33 +410,39 @@
+     if (handle != NULL)
+     {
+         struct dirent *entry;
+-        bool found = false;
+-        while (!found && (entry = readdir(handle)) != NULL)
++        bool exact = false;
++        bool caseless = false;
++        FileNameBuffer other;
++        while (!exact && (entry = readdir(handle)) != NULL)
+         {
+-            found = strlen(entry->d_name) == length && strncasecmp(entry->d_name, name, length) == 0;
+-            if (found)
++            if (strlen(entry->d_name) == length)
+             {
+-                stored = entry->d_name;
++                if (strncmp(entry->d_name, name, length) == 0)
++                {
++                    exact = true;
++                }
++                else if (!caseless && strncasecmp(entry->d_name, name, length) == 0)
++                {
++                    caseless = true;
++                    other = entry->d_name;
++                }
+             }
+         }
+         closedir(handle);
+-        if (found)
++        if (exact)
+         {
++            stored = last;
+             return true;
+         }
++        if (caseless && SysFileSystem::exists(full))
++        {
++            stored = other;
++            return true;
++        }
+     }
+ 
+     // not listed as written: a name that exists all the same is one the file
+     // system stores under another name, which the host may know
+-    FileNameBuffer full;
+-    full = directory;
+-    if (*directory != '\0' && !full.endsWith('\\'))
+-    {
+-        full += '\\';
+-    }
+-    FileNameBuffer last;
+-    last.set(name, length);
+-    full += last;
+     char buffer[256];
+     if (orxWasmStoredName != NULL && SysFileSystem::exists(full) &&
+         orxWasmStoredName(full, buffer, sizeof(buffer)) == 1)
 Index: interpreter/platform/unix/SysFileSystem.cpp
 ===================================================================
 --- interpreter/platform/unix/SysFileSystem.cpp	(revision 14056)
@@ -80,7 +168,7 @@ Index: interpreter/platform/node/SysFileSystemNode.cpp
 ===================================================================
 --- interpreter/platform/node/SysFileSystemNode.cpp	(revision 14056)
 +++ interpreter/platform/node/SysFileSystemNode.cpp	(working copy)
-@@ -179,7 +179,147 @@
+@@ -179,7 +179,149 @@
      return wasmFileAttributes(name) == attributes ? 1 : 0;
  }
  
@@ -151,11 +239,13 @@ Index: interpreter/platform/node/SysFileSystemNode.cpp
 +            reference = globalThis.orxCaseReference = windows ? query(path.resolve(windows)) : null;
 +        }
 +        var message = query(dir);
++        if (process.env.ORX_CASE_DEBUG) console.error('orxCase', JSON.stringify({dir: dir, reference: reference, message: message}));
 +        if (reference === null || message === null) return -1;
 +        return message === reference ? 0 : 1;
 +    }
 +    catch (e)
 +    {
++        if (process.env.ORX_CASE_DEBUG) console.error('orxCase failed', String(e && e.stack || e));
 +        return -1;
 +    }
 +});
