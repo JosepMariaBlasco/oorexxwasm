@@ -7,7 +7,7 @@ the root of a main/trunk working copy.
 
 | File | What it changes |
 |---|---|
-| (none) | |
+| `pre1970-microseconds.patch` | `common/platform/node/node-times.js`: a time before 1970 set to the microsecond under Node (200 ns away from zero; on a Windows host always added) |
 | (before) | `windows-pre1970-times.patch` until r14052, `sysfiletree-host-dirs.patch` until r14045, `startofweek-r14039.patch` until the base r14039, `datetime-locale-windows-host.patch` (ours, 13/12, taken by its author as r14036/r14039), `wasmsystem.patch` until r14009/r14010, `windows-host-names.patch` until r14000, `node-streams-prerun.patch` until r13999, `node-streams.patch` until r13995, `windows-attributes.patch` until r13992, `windows-sharing.patch` until r13982, `windows-host-unc-roots.patch` until trunk r13933, `node-file-times.patch` until r13937, `windows-trailing-names.patch` until r13942, `windows-device-names.patch` until r13948, `windows-tilde.patch` until r13952, `filespec-colon.patch` until r13954, `windows-filespec-drive.patch` until r13956, `windows-commands.patch` until r13959, `windows-temporary-path.patch` until r13964, `windows-names.patch` (and its main/trunk part `windows-names-trunk.patch`, and `control-comment.patch`, a control for `windows-native.yml`) until r13968 |
 
 A file stays here while it is being tried; it goes once the change is in
