@@ -1,0 +1,86 @@
+Index: interpreter/RexxClasses/CoreClasses.orx
+===================================================================
+--- interpreter/RexxClasses/CoreClasses.orx	(revision 14032)
++++ interpreter/RexxClasses/CoreClasses.orx	(revision 14039)
+@@ -3127,47 +3127,47 @@
+ 
+   parse upper source os .
+ 
+-  if os = 'WINDOWSNT'
+-  then do
+-  -- Windows locale first day of week is stored (0 indexed) in registry
+-  -- at HKEY_CURRENT_USER\Control Panel\International\iFirstDayOfWeek
++  select
++     when os = 'WINDOWSNT' | ((os = 'NODE' | os = 'JAVA') & .File~separator == '\')
++        then do
++        -- fetch locale data from Registry at HKEY_CURRENT_USER\Control Panel\International\iFirstDayOfWeek
++        -- REG query returns - "    iFirstDayOfWeek    REG_SZ    0"
++           out = .array~new
++           address system 'reg query "HKCU\Control Panel\International" /v iFirstDayOfWeek' -
++                   with output using (out) error using (.array~new)
++           if rc = 0 then do line over out
++              if line~word(1)~caselessEquals('iFirstDayOfWeek')
++              then do
++                 win_day = line~word(line~words)
++                 if win_day~datatype('W'), win_day >= 0, win_day <= 6
++                 then RETURN win_day + 1     -- Windows 0 indexes this    -->|
++              end
++           end
+ 
+-     if   \.WindowsRegistry~isA(.Class) then call 'winsystm.cls'
++           RETURN self~class~weekstarts['DEFAULT'] -- default to ISO or other default set if we cant get one
++        end
++     when os = 'BROWSER' then RETURN self~class~weekstarts['DEFAULT']
+ 
+-     reg = .WindowsRegistry~new
+-     key = reg~open(reg~current_user, 'Control Panel\International', 'READ')
+-     if key \= 0 then do
+-     -- val is a stem with entries "DATA" and "TYPE"
+-        val = reg~getValue(key, 'iFirstDayOfWeek')
+-        reg~close(key)
+-        if val \== .nil, val['DATA']~datatype('W')
+-        then win_day = val['DATA']
+-        if win_day >= 0, win_day <=6
+-        then RETURN win_day + 1        -- Windows 0 indexes this    -->|
+-     end
++     otherwise
++        out = .array~new
++        if os = 'DARWIN'  -- MacOS
++        then cmd = 'osascript -l JavaScript -e "ObjC.import(''Foundation''); $.NSCalendar.currentCalendar.firstWeekday"'
++        else cmd = 'locale first_weekday'
+ 
+-     RAISE syntax 48.002 -- array ('Unable to determine first day of week from Windows registry')
+-  end
+-  else do
+-     out = .array~new
+-     if os = 'DARWIN'  -- MacOS
+-     then cmd = 'osascript -l JavaScript -e "ObjC.import(''Foundation''); $.NSCalendar.currentCalendar.firstWeekday"'
+-     else cmd = 'locale first_weekday'
++        address system cmd with output using (out)
+ 
+-     address system cmd with output using (out)
+-
+-     if rc = 0, out~items > 0
+-     then do
+-        wkDay1 = out[1]~strip
+-        -- POSIX & MacOS locale first_weekday: 1=Sun, 2=Mon, ..., 7=Sat
+-        if wkDay1~datatype('W'), wkDay1 >= 1, wkDay1 <= 7
++        if rc = 0, out~items > 0
+         then do
+-           if wkDay1 = 1 then return 7
+-           return wkDay1 - 1
++           wkDay1 = out[1]~strip
++           -- POSIX & MacOS locale first_weekday: 1=Sun, 2=Mon, ..., 7=Sat
++           if wkDay1~datatype('W'), wkDay1 >= 1, wkDay1 <= 7
++           then do
++              if wkDay1 = 1 then return 7
++              return wkDay1 - 1
++           end
+         end
+-     end
+ 
+-     RAISE syntax 48.002 -- array ('Unable to determine first day of week from' os 'locale')
++        RETURN self~class~weekstarts['DEFAULT'] -- default to ISO or other default set if we cant get one
+ 
+   end
+ 
