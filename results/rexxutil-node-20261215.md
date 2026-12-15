@@ -19,7 +19,8 @@ Base r14068. "Before" is r14068; "after", r14068 with
   regression; Node on Windows, whole, no regression; Chromium, the groups of
   RexxUtil and `class/File`, no regression. `class/File` fails now and then
   in its `*_FRACTIONS` tests, as before (`tests/suite-browser/known.tsv`).
-- **Native builds**: 296 of 296 translation units identical.
+- **Native builds**: every translation unit identical with the change, on Linux
+  (296), macOS (296) and Windows (337); `native-unchanged.yml`, run 49537762582.
 
 **The suite did not show any of this**: under Node, the group `SysGetMessage`
 and all of `rexxutil/platform/windows` end `ok` having run no test.
