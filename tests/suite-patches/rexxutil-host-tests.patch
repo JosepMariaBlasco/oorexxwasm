@@ -320,11 +320,11 @@ Added: svn:executable
 ## -0,0 +1 ##
 +*
 \ No newline at end of property
-Index: ooRexx/base/rexxutil/platform/unix/SysFork.testGroup
+Index: ooRexx/base/rexxutil/platform/unix/SysForkWait.testGroup
 ===================================================================
---- ooRexx/base/rexxutil/platform/unix/SysFork.testGroup	(nonexistent)
-+++ ooRexx/base/rexxutil/platform/unix/SysFork.testGroup	(working copy)
-@@ -0,0 +1,85 @@
+--- ooRexx/base/rexxutil/platform/unix/SysForkWait.testGroup	(nonexistent)
++++ ooRexx/base/rexxutil/platform/unix/SysForkWait.testGroup	(working copy)
+@@ -0,0 +1,87 @@
 +#!/usr/bin/env rexx
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -367,17 +367,19 @@ Index: ooRexx/base/rexxutil/platform/unix/SysFork.testGroup
 +group = .TestGroup~new(fileSpec)
 +-- Unix, and a host (Node.js, a browser, a JVM), which has Unix's functions
 +group~restrictOS(group~knownOSes~difference(.set~of("WINDOWS")))
-+group~add(.SysFork.testGroup)
++group~add(.SysForkWait.testGroup)
 +if group~isAutomatedTest then
 +  return group
 +else
 +  return group~suite~execute~~print
 +
 +::requires 'ooTest.frm'
-+::class SysFork.testGroup subclass ooTestCase public
++::class SysForkWait.testGroup subclass ooTestCase public
 +
 +/* SysFork and SysWait: a child process, and its exit status.  A WebAssembly
-+   program can have neither, so its builds do not have the functions. */
++   program can have neither, so its builds do not have the functions.  (This
++   group is not called SysFork: where names of files have no case, CALL SysFork
++   would find this very file, when there is no such function.) */
 +
 +::method test_not_in_a_host
 +  if \.ooRexxUnit.isHosted then return
@@ -411,7 +413,7 @@ Index: ooRexx/base/rexxutil/platform/unix/SysFork.testGroup
 +
 +::options novalue syntax
 
-Property changes on: ooRexx/base/rexxutil/platform/unix/SysFork.testGroup
+Property changes on: ooRexx/base/rexxutil/platform/unix/SysForkWait.testGroup
 ___________________________________________________________________
 Added: svn:eol-style
 ## -0,0 +1 ##
@@ -528,7 +530,7 @@ Index: ooRexx/base/rexxutil/platform/unix/SysGetMessage.testGroup
  ::method test_no_args
    self~expectSyntax(88.901) -- Missing argument; argument 1 is required.
    call SysGetMessage
-@@ -215,6 +228,27 @@
+@@ -215,6 +228,41 @@
    self~assertSame(self~messageNotFound, SysgetMessageX(3, 1, catalog~string))
    catalog~delete
  
@@ -544,6 +546,20 @@ Index: ooRexx/base/rexxutil/platform/unix/SysGetMessage.testGroup
 +  self~assertSame(self~messageNotFound, SysGetMessageX(3, 1, catalog~string))
 +  catalog~delete
 +
++-- a name that is not a path is looked for along NLSPATH, where %N is the name
++::method test_nlspath
++  if \self~isGlibc | \.ooRexxUnit.isHosted then return
++  contents = self~class~package~resource("catalog_glibc")~makeString("L", "")~x2c
++  catalog = .TemporaryTestFile~new(self, "test_nlspath.cat")~create(contents)
++  path = "none" || .File~pathSeparator || catalog~parent || .File~separator"%N.cat"
++  old = value("NLSPATH", path, "ENVIRONMENT")
++  message = SysGetMessage(1, "test_nlspath")
++  missing = SysGetMessage(1, "test_nlspath_none")
++  call value "NLSPATH", old, "ENVIRONMENT"
++  catalog~delete
++  self~assertSame("set 1, message 1", message)
++  self~assertSame(self~catalogNotFound, missing)
++
 +::method test_compiled_catalog_glibc
 +  if \self~isGlibc then return
 +  self~assertCompiledCatalog("catalog_glibc")
@@ -556,7 +572,7 @@ Index: ooRexx/base/rexxutil/platform/unix/SysGetMessage.testGroup
  -- a GNU C library catalog is three 32-bit words (magic number, buckets in a
  -- plane, planes), two copies of a table of three words for each bucket of
  -- each plane, and the messages.  The library crashed on the catalogs below.
-@@ -297,6 +331,26 @@
+@@ -297,6 +345,26 @@
      self~assertInvalidCatalog(damaged)
    end
  
@@ -718,7 +734,7 @@ Index: ooRexx/base/rexxutil/platform/windows/SysFileErrors.testGroup
 ===================================================================
 --- ooRexx/base/rexxutil/platform/windows/SysFileErrors.testGroup	(nonexistent)
 +++ ooRexx/base/rexxutil/platform/windows/SysFileErrors.testGroup	(working copy)
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,211 @@
 +#!/usr/bin/env rexx
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -775,12 +791,13 @@ Index: ooRexx/base/rexxutil/platform/windows/SysFileErrors.testGroup
 +
 +::constant isWindows (.File~separator == "\")
 +
-+-- each test works in a directory of its own, the current one
++-- each test works in a directory of its own, the current one; not in the
++-- temporary path, whose contents other groups look at
 +::method setUp
 +  expose current scratch
 +  if \self~isWindows then return
 +  current = directory()
-+  scratch = SysTempFileName(.File~temporaryPath~absolutePath"\sysfileerrors?????")
++  scratch = SysTempFileName(filespec("L", self~class~package~name)"sysfileerrors?????")
 +  call SysMkDir scratch
 +  call directory scratch
 +  call charout "file", "hello"

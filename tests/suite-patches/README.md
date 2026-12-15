@@ -7,7 +7,7 @@ the suite with the change before it is committed. A patch goes away once test/tr
 
 `rexxutil-host-tests.patch` (r14091): what main/trunk r14074 changed in
 RexxUtil has tests. New groups `SysQueryProcess` (and `SysSetPriority`),
-`SysGetErrorText`, `SysFork`, `SysMkDir` (the umask) and, for Windows and a
+`SysGetErrorText`, `SysForkWait`, `SysMkDir` (the umask) and, for Windows and a
 host on it, `SysFileErrors`; `SysGetMessage` and `SysGetKey` run on the hosts.
 It needs `tests/main-patches/catalog-checks.patch`.
 
