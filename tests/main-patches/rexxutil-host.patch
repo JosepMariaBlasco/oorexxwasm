@@ -1,6 +1,6 @@
 Index: CMakeLists.txt
 ===================================================================
---- CMakeLists.txt	(revision 14069)
+--- CMakeLists.txt	(revision 14073)
 +++ CMakeLists.txt	(working copy)
 @@ -1013,6 +1013,8 @@
     list (APPEND common_sources ${hosted_common_sources})
@@ -13,7 +13,7 @@ Index: CMakeLists.txt
              ${build_interpreter_dir}/platform/hosted/SystemInterpreterHosted.cpp)
 Index: cmake/wasm-emscripten.cmake
 ===================================================================
---- cmake/wasm-emscripten.cmake	(revision 14069)
+--- cmake/wasm-emscripten.cmake	(revision 14073)
 +++ cmake/wasm-emscripten.cmake	(working copy)
 @@ -14,6 +14,7 @@
  target_sources(rexx PRIVATE ${build_interpreter_dir}/platform/emscripten/TimeSupportEmscripten.cpp
@@ -25,10 +25,10 @@ Index: cmake/wasm-emscripten.cmake
  
 Index: common/platform/hosted/SysWasmHost.hpp
 ===================================================================
---- common/platform/hosted/SysWasmHost.hpp	(revision 14069)
+--- common/platform/hosted/SysWasmHost.hpp	(revision 14073)
 +++ common/platform/hosted/SysWasmHost.hpp	(working copy)
-@@ -195,11 +195,31 @@
-  *   "hostversion"     the version of the host that PARSE SOURCE names
+@@ -199,11 +199,31 @@
+  *                     and "~" (Emscripten's build asks Node itself)
   */
  int orxWasmHostInfo(const char *key, char *buf, int size) __attribute__((weak));
 +/**
@@ -62,7 +62,7 @@ Index: common/platform/hosted/SysWasmHost.hpp
  //   int orxWasmSignal(int sig): what a native signal handler does for SIGINT,
 Index: common/platform/node/SysProcessNode.cpp
 ===================================================================
---- common/platform/node/SysProcessNode.cpp	(revision 14069)
+--- common/platform/node/SysProcessNode.cpp	(revision 14073)
 +++ common/platform/node/SysProcessNode.cpp	(working copy)
 @@ -17,7 +17,9 @@
  #include "SysProcessEmscripten.hpp"
@@ -199,7 +199,7 @@ Index: common/platform/node/SysProcessNode.cpp
 +}
 Index: common/platform/node/node-pre.js
 ===================================================================
---- common/platform/node/node-pre.js	(revision 14069)
+--- common/platform/node/node-pre.js	(revision 14073)
 +++ common/platform/node/node-pre.js	(working copy)
 @@ -73,6 +73,9 @@
    // the names in upper case (Path -> PATH), as the interpreter's Unix code
@@ -213,7 +213,7 @@ Index: common/platform/node/node-pre.js
    // too); Windows treats them case-insensitively anyway.  Emscripten builds
 Index: interpreter/platform/hosted/SysFileSystemHosted.hpp
 ===================================================================
---- interpreter/platform/hosted/SysFileSystemHosted.hpp	(revision 14069)
+--- interpreter/platform/hosted/SysFileSystemHosted.hpp	(revision 14073)
 +++ interpreter/platform/hosted/SysFileSystemHosted.hpp	(working copy)
 @@ -65,6 +65,15 @@
      virtual int systemError(int e, const char *name) = 0;
@@ -233,7 +233,7 @@ Index: interpreter/platform/hosted/SysFileSystemHosted.hpp
      // SysFileSystem::getRoots()
 Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
 ===================================================================
---- interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(revision 14069)
+--- interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(revision 14073)
 +++ interpreter/platform/hosted/SysFileSystemWindowsHost.cpp	(working copy)
 @@ -54,6 +54,10 @@
      void forgetAttributes() override;
@@ -1001,7 +1001,7 @@ Added: svn:eol-style
 \ No newline at end of property
 Index: interpreter/platform/node/SysFileSystemNode.cpp
 ===================================================================
---- interpreter/platform/node/SysFileSystemNode.cpp	(revision 14069)
+--- interpreter/platform/node/SysFileSystemNode.cpp	(revision 14073)
 +++ interpreter/platform/node/SysFileSystemNode.cpp	(working copy)
 @@ -119,6 +119,11 @@
          {
@@ -1183,7 +1183,7 @@ Added: svn:eol-style
 \ No newline at end of property
 Index: interpreter/platform/unix/SysFileSystem.cpp
 ===================================================================
---- interpreter/platform/unix/SysFileSystem.cpp	(revision 14069)
+--- interpreter/platform/unix/SysFileSystem.cpp	(revision 14073)
 +++ interpreter/platform/unix/SysFileSystem.cpp	(working copy)
 @@ -785,6 +785,17 @@
   */
@@ -1321,7 +1321,7 @@ Index: interpreter/platform/unix/SysFileSystem.cpp
  
 Index: interpreter/platform/unix/SysRexxUtil.cpp
 ===================================================================
---- interpreter/platform/unix/SysRexxUtil.cpp	(revision 14069)
+--- interpreter/platform/unix/SysRexxUtil.cpp	(revision 14073)
 +++ interpreter/platform/unix/SysRexxUtil.cpp	(working copy)
 @@ -164,6 +164,7 @@
  #include "RexxUtilCommon.hpp"
@@ -1565,7 +1565,7 @@ Index: interpreter/platform/unix/SysRexxUtil.cpp
      {
 Index: interpreter/platform/unix/SysRexxUtilFunctions.h
 ===================================================================
---- interpreter/platform/unix/SysRexxUtilFunctions.h	(revision 14069)
+--- interpreter/platform/unix/SysRexxUtilFunctions.h	(revision 14073)
 +++ interpreter/platform/unix/SysRexxUtilFunctions.h	(working copy)
 @@ -14,8 +14,10 @@
      INTERNAL_ROUTINE(SysWaitEventSem,        SysWaitEventSem)

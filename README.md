@@ -265,7 +265,7 @@ run's summary puts all platforms side by side.
   the web build by `scripts/web-package.sh`.
 - `npm/`: the npm package's launchers, README and tests (`scripts/npm-package.sh`).
 - `examples/`: a command environment written in Rexx (`ADDRESS SQLITE`).
-- `docs/`: [*ooRexx/WASM and JavaScript*](docs/ooRexx-WASM-and-JavaScript.md), the specification of `.JSObject`, kept up to date with the implementation; `docs/posted/` holds each version as it was posted to the ooRexx developers' list.
+- `docs/`: [*ooRexx/WASM and JavaScript*](docs/ooRexx-WASM-and-JavaScript.md), the specification of `.JSObject`, kept up to date with the implementation; `docs/posted/` holds each version as it was posted to the ooRexx developers' list; [*RexxUtil in ooRexx for WebAssembly*](docs/rexxutil.md), what its functions do under Node and in a browser.
 - `notes/`: design notes (threads and recursion, Node commands, rxapi and
   sockets, `.JSObject`, FETCH and DOM, the suite in the browser, provenance).
 - `results/`: the official test suite's results, as CSV.

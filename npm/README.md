@@ -48,6 +48,9 @@ and commands go to `cmd.exe`: the initial `ADDRESS` environment is `CMD`,
 as with ooRexx for Windows. Windows-only parts of ooRexx (OLE, ooDialog,
 `winsystm.cls`) are not included.
 
+What each function of RexxUtil does here, and which are not there, is in
+[RexxUtil in ooRexx for WebAssembly](https://github.com/JosepMariaBlasco/oorexxwasm/blob/main/docs/rexxutil.md).
+
 JavaScript, and Node's modules, are available from Rexx with
 `::requires "js.cls"`:
 

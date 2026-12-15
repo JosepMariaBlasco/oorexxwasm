@@ -660,6 +660,8 @@ fs = .js~require("node:fs")                  -- Node: require, npm modules
 
 ## Known limitations / deliberate non-claims
 
+* RexxUtil: what differs from native ooRexx, function by function, is in
+  [`rexxutil.md`](rexxutil.md).
 * WebSocket transport (browser, and the MEMFS build under Node): listening
   sockets are not supported (the client-only `ws` shim makes `listen()` fail
   with EOPNOTSUPP under Node); native TCP servers need a WebSocket-facing
