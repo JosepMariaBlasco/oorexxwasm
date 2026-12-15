@@ -1,0 +1,42 @@
+Index: interpreter/platform/hosted/SysRexxUtilHosted.cpp
+===================================================================
+--- interpreter/platform/hosted/SysRexxUtilHosted.cpp	(revision 14091)
++++ interpreter/platform/hosted/SysRexxUtilHosted.cpp	(working copy)
+@@ -164,8 +164,13 @@
+ {
+     uint32_t planeSize;
+     uint32_t planes;
+-    if (!word(4, planeSize) || !word(8, planes) || planeSize == 0 || planes == 0)
++    if (!word(4, planeSize) || !word(8, planes))
+     {
++        // less than a header: catopen() does not open it
++        return CATALOG_NOT_FOUND;
++    }
++    if (planeSize == 0 || planes == 0)
++    {
+         return CATALOG_INVALID;
+     }
+     uint64_t entries = (uint64_t)planeSize * planes;
+@@ -175,8 +180,22 @@
+         return CATALOG_INVALID;
+     }
+     uint64_t texts = 12 + entries * 24;
++    // as native ooRexx (isUsableCatalog()): there are texts, the last one has
++    // its end, and no offset points after the end of the file
++    if (texts == size || data[size - 1] != '\0')
++    {
++        return CATALOG_INVALID;
++    }
+     // either table will do, read in its own order: the first one
+     bigEndian = false;
++    for (uint64_t i = 0; i < entries; i++)
++    {
++        uint32_t offset;
++        if (!word(12 + i * 12 + 8, offset) || offset >= size - texts)
++        {
++            return CATALOG_INVALID;
++        }
++    }
+     // the sets are stored with one more than their number
+     set++;
+     uint64_t index = ((uint64_t)(uint32_t)(set * number) % planeSize);
