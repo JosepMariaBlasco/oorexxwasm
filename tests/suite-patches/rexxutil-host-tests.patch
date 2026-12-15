@@ -108,7 +108,7 @@ Index: ooRexx/base/rexxutil/SysQueryProcess.testGroup
 ===================================================================
 --- ooRexx/base/rexxutil/SysQueryProcess.testGroup	(nonexistent)
 +++ ooRexx/base/rexxutil/SysQueryProcess.testGroup	(working copy)
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,206 @@
 +#!/usr/bin/env rexx
 +/*----------------------------------------------------------------------------*/
 +/*                                                                            */
@@ -229,13 +229,19 @@ Index: ooRexx/base/rexxutil/SysQueryProcess.testGroup
 +  if rc \= 0 | out.0 = 0 then return -- no ps(1), or not this one
 +  self~assertEquals(out.1, SysQueryProcess("PPID"))
 +
-+-- the group is a process group that exists, not -1
++-- the group is the one that ps(1) shows; in a process of its own, which is of
++-- the same group as its parent
 +::method test_pgid
 +  if self~isWindows then return
-+  -- in a process whose parent is of the same session
-+  output = self~run(.array~of("say SysQueryProcess('PGID') > 0"))
++  output = self~run(.array~of( -
++    "group = SysQueryProcess('PGID')", -
++    "address '' 'ps -o pgid= -p' SysQueryProcess('PID') with output stem out. error stem err.", -
++    "if rc = 0, out.0 > 0 then say group out.1~strip", -
++    "else say group group"))
 +  if output == .nil then return
-+  self~assertSame("1", output)
++  parse var output group real
++  self~assertTrue(group > 0, "PGID is" group)
++  self~assertSame(real, group)
 +
 +-- the processor time is that of this process: it grows as the program works
 +::method test_ptime_grows
