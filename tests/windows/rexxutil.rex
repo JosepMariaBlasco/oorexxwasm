@@ -110,7 +110,7 @@ address system "attrib -h -s -r ro2"; address system "attrib -r ro3"; address sy
 say "## times"
 say "set" SysSetFileDateTime("A", "2001-02-03", "04:05:06") SysGetFileDateTime("A") "W" SysGetFileDateTime("A", "W") "only date" SysSetFileDateTime("A", "2002-07-08") SysGetFileDateTime("A") "only time" SysSetFileDateTime("A", , "10:11:12") SysGetFileDateTime("A")
 say "none" SysSetFileDateTime("none", "2001-02-03") SysGetFileDateTime("none") "bad date" SysSetFileDateTime("A", "2001-13-03") "1980" SysSetFileDateTime("A", "1979-12-31", "00:00:00") SysGetFileDateTime("A") "a directory" SysSetFileDateTime("cur3", "2001-02-03", "04:05:06") SysGetFileDateTime("cur3")
-say "access, create" (SysGetFileDateTime("A", "A") \== -1) (SysGetFileDateTime("A", "C") \== -1)
+say "access, create" try("SysGetFileDateTime", "A", "A")~length try("SysGetFileDateTime", "A", "C")~length
 
 say "## names and paths"
 t = SysTempFileName("t????.x"); say "SysTempFileName" hide(t)~length (t~caselessPos(scratch) == 1) SysFileExists(t)
