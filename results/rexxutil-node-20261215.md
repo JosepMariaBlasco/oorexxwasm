@@ -1,7 +1,7 @@
 # RexxUtil under Node against native ooRexx, 15 December 2026
 
 Base r14068. "Before" is r14068; "after", r14068 with
-`tests/main-patches/rexxutil-host.patch`. What it means for a program is in
+the change that is main/trunk r14074. What it means for a program is in
 [`docs/rexxutil.md`](../docs/rexxutil.md).
 
 ## How it was measured

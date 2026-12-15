@@ -6,10 +6,8 @@ and on Windows) and in a browser, compared with native ooRexx. Measured on
 systems; the detail is in
 [`results/rexxutil-node-20261215.md`](../results/rexxutil-node-20261215.md).
 
-**This describes main/trunk r14073 with the change
-[`tests/main-patches/rexxutil-host.patch`](../tests/main-patches/rexxutil-host.patch),
-which is not committed yet.** What was different before it is in the last
-section.
+**This describes main/trunk from r14074 on.** What was different before it is in
+the last section.
 
 ## The rule
 
@@ -82,9 +80,9 @@ with constants, and any other option is error 40.1; `SysSetPriority` returns 1.
 Files are those of the page's file system in memory. (This paragraph is from the
 code: only the test suite's groups were run in a browser.)
 
-## Before this change
+## Before r14074
 
-Until main/trunk has it, under Node: `SysGetKey` waits for Enter and shows the
+Under Node: `SysGetKey` waits for Enter and shows the
 key even with `NOECHO`; `SysQueryProcess` gives a constant `PTIME` (4 seconds),
 `PMEM` 0, `PPRIO` 20 and `PGID` -1; `SysSetPriority` returns 1; `SysGetMessage`
 does not find any catalog; `SysFork` returns -1 and `SysWait` 0; new files lose
