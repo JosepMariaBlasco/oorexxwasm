@@ -6,7 +6,8 @@ and on Windows) and in a browser, compared with native ooRexx. Measured on
 systems; the detail is in
 [`results/rexxutil-node-20261215.md`](../results/rexxutil-node-20261215.md).
 
-**This describes main/trunk from r14074 on.** What was different before it is in
+**This describes main/trunk from r14074 on** (`SysGetMessage`, from r14097: until
+then a Windows host did not find a catalog named with `\`). What was different before it is in
 the last section.
 
 ## The rule
