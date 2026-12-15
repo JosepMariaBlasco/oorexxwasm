@@ -999,6 +999,22 @@ Added: svn:eol-style
 ## -0,0 +1 ##
 +native
 \ No newline at end of property
+Index: interpreter/platform/node/SysFileSystemNode.cpp
+===================================================================
+--- interpreter/platform/node/SysFileSystemNode.cpp	(revision 14069)
++++ interpreter/platform/node/SysFileSystemNode.cpp	(working copy)
+@@ -119,6 +119,11 @@
+         {
+             read([file], known.files);
+         }
++        if (!(key in known.files))
++        {
++            // a symbolic link whose target does not exist: the link's own
++            read([file, '/L'], known.files);
++        }
+         return key in known.files ? known.files[key] : -1;
+     }
+     catch (e)
 Index: interpreter/platform/node/SysRexxUtilNode.cpp
 ===================================================================
 --- interpreter/platform/node/SysRexxUtilNode.cpp	(nonexistent)
