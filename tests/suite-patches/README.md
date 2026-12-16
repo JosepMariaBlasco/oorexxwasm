@@ -5,7 +5,8 @@ directory). `suite.yml` takes one's name as its `test_patch` input, and
 `windows-native.yml` its path (`tests/suite-patches/NAME.patch`), to run
 the suite with the change before it is committed. A patch goes away once test/trunk has it.
 
-Now: none. The last ones, `semaphore-timeout.patch` (`EventSemaphore`,
+Now: `file-access.patch` (`File`, `test_canread_canwrite_unix`: `canRead` and
+`canWrite` as the shell's `test`, also through links; only on Unix). The last ones before it, `semaphore-timeout.patch` (`EventSemaphore`,
 `test_wait_until_a_whole_second`, bug #2248; only on the hosts) and
 `directory-links.patch` (`File`, `test_list_by_the_name_of_a_link`: a directory
 listed by the name of a link), are in test/trunk since r14112 and r14110;
