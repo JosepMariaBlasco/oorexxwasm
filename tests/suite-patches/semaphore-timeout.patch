@@ -1,0 +1,27 @@
+Index: ooRexx/base/class/EventSemaphore.testGroup
+===================================================================
+Index: ooRexx/base/class/EventSemaphore.testGroup
+===================================================================
+--- ooRexx/base/class/EventSemaphore.testGroup
++++ ooRexx/base/class/EventSemaphore.testGroup	(working copy)
+@@ -130,6 +130,20 @@
+   sem~reset
+   self~assertFalse(sem~isPosted)
+ 
++-- bug #2248: a wait that ended exactly on a whole second answered "posted" at
++-- once.  It shows where the clock counts milliseconds, as under Node
++::method test_wait_until_a_whole_second
++  if \.ooRexxUnit.isHosted then return
++  sem = .EventSemaphore~new
++  do 3
++    wait = 980000 - time("L")~right(6)
++    if wait < 0 then wait += 1000000
++    call SysSleep wait / 1000000
++    do while time("L")~right(6) >= 980000
++      self~assertFalse(sem~wait(0.02))
++    end
++  end
++
+ ::method test_wait_concurrent unguarded
+   expose sem step
+ 
