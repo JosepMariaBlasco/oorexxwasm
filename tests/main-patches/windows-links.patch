@@ -47,14 +47,17 @@ Index: interpreter/platform/hosted/SysFileSystemWindowsHost.cpp
  }
  
  
-@@ -753,7 +768,9 @@
+@@ -753,7 +768,12 @@
      }
      switch (e)
      {
 -        case ENOENT:            // the target's directory (copy, move)
 +        case ENOENT:            // the target's directory (copy, move), or
-+                                // the source is a broken link
-+            return SysFileSystem::isLink(name) && access(name, F_OK) != 0 ? 2 : 3;
++        {                       // the source is a broken link (stat() follows
++                                // it on any host; Node's access() does not)
++            struct stat target;
++            return SysFileSystem::isLink(name) && stat(name, &target) != 0 ? 2 : 3;
++        }
          case ENOTDIR:
              return 3;           // ERROR_PATH_NOT_FOUND
          case EACCES:
