@@ -10,7 +10,7 @@ Index: ooRexx/base/class/File.testGroup
 +-- which needs no privilege): under Node it had no entries
 +::method test_list_by_the_name_of_a_link
 +  if .RexxInfo~platform == "BROWSER" then return  -- no commands, no links
-+  base = .File~new(.File~temporaryPath, "orxlink" || random(1, 99999999))
++  base = .File~new("orxlink" || random(1, 99999999), .File~temporaryPath)
 +  target = .File~new("target", base)
 +  link = .File~new("link", base)
 +  self~assertTrue(target~makeDirs, "makeDirs" target)
