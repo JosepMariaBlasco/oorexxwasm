@@ -1,10 +1,8 @@
 Index: ooRexx/base/class/EventSemaphore.testGroup
 ===================================================================
-Index: ooRexx/base/class/EventSemaphore.testGroup
-===================================================================
---- ooRexx/base/class/EventSemaphore.testGroup
+--- ooRexx/base/class/EventSemaphore.testGroup	(revision 14104)
 +++ ooRexx/base/class/EventSemaphore.testGroup	(working copy)
-@@ -130,6 +130,20 @@
+@@ -130,6 +130,25 @@
    sem~reset
    self~assertFalse(sem~isPosted)
  
@@ -13,13 +11,18 @@ Index: ooRexx/base/class/EventSemaphore.testGroup
 +::method test_wait_until_a_whole_second
 +  if \.ooRexxUnit.isHosted then return
 +  sem = .EventSemaphore~new
-+  do 3
++  do 5
 +    wait = 980000 - time("L")~right(6)
 +    if wait < 0 then wait += 1000000
 +    call SysSleep wait / 1000000
-+    do while time("L")~right(6) >= 980000
-+      self~assertFalse(sem~wait(0.02))
++    -- as soon as a millisecond begins, wait for what is left of the second.
++    -- (Multiples of 4 ms: under Node only those hit the second exactly)
++    ms = time("L")~substr(10, 3)
++    do until ms \== last, ms // 4 == 0
++      last = ms
++      ms = time("L")~substr(10, 3)
 +    end
++    self~assertFalse(sem~wait((1000 - ms) / 1000))
 +  end
 +
  ::method test_wait_concurrent unguarded

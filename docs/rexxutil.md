@@ -52,6 +52,7 @@ exists: `rxFuncQuery("SysFork")` is 0 if it does.
 | `SysCreatePipe` | Two descriptors inside the interpreter: no other process has them. Of little use without `SysFork` | The same |
 | `SysFileDelete` of a broken link | Deletes it (native ooRexx answers 13 and does not) | Deletes it, as natively |
 | `SysFileTree` of a broken link | Date, size and permissions are not its own (natively too) | As natively |
+| A broken link to a directory (`mklink /d`, or a junction) | As natively | It is taken for a link to a file, because Node does not say what it was made for: `SysIsFileDirectory` is 0, `SysFileTree` lists it with the files, and `SysFileDelete` deletes it (natively 1, with the directories, and 5) |
 | `SysFileCopy` of a file this program has open | As natively | Copies it (natively 32) |
 | New files and directories | The process's `umask`, as natively | |
 
