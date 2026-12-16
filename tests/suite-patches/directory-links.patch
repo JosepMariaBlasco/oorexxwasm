@@ -1,0 +1,41 @@
+Index: ooRexx/base/class/File.testGroup
+===================================================================
+--- ooRexx/base/class/File.testGroup	(revision 14100)
++++ ooRexx/base/class/File.testGroup	(working copy)
+@@ -999,4 +999,36 @@
+    ---
+   readWrite~delete
+ 
++-- a directory listed by the name of a link to it (a junction on Windows,
++-- which needs no privilege): under Node it had no entries
++::method test_list_by_the_name_of_a_link
++  if .RexxInfo~platform == "BROWSER" then return  -- no commands, no links
++  base = .File~new(.File~temporaryPath, "orxlink" || random(1, 99999999))
++  target = .File~new("target", base)
++  link = .File~new("link", base)
++  self~assertTrue(target~makeDirs, "makeDirs" target)
++  self~assertTrue(.File~new("sub", target)~makeDir, "makeDir")
++  .File~writeChars(.File~new("file", target), "x")
++  if self~isWindows then
++    address system 'mklink /j "'link'" "'target'" >nul'
++  else
++    address system "ln -s '"target"' '"link"'"
++  self~assertTrue(link~isDirectory, "isDirectory" link)
++
++  self~assertEquals("file sub", link~list~sort~makeString("L", " "), "list")
++  self~assertEquals(2, link~listFiles~items, "listFiles")
++
++  -- and its subdirectories, with option S
++  call SysFileTree .File~new("*", base), "tree.", "FSO"
++  self~assertEquals(2, tree.0, "SysFileTree FSO")
++
++  if self~isWindows then call SysRmDir link   -- the link, not what it names
++  else call SysFileDelete link
++  self~assertFalse(link~exists, "the link is deleted")
++  .File~new("file", target)~delete
++  .File~new("sub", target)~delete
++  target~delete
++  base~delete
++  self~assertFalse(base~exists, "all is deleted")
++
+ ::options all syntax
