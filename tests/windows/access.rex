@@ -2,7 +2,13 @@
 /* asks about writing on some platforms: attributes, permissions, links,      */
 /* devices and files in use.  Run it with native ooRexx (windows-native.yml,  */
 /* "program") and under Node (suite.yml, "program"), and compare.             */
+/* It runs itself again without the privileges to back up and restore files:  */
+/* Git Bash enables them for an administrator, and with them an open with      */
+/* FILE_FLAG_BACKUP_SEMANTICS (ooRexx's, libuv's) passes over permissions.     */
 if .File~separator \== "\" then do; say "only for Windows, or a host on Windows"; exit 1; end
+parse source . . me
+if arg(1) \== "again" then exit again(me)
+address system 'whoami /priv | findstr /i "Backup Restore"'
 call RxFuncAdd "SysLoadFuncs", "RexxUtil", "SysLoadFuncs"; call SysLoadFuncs
 d = "access-scratch"                   -- a new directory, left behind at the end
 if SysFileExists(d) then do; say d "exists: remove it first"; exit 1; end
@@ -42,16 +48,18 @@ do how over "READ", "READ SHARED", "READ SHAREREAD", "READ SHAREWRITE", "WRITE A
             "WRITE APPEND SHAREREAD", "WRITE APPEND SHAREWRITE", "BOTH", "BOTH SHARED", "BOTH SHAREREAD", "BOTH SHAREWRITE"
   call put "used", "text"
   s = .stream~new("used"); r = s~open(how)
-  say left(how, 24) left(r, 7) "canRead" .File~new("used")~canRead "canWrite" .File~new("used")~canWrite -
+  t = .stream~new("used"); r2 = t~open("READ SHARED"); t~close
+  t = .stream~new("used"); r3 = t~open("BOTH SHARED"); t~close
+  say left(how, 24) left(r, 7) "then READ SHARED" left(r2, 8) "BOTH SHARED" left(r3, 8) "canRead" .File~new("used")~canRead "canWrite" .File~new("used")~canWrite -
       "delete" SysFileDelete("used") "exists" SysFileExists("used")
   s~close; call SysFileDelete "used"
 end
 
 say "## setReadOnly, setWritable, through links too"
 do n over "file", "l-file", "dir", "l-dir", "j-dir"
-  f = .File~new(n); a = f~setReadOnly; b = f~canWrite; t = .File~new(strip(substr(n, pos("-", n) + 1)))~canWrite
-  c = f~setWritable
-  say left(n, 8) "setReadOnly" a "canWrite" b "its target" t "setWritable" c "canWrite" f~canWrite
+  f = .File~new(n); f~setReadOnly; b = f~canWrite; t = .File~new(strip(substr(n, pos("-", n) + 1)))~canWrite
+  f~setWritable
+  say left(n, 8) "setReadOnly: canWrite" b "its target" t "setWritable: canWrite" f~canWrite
 end
 
 say "## SysFileDelete"
@@ -61,6 +69,23 @@ end
 call directory home
 exit 0
 
+again: procedure
+  ps = "access-again.ps1"; call SysFileDelete ps
+  call lineout ps, 'Add-Type -TypeDefinition @"'
+  call lineout ps, 'using System; using System.Runtime.InteropServices;'
+  call lineout ps, 'public class P { [StructLayout(LayoutKind.Sequential, Pack = 4)] struct T { public int Count; public long Luid; public int Attr; }'
+  call lineout ps, '[DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();'
+  call lineout ps, '[DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, int access, out IntPtr token);'
+  call lineout ps, '[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string s, string name, out long luid);'
+  call lineout ps, '[DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool all, ref T state, int n, IntPtr a, IntPtr b);'
+  call lineout ps, 'public static void Off(string name) { IntPtr token; OpenProcessToken(GetCurrentProcess(), 0x28, out token); T t = new T(); t.Count = 1;'
+  call lineout ps, 'LookupPrivilegeValue(null, name, out t.Luid); AdjustTokenPrivileges(token, false, ref t, 0, IntPtr.Zero, IntPtr.Zero); } }'
+  call lineout ps, '"@'
+  call lineout ps, '[P]::Off("SeBackupPrivilege"); [P]::Off("SeRestorePrivilege")'
+  call lineout ps, '& "'.RexxInfo~executable'" "'arg(1)'" again; exit $LASTEXITCODE'
+  call lineout ps
+  address system "powershell -NoProfile -ExecutionPolicy Bypass -File" ps
+  return rc
 show: procedure
   f = .File~new(arg(1))
   say left("["arg(1)"]", 36) "exists" f~exists "file" f~isFile "dir" f~isDirectory "canRead" f~canRead "canWrite" f~canWrite
