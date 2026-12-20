@@ -48,7 +48,7 @@ function run(command, args) {
   fs.writeFileSync('np-node.js', `const fs = require('fs'), name = process.argv[2], position = process.argv[3] === 'null' ? null : 0;
     const t = (f) => { try { return f(); } catch (e) { return e.code; } };
     const fd = fs.openSync(name, 'r+'), s = fs.fstatSync(fd), b = Buffer.alloc(99);
-    console.log(process.version, 'mode', (s.mode & 0xF000).toString(16), 'isFIFO', s.isFIFO(), 'size', s.size,
+    console.log(process.version, 'mode', s.mode.toString(8), 'isFIFO', s.isFIFO(), 'size', s.size,
       'read', t(() => JSON.stringify(b.toString('latin1', 0, fs.readSync(fd, b, 0, 4, position)))),
       'then', t(() => JSON.stringify(b.toString('latin1', 0, fs.readSync(fd, b, 0, 99, position === null ? null : 4)))),
       'write', t(() => fs.writeSync(fd, b, 0, 4, position)));`);
