@@ -5,7 +5,9 @@ directory). `suite.yml` takes one's name as its `test_patch` input, and
 `windows-native.yml` its path (`tests/suite-patches/NAME.patch`), to run
 the suite with the change before it is committed. A patch goes away once test/trunk has it.
 
-Now: none. The last one, `lines-pipe.patch` (`LINES`, `test_lines_stdin_pipe`: a
+Now: none. The last one, `named-pipes.patch` (`Stream`, #2265's tests of named
+pipes run under NODE on Windows too), is in test/trunk since r14207; before it,
+`lines-pipe.patch` (`LINES`, `test_lines_stdin_pipe`: a
 loop until `LINES` is 0 reads all that a pipe gives), is in test/trunk since
 r14178; before it, `windows-access.patch` (`File`,
 `test_canread_canwrite_windows`: links and files in use; only on Windows), is in
