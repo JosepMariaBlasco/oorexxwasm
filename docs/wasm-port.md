@@ -74,8 +74,12 @@ sources in the `platform/emscripten` (Node and the browsers) and
 * static `rexx` (linked `--whole-archive`, so the `_rexx_init()` constructor
   that creates the interpreter locks is kept) and `rexxapi`;
 * extension packages embedded in the interpreter (no dlopen):
-  rxsock, rxregexp, rxmath (registered in the image), hostemu, rxunixsys
-  and rxwasmsys (registered on first request) — see `PackageManager::embeddedPackages`;
+  rxsock, rxregexp, rxmath, rxchecksum (registered in the image), hostemu
+  and rxwasmsys (registered on first request) — see
+  `PackageManager::embeddedPackages`. rxunixsys is not there: a package loads
+  only if all of it works, and much of this one does not on a WebAssembly
+  host (users and groups, process groups, the system's name...);
+  `::requires 'rxunixsys' LIBRARY` fails, as on Windows;
 * the interpreter runs on a pthread (`-sPROXY_TO_PTHREAD`), so the JS main
   thread stays free to start workers and deliver WebSocket events; a pool of
   4 workers is pre-started (`-sPTHREAD_POOL_SIZE=4`);

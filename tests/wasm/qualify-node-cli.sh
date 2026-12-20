@@ -83,6 +83,12 @@ address system 'printf "a\nb\n"' with output stem o.; say 'stem='o.0 o.2
 EOF
 check "host files + environment" '^hola$' '^env=xyz$' -- \
   "QTEST_VAR=xyz $X -e 'call lineout \"$T/h.txt\",\"hola\"; call lineout \"$T/h.txt\"; say linein(\"$T/h.txt\"); say \"env=\"value(\"QTEST_VAR\",,\"ENVIRONMENT\")' && test -f '$T/h.txt'"
+# --- rxunixsys is in no WebAssembly build: it fails as any library that is not there
+check "rxunixsys does not load" '^load=0 func=1$' '98\.903: .*rxunixsys' '!^loaded' -- \
+  'printf "say \"loaded\"\n::requires \"rxunixsys\" library\n" > unixsys.rex
+   '"$X"' -e "say \"load=\".context~package~loadLibrary(\"rxunixsys\") \"func=\"RxFuncAdd(\"SysGetpid\", \"rxunixsys\", \"SysGetpid\")"
+   '"$X"' unixsys.rex || true'
+
 # --- SysVersion() as native ooRexx on this machine; wasmsystem.cls, found
 # next to rexx.img as a native installation's classes are
 cat > "$T/wsys.rex" <<'EOF'
