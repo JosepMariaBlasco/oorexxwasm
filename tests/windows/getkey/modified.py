@@ -42,7 +42,7 @@ for n, (name, key) in enumerate(keys, 1):
     upto("<%d>" % n, 5)
     found = re.search(r"\[([0-9A-F ]*)\]<%d>" % n, text())
     print("%-26s %s" % (name, found.group(1) if found else "no answer " + ascii(text()[before:])), flush=True)
-p.write("q"); time.sleep(.5)
+p.write("~"); time.sleep(.5)
 p.terminate(force=True)
 # typed ahead, while the program sleeps: two keys, then a line
 for name, keys in (("two keys", "ab"), ("a letter, Up, Esc", "a\x1b[A\x1b"), ("a key and a line", "ahola\r"), ("a key, a line corrected", "aholx\x7fa\r"),
