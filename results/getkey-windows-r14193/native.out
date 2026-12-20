@@ -1,0 +1,123 @@
+=== tests/windows/getkey/special-keys.rex
+Ctrl+C                   'READY1' | 'key 03' | 'DONE'
+Ctrl+Z                   'READY1' | 'key 1A' | 'DONE'
+Ctrl+D                   'READY1' | 'key 04' | 'DONE'
+Tab                      'READY1' | 'key 09' | 'DONE'
+Esc                      'READY1' | 'key 1B' | 'DONE'
+Backspace                'READY1' | 'key 08' | 'DONE'
+Enter                    'READY1' | 'key 0D' | 'DONE'
+Up                       'READY1' | 'key E048' | 'DONE'
+F1                       'READY1' | 'key 003B' | 'DONE'
+F12                      'READY1' | 'key E086' | 'DONE'
+Delete                   'READY1' | 'key E053' | 'DONE'
+Alt+a                    'READY1' | 'key 61' | 'DONE'
+e acute                  'READY1' | 'key 82' | 'DONE'
+euro                     'READY1' | 'key 3F' | 'DONE'
+Ctrl+C, echo             'READY1\x03' | 'key 03' | 'DONE'
+Tab, echo                'READY1' | 'key 09' | 'DONE'
+Enter, echo              'READY1' | 'key 0D' | 'DONE'
+Up, echo                 'READY1\xe0H' | 'key E048' | 'DONE'
+e acute, echo            'READY1\x82' | 'key 82' | 'DONE'
+Ctrl+C, then in LINEIN   'READY1' | 'key 03' | 'READY2line' | 'DONE'
+Ctrl+C, then a line      'READY1' | 'key 03' | 'READY2hola' | 'line hola' | 'DONE'
+Up                         E0 48
+Down                       E0 50
+Right                      E0 4D
+Left                       E0 4B
+Home                       E0 47
+End                        E0 4F
+F1                         00 3B
+F2                         00 3C
+F3                         00 3D
+F4                         00 3E
+Insert                     E0 52
+Delete                     E0 53
+PgUp                       E0 49
+PgDn                       E0 51
+F5                         00 3F
+F6                         00 40
+F7                         00 41
+F8                         00 42
+F9                         00 43
+F10                        00 44
+F11                        E0 85
+F12                        E0 86
+Shift+Up                   E0 48
+Shift+Down                 E0 50
+Shift+Right                E0 4D
+Shift+Left                 E0 4B
+Shift+Home                 E0 47
+Shift+End                  E0 4F
+Shift+F1                   00 54
+Shift+F2                   00 55
+Shift+F3                   00 56
+Shift+F4                   00 57
+Shift+Insert               E0 52
+Shift+Delete               E0 53
+Shift+PgUp                 E0 49
+Shift+PgDn                 E0 51
+Shift+F5                   00 58
+Shift+F6                   00 59
+Shift+F7                   00 5A
+Shift+F8                   00 5B
+Shift+F9                   00 5C
+Shift+F10                  00 5D
+Shift+F11                  E0 87
+Shift+F12                  E0 88
+Alt+Up                     00 98
+Alt+Down                   00 A0
+Alt+Right                  00 9D
+Alt+Left                   00 9B
+Alt+Home                   00 97
+Alt+End                    00 9F
+Alt+F1                     00 68
+Alt+F2                     00 69
+Alt+F3                     00 6A
+Alt+F4                     00 6B
+Alt+Insert                 00 A2
+Alt+Delete                 00 A3
+Alt+PgUp                   00 99
+Alt+PgDn                   00 A1
+Alt+F5                     00 6C
+Alt+F6                     00 6D
+Alt+F7                     00 6E
+Alt+F8                     00 6F
+Alt+F9                     00 70
+Alt+F10                    00 71
+Alt+F11                    E0 8B
+Alt+F12                    E0 8C
+Ctrl+Up                    E0 8D
+Ctrl+Down                  E0 91
+Ctrl+Right                 E0 74
+Ctrl+Left                  E0 73
+Ctrl+Home                  E0 77
+Ctrl+End                   E0 75
+Ctrl+F1                    00 5E
+Ctrl+F2                    00 5F
+Ctrl+F3                    00 60
+Ctrl+F4                    00 61
+Ctrl+Insert                E0 92
+Ctrl+Delete                E0 93
+Ctrl+PgUp                  E0 86
+Ctrl+PgDn                  E0 76
+Ctrl+F5                    00 62
+Ctrl+F6                    00 63
+Ctrl+F7                    00 64
+Ctrl+F8                    00 65
+Ctrl+F9                    00 66
+Ctrl+F10                   00 67
+Ctrl+F11                   E0 89
+Ctrl+F12                   E0 8A
+Shift+Tab                  09
+Backspace                  08
+Ctrl+H or Ctrl+Backspace   7F
+Ctrl+@                     00 03
+Alt+x                      78
+Alt+1                      31
+Esc                        1B
+Ctrl+Enter                 0A
+ahead, two keys                   'SLEEPING\r\n61 62 DONE\r\n'
+ahead, a letter, Up, Esc          'SLEEPING\r\n61 E0 48 1B DONE\r\n'
+ahead, a key and a line           'SLEEPING\r\nkey 61\r\nLINE\r\nhola\r\nline [hola]\r\nDONE\r\n'
+ahead, a key, a line corrected    'SLEEPING\r\nkey 61\r\nLINE\r\nhola\r\nline [hola]\r\nDONE\r\n'
+ahead, a key and part of a line   'SLEEPING\r\nkey 61\r\nLINE\r\nhola\r\nline [hola]\r\nDONE\r\n'
