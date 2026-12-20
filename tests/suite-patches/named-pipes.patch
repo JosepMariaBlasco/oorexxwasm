@@ -1,0 +1,51 @@
+Index: ooRexx/base/class/Stream.testGroup
+===================================================================
+--- ooRexx/base/class/Stream.testGroup	(revision 14202)
++++ ooRexx/base/class/Stream.testGroup	(working copy)
+@@ -2926,8 +2926,13 @@
+ -- Windows named pipes (\\.\pipe\name).  The server, in PowerShell, waits on one
+ -- instance only: anything that connects to the pipe before the open uses it up,
+ -- and then the open fails
++-- native Windows, and NODE on Windows
++::method hasNamedPipes private
++  platform = .RexxInfo~platform
++  return platform~caselessStartsWith("Windows") | (platform == "NODE" & .File~separator == "\")
++
+ ::method test_named_pipe_open_read
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if \self~hasNamedPipes then return
+   pipe = self~pipeServer("write")
+   if pipe == "" then return
+   stream = .Stream~new(pipe)
+@@ -2939,7 +2944,7 @@
+   self~assertSame("READY:", stream~close)
+ 
+ ::method test_named_pipe_linein
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if \self~hasNamedPipes then return
+   pipe = self~pipeServer("write")
+   if pipe == "" then return
+   line = linein(pipe)
+@@ -2947,11 +2952,11 @@
+   self~assertSame("line1", line)
+ 
+ ::method test_named_pipe_open_write
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if \self~hasNamedPipes then return
+   self~namedPipeWrite("write")
+ 
+ ::method test_named_pipe_open_both
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if \self~hasNamedPipes then return
+   self~namedPipeWrite("both")
+ 
+ ::method namedPipeWrite private
+@@ -2971,7 +2976,7 @@
+   call stream got~absolutePath, "c", "close"
+ 
+ ::method test_named_pipe_missing
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if \self~hasNamedPipes then return
+   stream = .Stream~new("\\.\pipe\ooRexx-test-no-such-pipe")
+   self~assertSame("", stream~query("exists"))
+   self~assertSame("ERROR:2", stream~open("read"))
