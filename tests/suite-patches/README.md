@@ -5,7 +5,8 @@ directory). `suite.yml` takes one's name as its `test_patch` input, and
 `windows-native.yml` its path (`tests/suite-patches/NAME.patch`), to run
 the suite with the change before it is committed. A patch goes away once test/trunk has it.
 
-Now: none. The last one, `windows-access.patch` (`File`,
+Now: `lines-pipe.patch` (`LINES`, `test_lines_stdin_pipe`: a loop until `LINES`
+is 0 reads all that a pipe gives). The last one before it, `windows-access.patch` (`File`,
 `test_canread_canwrite_windows`: links and files in use; only on Windows), is in
 test/trunk since r14126; before it, `file-access.patch` (`File`,
 `test_canread_canwrite_unix`: `canRead` and `canWrite` as the shell's `test`,

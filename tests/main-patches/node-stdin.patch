@@ -19,11 +19,15 @@ Index: common/platform/node/node-pre.js
    var FIONREAD = 0x541B, stdinAhead = null, origIoctl = FS.ioctl, origRead = FS.read;
    function stdinAvailable(stream) {
      if (stdinAhead && stdinAhead.length) return stdinAhead.length;
-@@ -245,6 +247,7 @@
+@@ -245,7 +247,10 @@
      var st;
      try { st = fs.fstatSync(0); } catch (e) { return 0; }
      if (st.isFile()) return Math.max(0, st.size - stream.position);
+-    if (!st.isFIFO() && !st.isSocket()) return 0;
 +    if (st.isCharacterDevice() && !require('tty').isatty(0)) throw new FS.ErrnoError(ERRNO_CODES.ENOTTY);
-     if (!st.isFIFO() && !st.isSocket()) return 0;
++    // the mode itself: on Windows isFIFO() is false for a pipe too
++    var type = st.mode & 0xF000;
++    if (type !== 0x1000 && type !== 0xC000) return 0;       // S_IFIFO, S_IFSOCK
      var buf = Buffer.alloc(65536), n = 0;
      try { n = fs.readSync(0, buf, 0, buf.length, null); }
+     catch (e) { if (e.code !== 'EAGAIN' && e.code !== 'EOF') throw e; }

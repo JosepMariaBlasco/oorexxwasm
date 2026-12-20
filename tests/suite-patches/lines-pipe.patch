@@ -1,0 +1,24 @@
+Index: ooRexx/base/bif/LINES.testGroup
+===================================================================
+--- ooRexx/base/bif/LINES.testGroup	(revision 14176)
++++ ooRexx/base/bif/LINES.testGroup	(working copy)
+@@ -334,4 +334,19 @@
+   address system program '< /dev/zero' with output stem zero.
+   self~assertSame("11 11 11 11 11 11", zero.1~strip)
+ 
++-- a loop until LINES is 0 reads all that a pipe gives (under Node on Windows it
++-- read nothing).  The child waits a little, so that the other end has written.
++::method test_lines_stdin_pipe
++  file = "delMe.test_lines_stdin_pipe"
++  call SysFileDelete file
++  call lineout file, "line1"
++  call lineout file, "line2"
++  call lineout file
++  if .File~separator == "/" then type = "cat"
++                            else type = "type"
++  program = 'rexx -e "call SysSleep 0.5; n = 0; do while lines() > 0; call linein; n = n + 1; end; say n"'
++  address system type file '|' program with output stem out.
++  call SysFileDelete file
++  self~assertSame("2", out.1~strip)
++
+ ::options novalue error
