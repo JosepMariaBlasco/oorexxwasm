@@ -1,0 +1,152 @@
+=== tests/windows/getkey/special-keys.rex
+Ctrl+C                   'READY1' | 'key 03' | 'DONE'
+Ctrl+Z                   'READY1' | 'key 1A' | 'DONE'
+Ctrl+D                   'READY1' | 'key 04' | 'DONE'
+Tab                      'READY1' | 'key 09' | 'DONE'
+Esc                      'READY1' | 'key 1B' | 'DONE'
+Backspace                'READY1' | 'key 08' | 'DONE'
+Enter                    'READY1' | 'key 0D' | 'DONE'
+Up                       'READY1' | 'key E048' | 'DONE'
+F1                       'READY1' | 'key 003B' | 'DONE'
+F12                      'READY1' | 'key E086' | 'DONE'
+Delete                   'READY1' | 'key E053' | 'DONE'
+Alt+a                    'READY1' | 'key 61' | 'DONE'
+e acute                  'READY1' | 'key 82' | 'DONE'
+euro                     'READY1' | 'key 3F' | 'DONE'
+Ctrl+C, echo             'READY1' | 'key 03' | 'DONE'
+Tab, echo                'READY1' | 'key 09' | 'DONE'
+Enter, echo              'READY1' | 'key 0D' | 'DONE'
+Up, echo                 'READY1' | 'key E048' | 'DONE'
+e acute, echo            'READY1\xe9' | 'key 82' | 'DONE'
+Ctrl+C, then in LINEIN   'READY1' | 'key 03' | 'READY2line' | 'DONE'
+Ctrl+C, then a line      'READY1' | 'key 03' | 'READY2hola' | 'line hola' | 'DONE'
+Up                         E0 48
+Down                       E0 50
+Right                      E0 4D
+Left                       E0 4B
+Home                       E0 47
+End                        E0 4F
+F1                         00 3B
+F2                         00 3C
+F3                         00 3D
+F4                         00 3E
+Insert                     E0 52
+Delete                     E0 53
+PgUp                       E0 49
+PgDn                       E0 51
+F5                         00 3F
+F6                         00 40
+F7                         00 41
+F8                         00 42
+F9                         00 43
+F10                        00 44
+F11                        E0 85
+F12                        E0 86
+Shift+Up                   E0 48
+Shift+Down                 E0 50
+Shift+Right                E0 4D
+Shift+Left                 E0 4B
+Shift+Home                 E0 47
+Shift+End                  E0 4F
+Shift+F1                   00 54
+Shift+F2                   00 55
+Shift+F3                   00 56
+Shift+F4                   00 57
+Shift+Insert               E0 52
+Shift+Delete               E0 53
+Shift+PgUp                 E0 49
+Shift+PgDn                 E0 51
+Shift+F5                   00 58
+Shift+F6                   00 59
+Shift+F7                   00 5A
+Shift+F8                   00 5B
+Shift+F9                   00 5C
+Shift+F10                  00 5D
+Shift+F11                  E0 87
+Shift+F12                  E0 88
+Alt+Up                     00 98
+Alt+Down                   00 A0
+Alt+Right                  00 9D
+Alt+Left                   00 9B
+Alt+Home                   00 97
+Alt+End                    00 9F
+Alt+F1                     00 68
+Alt+F2                     00 69
+Alt+F3                     00 6A
+Alt+F4                     00 6B
+Alt+Insert                 00 A2
+Alt+Delete                 00 A3
+Alt+PgUp                   00 99
+Alt+PgDn                   00 A1
+Alt+F5                     00 6C
+Alt+F6                     00 6D
+Alt+F7                     00 6E
+Alt+F8                     00 6F
+Alt+F9                     00 70
+Alt+F10                    00 71
+Alt+F11                    E0 8B
+Alt+F12                    E0 8C
+Ctrl+Up                    E0 8D
+Ctrl+Down                  E0 91
+Ctrl+Right                 E0 74
+Ctrl+Left                  E0 73
+Ctrl+Home                  E0 77
+Ctrl+End                   E0 75
+Ctrl+F1                    00 5E
+Ctrl+F2                    00 5F
+Ctrl+F3                    00 60
+Ctrl+F4                    00 61
+Ctrl+Insert                E0 92
+Ctrl+Delete                E0 93
+Ctrl+PgUp                  E0 86
+Ctrl+PgDn                  E0 76
+Ctrl+F5                    00 62
+Ctrl+F6                    00 63
+Ctrl+F7                    00 64
+Ctrl+F8                    00 65
+Ctrl+F9                    00 66
+Ctrl+F10                   00 67
+Ctrl+F11                   E0 89
+Ctrl+F12                   E0 8A
+Shift+Tab                  09
+Backspace                  08
+Ctrl+H or Ctrl+Backspace   08
+Ctrl+@                     00 03
+Alt+x                      78
+Alt+1                      31
+Esc                        1B
+Ctrl+Enter                 0A
+ahead, two keys                   'SLEEPING\r\n61 62 DONE\r\n'
+ahead, a letter, Up, Esc          'SLEEPING\r\n61 1B DONE\r\n'
+ahead, a key and a line           'SLEEPING\r\nkey 61\r\nLINE\r\nhola\r\nline [hola]\r\nDONE\r\n'
+ahead, a key, a line corrected    'SLEEPING\r\nkey 61\r\nLINE\r\nhola\r\nline [hola]\r\nDONE\r\n'
+ahead, a key and part of a line   'SLEEPING\r\nkey 61\r\nLINE\r\nhola\r\nline [hola]\r\nDONE\r\n'
+=== tests/windows/getkey/getkey.rex
+'\x1b[1t\x1b[c\x1b[?1004h\x1b[?9001h\x1b[?7l\x1b[?7hREADY1READY2bREADY3\r\nkeys 61 62 0D\r\nREADY4\x1b[3;7Hhola\x1b[3;11H\x1b[3;11H\r\nline hola\r\n\x1b[?7l\x1b[?7h\x1b[H\x1b[2J\x1b[3J\x1b[1;1HSysCls 0\r\nDONE\r\n'
+=== tests/windows/stdin.rex
+NUL    rc 0 out 1 0 0 0 [] 0 0 err 0
+file   rc 0 out 1 1 10 1 [one] 1 5 err 0
+pipe   rc 0 out 1 1 1 1 [one] 1 1 err 0
+loop   rc 0 out 1 2 lines err 0
+late   rc 0 out 1 2 lines err 0
+empty  rc 0 out 1 0 0 0 [] 0 0 err 0
+js nul rc 0 out 1 v22.24.0 mode 20666 fifo false char true file false tty false read 0 err 0
+js pip rc 0 out 1 v22.24.0 mode 10000 fifo false char false file false tty false read 10 err 0
+=== tests/windows/named-pipes.rex
+open src: rc 0 | open READY: type TRANSIENT | lines 1 chars 1 | [one] [two] | lines 0 chars 0 [] NOTREADY | close READY:
+open late: rc 0 | open READY: type TRANSIENT | lines 1 chars 1 | [one] [two] | lines 0 chars 0 [] NOTREADY | close READY:
+bifs src: rc 0 | chars 1 lines 1 [one] [two] lines 0 chars 0
+bifs late: rc 0 | chars 1 lines 1 [one] [two] lines 0 chars 0
+linein src: rc 0 | [one] [two] [] NOTREADY
+charin src: rc 0 | 6F6E65 0D0A7477 6F0D0A NOTREADY
+loop src: rc 0 | 2 lines
+loop late: rc 0 | 2 lines
+lineout sink: rc 0 | 0 0 0 READY TRANSIENT | READY:
+  the server got "" "" "hello\r\nthere\r\nabc"
+writeonly sink: rc 0 | open READY: type TRANSIENT | 0 0 0 READY | close READY:
+  the server got "" "" "hello\r\nthere\r\nabc"
+both duplex: rc 0 | open READY: type TRANSIENT | 0 [one] [two] 0 READY | close READY:
+  the server got "" "" "hello\r\nagain\r\n"
+node, position null: rc 0 | v22.24.0 mode 10000 isFIFO false size 0 read "one\r" then "\ntwo\r\n" write 4
+node, position 0: rc 0 | v22.24.0 mode 10000 isFIFO false size 0 read "one\r" then "\ntwo\r\n" write 4
+##[group]Run W=$(cd .. && pwd); cd "$W/oorexx-test"
