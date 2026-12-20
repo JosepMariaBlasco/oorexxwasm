@@ -1,7 +1,10 @@
 # Runs the official ooRexx test suite (test/trunk at the base revision of the
 # port) on demand, one job per platform, and compares every platform with its
 # reference run in results/ (tests/suite-check.py): the job fails if a group
-# that passed there no longer passes, or fails more.
+# that passed there no longer passes, or fails more, or if a new group fails
+# with no known cause. With no reference for the revision of test/trunk, the
+# newest older one is used: a failing job then asks for a look, since the
+# suite may have changed in between.
 #
 #   native    ooRexx built natively from the same patched tree (the reference
 #             that tells port problems from upstream ones)
@@ -13,7 +16,6 @@
 #             headless browser (tests/suite-browser/run.py)
 #   windows   the node variant (bin-node-test) under Node on windows-latest,
 #             run from Git Bash; compared with results/suite-windows-*.csv
-#             (or, while there is none, with the node reference)
 #
 # A change to main/trunk not committed yet (main_patch, a file of
 # tests/main-patches/) is applied after the series; a change to the suite
@@ -185,15 +187,9 @@ jobs:
       - name: Compare with the reference run
         run: |
           OUT=$RUNNER_TEMP/suite-$PLATFORM
-          case $PLATFORM in node) ref=wasm ;; native) ref=native ;; *) ref=web-$PLATFORM ;; esac
-          BASE=results/suite-$ref-r$REV-series.csv
           { echo "## $PLATFORM (test/trunk r$REV)"; echo; } >> "$GITHUB_STEP_SUMMARY"
-          if [[ ! -f $BASE ]]; then
-            echo "No reference run $BASE: nothing to compare with." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "Reference: \`$BASE\`" >> "$GITHUB_STEP_SUMMARY"; echo >> "$GITHUB_STEP_SUMMARY"
-          python tests/suite-check.py "$BASE" "$OUT/results.csv" --pattern "$PATTERN" --md "$OUT/check.md"; rc=$?
+          # "|| rc=$?": the shell runs with -e, and the summary is wanted above all when it fails
+          rc=0; python tests/suite-check.py --platform "$PLATFORM" --rev "$REV" "$OUT/results.csv" --pattern "$PATTERN" --md "$OUT/check.md" || rc=$?
           cat "$OUT/check.md" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the results
@@ -311,17 +307,11 @@ jobs:
         run: |
           W=$(cd .. && pwd)
           ORX_WASM_WORK=$W tests/run-suite.sh "$W/build-wasm/bin-node-test/rexx" "$RUNNER_TEMP/suite-windows" "$(nproc)" 300 "$PATTERN"
-      - name: Compare with the node reference run
+      - name: Compare with the reference run
         run: |
           OUT=$RUNNER_TEMP/suite-windows
-          BASE=results/suite-windows-r$REV-series.csv
-          [[ -f $BASE ]] || BASE=results/suite-wasm-r$REV-series.csv
-          if [[ ! -f $BASE ]]; then
-            { echo "## windows (Node on windows-latest, test/trunk r$REV)"; echo; echo "No reference run for r$REV: nothing to compare with."; } | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          { echo "## windows (Node on windows-latest, test/trunk r$REV)"; echo; echo "Reference: \`$BASE\`"; echo; } >> "$GITHUB_STEP_SUMMARY"
-          python tests/suite-check.py "$BASE" "$OUT/results.csv" --pattern "$PATTERN" --md "$OUT/check.md"; rc=$?
+          { echo "## windows (Node on windows-latest, test/trunk r$REV)"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          rc=0; python tests/suite-check.py --platform windows --rev "$REV" "$OUT/results.csv" --pattern "$PATTERN" --md "$OUT/check.md" || rc=$?
           cat "$OUT/check.md" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the results

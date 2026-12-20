@@ -242,8 +242,9 @@ The suite also runs in GitHub Actions on demand
 ([`.github/workflows/suite.yml`](.github/workflows/suite.yml): Actions >
 suite > Run workflow), one job per platform (native, Node, Chromium; Firefox
 and WebKit when asked for). Each job compares its run with the reference CSV
-in `results/` (`tests/suite-check.py`) and fails if a group got worse; the
-run's summary puts all platforms side by side.
+in `results/` (`tests/suite-check.py`; with none for the revision, the newest
+older one) and fails if a group got worse; the run's summary puts all
+platforms side by side.
 
 ## Repository layout
 
