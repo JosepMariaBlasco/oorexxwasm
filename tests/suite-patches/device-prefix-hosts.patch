@@ -1,0 +1,26 @@
+Index: ooRexx/base/bif/QUALIFY.testGroup
+===================================================================
+--- ooRexx/base/bif/QUALIFY.testGroup	(revision 14214)
++++ ooRexx/base/bif/QUALIFY.testGroup	(working copy)
+@@ -286,7 +286,7 @@
+ 
+ -- the prefix "\\.\" stays if it was given, also when written with forward slashes
+ ::method test_qualify_arg_device_prefix
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if .File~separator \== "\" then return -- not Windows, natively or as a host
+   do device over "nul", "COM10", "pipe\ooRexx-test-no-such-pipe"
+     expected = "\\.\"device
+     do prefix over "\\.\", "//./", "\\./", "/\.\"
+Index: ooRexx/base/class/Stream.testGroup
+===================================================================
+--- ooRexx/base/class/Stream.testGroup	(revision 14214)
++++ ooRexx/base/class/Stream.testGroup	(working copy)
+@@ -2954,7 +2954,7 @@
+ 
+ -- Windows takes //./pipe/name for \\.\pipe\name
+ ::method test_named_pipe_forward_slashes
+-  if \.RexxInfo~platform~caselessStartsWith("Windows") then return
++  if \self~hasNamedPipes then return
+   pipe = self~pipeServer("write")
+   if pipe == "" then return
+   stream = .Stream~new(pipe~translate("/", "\"))
