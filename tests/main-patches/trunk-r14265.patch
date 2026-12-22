@@ -1,0 +1,4778 @@
+Index: common/platform/windows/SysFile.cpp
+===================================================================
+--- common/platform/windows/SysFile.cpp	(revision 14207)
++++ common/platform/windows/SysFile.cpp	(revision 14265)
+@@ -47,8 +47,55 @@
+ #include <time.h>
+ #include <conio.h>
+ #include <stdio.h>
++#include <windows.h>
+ 
++// set by the console's control handler once it has posted the HALT of a
++// Ctrl+C; see SysFile::readBlock()
++static HANDLE consoleInterruptEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
++
+ /**
++ * Called by the console's control handler after it has posted the HALT of a
++ * Ctrl+C, to wake up a console read that is waiting for it.
++ */
++void SysFile::consoleInterrupted()
++{
++    SetEvent(consoleInterruptEvent);
++}
++
++/**
++ * _read(), with one addition for the console.
++ *
++ * A console read ended by Ctrl+C returns no data, as Ctrl+Z does, and nothing
++ * in what it returns tells the two apart.  Windows runs the console's control
++ * handler, which posts the HALT, in a thread of its own, normally a fraction
++ * of a millisecond after the read has returned: without waiting for it, the
++ * program went on with the next clause, and the HALT came some clauses later,
++ * or never, if the program ended first.  So a console read that gives nothing
++ * waits a little for the handler.  For a Ctrl+Z, that is the whole wait, once
++ * per end of input.
++ *
++ * @param data   Where to read.
++ * @param length The most bytes to read.
++ *
++ * @return What _read() returns.
++ */
++int SysFile::readBlock(void *data, unsigned int length)
++{
++    if (!isTTY || consoleInterruptEvent == NULL)
++    {
++        return _read(fileHandle, data, length);
++    }
++    // a Ctrl+C from before this read does not count
++    ResetEvent(consoleInterruptEvent);
++    int result = _read(fileHandle, data, length);
++    if (result == 0)
++    {
++        WaitForSingleObject(consoleInterruptEvent, 100);
++    }
++    return result;
++}
++
++/**
+  * Default constructor for a SysFile object.
+  */
+ SysFile::SysFile()
+@@ -65,6 +112,7 @@
+     device = false;
+     writeable = false;
+     readable = false;
++    namedPipe = false;
+     isTTY = false;
+     buffer = NULL;
+     bufferSize = DEFAULT_BUFFER_SIZE;
+@@ -121,6 +169,14 @@
+     }
+ 
+     getStreamTypeInfo();
++    // Windows says that a pipe is a pipe, but gives no permissions for it:
++    // whether we can read from it depends on how we have opened it
++    struct _stati64 fileInfo;
++    namedPipe = _fstati64(fileHandle, &fileInfo) == 0 && (fileInfo.st_mode & _S_IFMT) == _S_IFIFO;
++    if (namedPipe)
++    {
++        readable = (openFlags & (_O_WRONLY | _O_RDWR)) != _O_WRONLY;
++    }
+     // set the default buffer size (and allocate the buffer)
+     setBuffering(true, 0);
+     return true;
+@@ -138,6 +194,7 @@
+ {
+     // we didn't open this.
+     openedHandle = false;
++    namedPipe = false;
+     fileHandle = handle;
+     ungetchar = -1;            // -1 indicates no char
+     getStreamTypeInfo();
+@@ -338,7 +395,7 @@
+                 if (len >= bufferSize)
+                 {
+                     unsigned int request = len > 0x40000000 ? 0x40000000 : (unsigned int)len;
+-                    int blockRead = _read(fileHandle, buf, request);
++                    int blockRead = readBlock(buf, request);
+                     if (blockRead <= 0)
+                     {
+                         // not get anything?
+@@ -360,7 +417,7 @@
+                     continue;
+                 }
+                 // read another chunk of data.
+-                int blockRead = _read(fileHandle, buffer, (unsigned int)bufferSize);
++                int blockRead = readBlock(buffer, (unsigned int)bufferSize);
+                 if (blockRead <= 0)
+                 {
+                     // not get anything?
+@@ -398,7 +455,7 @@
+     {
+         while (len > 0)
+         {
+-            int blockRead = _read(fileHandle, buf + bytesRead, (unsigned int)len);
++            int blockRead = readBlock(buf + bytesRead, (unsigned int)len);
+             if (blockRead <= 0)
+             {
+                 // not get anything?
+@@ -1255,6 +1312,21 @@
+         return (_kbhit() != 0) ? 1 : 0;
+     }
+ 
++    // _eof() only knows about the data that has arrived already, and the other
++    // end of a named pipe may still be writing: as on Unix, we read a character
++    // (this waits until there is one, or the other end closes the pipe), and
++    // keep it for the next read.
++    if (namedPipe)
++    {
++        char c;
++        size_t bytesRead;
++        if (!read(&c, 1, bytesRead) || bytesRead == 0)
++        {
++            return false;
++        }
++        return ungetc(c);
++    }
++
+     // we've already checked for buffered input, now check to see if the .
+     // stream is readable.
+     return !atEof();
+Index: extensions/rxsock/smtp.cls
+===================================================================
+--- extensions/rxsock/smtp.cls	(revision 14207)
++++ extensions/rxsock/smtp.cls	(revision 14265)
+@@ -169,7 +169,7 @@
+ use strict arg cmd, respcode
+ cmdresponse[cmdresponse~items + 1] = cmd
+ retc = strmsock~lineout(cmd)
+-if retc = 1 then return .true
++if strmsock~state <> 'READY' then return .true
+ /* get the response, possibly multiple lines */
+ cmdresponse[cmdresponse~items + 1] = strmsock~linein()
+ startresp = cmdresponse~items
+Index: common/platform/windows/SysFile.hpp
+===================================================================
+--- common/platform/windows/SysFile.hpp	(revision 14207)
++++ common/platform/windows/SysFile.hpp	(revision 14265)
+@@ -118,6 +118,8 @@
+     bool nextLine(size_t &bytesRead);
+     bool seekForwardLines(int64_t startPosition, int64_t &lineCount, int64_t &endPosition);
+ 
++    static void consoleInterrupted();
++
+     inline bool isTransient() { return transient; }
+     inline bool isDevice() { return device; }
+     inline bool isReadable() { return readable; }
+@@ -134,6 +136,7 @@
+ protected:
+     void   getStreamTypeInfo();
+     ssize_t writeData(const char *data, size_t length);
++    int    readBlock(void *data, unsigned int length);
+ 
+     int    fileHandle;      // separate file handle
+     int    errInfo;         // last error info
+@@ -147,6 +150,7 @@
+     bool   device;          // this stream is a device.
+     bool   writeable;       // stream is capable of output
+     bool   readable;        // stream is capable in input
++    bool   namedPipe;       // a pipe that we opened by its name
+     bool   isTTY;           // a keyboard based stream.
+     char  *buffer;          // our read/write buffer.
+     size_t bufferSize;      // the size of the buffer
+Index: rexxapi/client/platform/unix/SysLocalAPIManager.cpp
+===================================================================
+--- rexxapi/client/platform/unix/SysLocalAPIManager.cpp	(revision 14207)
++++ rexxapi/client/platform/unix/SysLocalAPIManager.cpp	(revision 14265)
+@@ -48,6 +48,8 @@
+ #include <unistd.h>
+ #include <signal.h>
+ #include <sys/types.h>
++#include <sys/wait.h>
++#include <errno.h>
+ #include "SysProcess.hpp"
+ 
+ #ifdef AIX
+@@ -99,7 +101,19 @@
+ 
+     if (pid != 0)
+     {
+-        // we are the parent process
++        // we are the parent process.  The child ends as soon as it has started
++        // the server; collect it here.
++        int status = 0;
++        pid_t ended;
++        do
++        {
++            ended = waitpid(pid, &status, 0);
++        } while (ended < 0 && errno == EINTR);
++
++        if (ended == pid && !(WIFEXITED(status) && WEXITSTATUS(status) == 0))
++        {
++            throw new ServiceException(API_FAILURE, "Unable to start API server");
++        }
+         return;
+     }
+     // if we get here we are the child process
+@@ -107,6 +121,15 @@
+     // become the session leader
+     setsid();
+ 
++    // The server runs in a child of this process, which ends now: the server
++    // is not a child of the process that needed it, which may wait for its
++    // own children (SysWait() would never return).
++    pid = fork();
++    if (pid != 0)
++    {
++        _exit(pid < 0 ? 1 : 0);
++    }
++
+     // housekeeping - chdir to the root subdir and close all open files
+     int ignore = chdir("/");
+     for(int i = 0; i < 1024; i++)
+Index: common/platform/java/SysFileCallsJava.cpp
+===================================================================
+--- common/platform/java/SysFileCallsJava.cpp	(revision 14207)
++++ common/platform/java/SysFileCallsJava.cpp	(revision 14265)
+@@ -724,6 +724,12 @@
+             return rxj_result(rc);
+         }
+         rxj_fill_stat(st, f);
++        if (f[F_TYPE] == 6)            /* a named pipe (\\.\pipe\name): its type alone,     */
++        {                              /* with no permissions, as Windows' C library gives  */
++            st->st_mode = S_IFIFO;     /* it: TRANSIENT, not readable, so LINES and CHARS   */
++                                       /* are 0, as natively                                */
++            return 0;
++        }
+         int m = rxj_dev_modes[slot];
+         st->st_mode = S_IFREG | (m == O_RDONLY ? 0444 : m == O_WRONLY ? 0200 : 0644);
+         return 0;
+Index: interpreter/streamLibrary/StreamNative.cpp
+===================================================================
+--- interpreter/streamLibrary/StreamNative.cpp	(revision 14207)
++++ interpreter/streamLibrary/StreamNative.cpp	(revision 14265)
+@@ -1872,8 +1872,9 @@
+     // is this a non-persisent stream?
+     if (fileInfo.isTransient())
+     {
+-        // just return a success/failure indicator
+-        return fileInfo.hasData() ? 1 : 0;
++        // just return a success/failure indicator.  A stream opened for WRITE
++        // may have been opened for reading too: do not wait for data there.
++        return !write_only && fileInfo.hasData() ? 1 : 0;
+     }
+     // non-input stream?  Never have lines for those
+     if (!read_only && !read_write)
+@@ -1995,8 +1996,9 @@
+     // is this a non-persisent stream?
+     if (fileInfo.isTransient())
+     {
+-        // just return a success/failure indicator
+-        return fileInfo.hasData() ? 1 : 0;
++        // just return a success/failure indicator.  A stream opened for WRITE
++        // may have been opened for reading too: do not wait for data there.
++        return !write_only && fileInfo.hasData() ? 1 : 0;
+     }
+     // non-input stream?  Never have lines for those
+     if (!read_only && !read_write)
+Index: interpreter/concurrency/ActivationFrame.cpp
+===================================================================
+--- interpreter/concurrency/ActivationFrame.cpp	(revision 14207)
++++ interpreter/concurrency/ActivationFrame.cpp	(revision 14265)
+@@ -62,6 +62,11 @@
+     return activation->getEffectivePackageObject();
+ }
+ 
++bool RexxActivationFrame::isFrameOf(ActivationBase *a)
++{
++    return activation == a;
++}
++
+ RexxObject *RexxActivationFrame::getContextObject()
+ {
+     return activation->getContextObject();
+Index: interpreter/concurrency/ActivationFrame.hpp
+===================================================================
+--- interpreter/concurrency/ActivationFrame.hpp	(revision 14207)
++++ interpreter/concurrency/ActivationFrame.hpp	(revision 14265)
+@@ -41,6 +41,7 @@
+ #include "Activity.hpp"
+ 
+ class RexxActivation;
++class ActivationBase;
+ class NativeActivation;
+ class MethodClass;
+ class StackFrameClass;
+@@ -88,6 +89,8 @@
+     virtual BaseExecutable *executable() = 0;
+     virtual StackFrameClass *createStackFrame() = 0;
+     virtual PackageClass *getPackage() = 0;
++    // is this the frame of this Rexx activation?
++    virtual bool isFrameOf(ActivationBase *a) { return false; }
+ 
+  protected:
+ 
+@@ -108,6 +111,7 @@
+     BaseExecutable *executable() override;
+     StackFrameClass *createStackFrame() override;
+     PackageClass *getPackage() override;
++    bool isFrameOf(ActivationBase *a) override;
+     RexxObject *getContextObject();
+ 
+  protected:
+Index: interpreter/concurrency/Activity.cpp
+===================================================================
+--- interpreter/concurrency/Activity.cpp	(revision 14207)
++++ interpreter/concurrency/Activity.cpp	(revision 14265)
+@@ -752,8 +752,9 @@
+         return false;
+     }
+ 
+-    // just create a condition object and process the traps.
+-    DirectoryClass *conditionObj = createConditionObject(condition, rc, description, additional, result);
++    // just create a condition object and process the traps.  Nothing else
++    // refers to it until a trap puts it in its queue of pending conditions
++    Protected<DirectoryClass> conditionObj = createConditionObject(condition, rc, description, additional, result);
+     return raiseCondition(conditionObj);
+ }
+ 
+@@ -1250,6 +1251,11 @@
+         }
+     }
+ 
++    // terminating a frame closes its streams, which can run Rexx code.  A
++    // condition there replaces conditionobj, or clears it once it has been
++    // trapped, so keep the one we are raising
++    Protected<DirectoryClass> exobj = conditionobj;
++
+     // if we're raised within a real Rexx context, we need to deal with forwarded
+     // frames
+     if (topFrame == activation)
+@@ -1269,13 +1275,13 @@
+     }
+ 
+     // and go raise as a condition
+-    if (!raiseCondition(conditionobj))
++    if (!raiseCondition(exobj))
+     {
+         // we're raising a syntax error and this was not trapped by the
+         // top condition.  We start propagating this condition until we either
+         // find a frame that traps this or we run out of frames.
+         // fill in the propagation status
+-        conditionobj->put(TheTrueObject, GlobalNames::PROPAGATED);
++        exobj->put(TheTrueObject, GlobalNames::PROPAGATED);
+         // if we have an Rexx context to work with, unwind to that point,
+         if (activation != OREF_NULL)
+         {
+@@ -1284,7 +1290,7 @@
+             popStackFrame(activation);     // remove it from the stack
+         }
+         // go propagate
+-        raisePropagate(conditionobj);
++        raisePropagate(exobj);
+     }
+ }
+ 
+@@ -1710,6 +1716,8 @@
+  */
+ void Activity::raisePropagate(DirectoryClass *conditionObj)
+ {
++    // conditionobj may no longer hold this once a frame has been removed
++    ProtectedObject p(conditionObj);
+     RexxString *condition = (RexxString *)conditionObj->get(GlobalNames::CONDITION);
+     ActivationBase *activation = getTopStackFrame();
+ 
+@@ -1750,7 +1758,9 @@
+  */
+ void Activity::throwCondition(DirectoryClass *conditionObj)
+ {
+-    // anchored while it propagates (see reraiseException())
++    // anchored while it propagates (see reraiseException()); protected too,
++    // because an error while a frame is terminated replaces conditionobj
++    ProtectedObject p(conditionObj);
+     conditionobj = conditionObj;
+     conditionObj->put(TheTrueObject, GlobalNames::THROWN);
+     conditionObj->put(TheFalseObject, GlobalNames::PROPAGATED);
+@@ -2222,6 +2232,32 @@
+ 
+ 
+ /**
++ * Take what a Rexx activation called, directly or not, out of the
++ * list of activation frames.  This is for an activation that is
++ * being terminated by an error: the C++ code of the calls has not
++ * returned yet, but their activations are no longer there.
++ *
++ * @param activation The Rexx activation.
++ */
++void Activity::disableCalledFrames(ActivationBase *activation)
++{
++    ActivationFrame *frame = activationFrames;
++    while (frame != NULL && !frame->isFrameOf(activation))
++    {
++        frame = frame->next;
++    }
++    // not there if its run() has returned
++    if (frame != NULL)
++    {
++        while (activationFrames != frame)
++        {
++            activationFrames->disableFrame();
++        }
++    }
++}
++
++
++/**
+  * Clean up a popped stack frame.
+  *
+  * @param poppedStackFrame
+@@ -2228,6 +2264,15 @@
+  */
+ void Activity::cleanupStackFrame(ActivationBase *poppedStackFrame)
+ {
++    // the frame is no longer in the activation stack, and its termination can
++    // run Rexx code (closing its streams)
++    ProtectedObject p(poppedStackFrame);
++    // what this frame called has been terminated already, and nothing protects
++    // it, but it is still in the list that tracebacks are built from
++    if (poppedStackFrame->isRexxContext())
++    {
++        disableCalledFrames(poppedStackFrame);
++    }
+     // make sure this frame is terminated first
+     poppedStackFrame->termination();
+     // ensure this never marks anything
+@@ -3959,6 +4004,11 @@
+             // from a PULL that is a Rexx method), try again from linein
+             value = (line == OREF_NULL || line == TheNilObject) ? lineIn(activation) : line->requestString();
+         }
++        // no queue object: the same as an empty queue
++        else
++        {
++            value = lineIn(activation);
++        }
+     }
+     return value;
+ }
+@@ -3975,7 +4025,9 @@
+ {
+     size_t length = line->getLength();
+     const char *data = line->getStringData();
+-    printf("%.*s" line_end, (int)length, data);
++    // not printf(): it would stop at a null character
++    fwrite(data, 1, length, stdout);
++    fputs(line_end, stdout);
+     return IntegerZero;
+ }
+ 
+Index: interpreter/concurrency/Activity.hpp
+===================================================================
+--- interpreter/concurrency/Activity.hpp	(revision 14207)
++++ interpreter/concurrency/Activity.hpp	(revision 14265)
+@@ -174,6 +174,7 @@
+     void        unwindToDepth(size_t depth);
+     void        unwindToFrame(RexxActivation *frame);
+     void        cleanupStackFrame(ActivationBase *poppedStackFrame);
++    void        disableCalledFrames(ActivationBase *activation);
+     ArrayClass  *generateStackFrames(bool skipFirst);
+ 
+     // allow TraceObject's callerStackFrame entry to indicate the caller that caused the spawned activity
+Index: interpreter/execution/RexxActivation.cpp
+===================================================================
+--- interpreter/execution/RexxActivation.cpp	(revision 14207)
++++ interpreter/execution/RexxActivation.cpp	(revision 14265)
+@@ -942,8 +942,10 @@
+     // process each item currently in the queue
+     while (i--)
+     {
+-        // get the next handler and its condition object off the queue
+-        ArrayClass *pending = (ArrayClass *)conditionQueue->pull();
++        // get the next handler and its condition object off the queue.  They
++        // need protection: a SIGNAL ON trap is turned off when it is taken,
++        // and then nothing else refers to either of them
++        Protected<ArrayClass> pending = (ArrayClass *)conditionQueue->pull();
+         TrapHandler *trapHandler = (TrapHandler *)pending->get(1);
+         // condition in DELAY state?
+         if (trapHandler->isDelayed())
+@@ -1667,6 +1669,32 @@
+ 
+ 
+ /**
++ * Keep what a traceback uses of an activation that is about to be popped
++ * before the C++ stack is unwound (EXIT and RAISE in internal calls).  The
++ * run() method of a popped activation is still on the C++ stack until a throw
++ * unwinds it, so the traceback of a condition object still has a line for it.
++ * But nothing marks the activation any more, and it does not mark what it
++ * refers to: what may belong to it only (the code of an INTERPRET, a context
++ * object, the name in a CALL (name)) has to be kept too.
++ *
++ * @param popped The array that keeps the objects, protected by the caller.
++ */
++void RexxActivation::keepForTraceback(ArrayClass *popped)
++{
++    popped->append(this);
++    popped->append(code);
++    if (contextObject != OREF_NULL)
++    {
++        popped->append(contextObject);
++    }
++    if (settings.messageName != OREF_NULL)
++    {
++        popped->append(settings.messageName);
++    }
++}
++
++
++/**
+  * Process a REXX exit instruction
+  *
+  * @param resultObj The result object from the exit (optional)
+@@ -1704,10 +1732,17 @@
+     }
+     else
+     {
++        // the result belongs to nobody while the levels end, and the top
++        // level can raise an error, or call a termination exit, before the
++        // throw below (see keepForTraceback())
++        ProtectedObject keepResult(resultObj);
++        Protected<ArrayClass> popped = new_array((size_t)0);
++
+         // start terminating with this level
+         RexxActivation *activation = this;
+         do
+         {
++            activation->keepForTraceback(popped);
+             // terminate this level
+             activation->termination();
+             // pop from the activity stack
+@@ -2069,12 +2104,7 @@
+         raiseInfo->put(location, 7);
+     }
+ 
+-    // the activations that have been popped: their run() methods are still
+-    // on the C++ stack, until the throw that ends this unwinds them, so the
+-    // traceback of a condition object still has a line for each one.  A popped
+-    // activation does not mark what it refers to: what the traceback uses and
+-    // may belong to that activation only (the code of an INTERPRET, a context
+-    // object, the name in a CALL (name)) has to be kept here too
++    // the activations that have been popped (see keepForTraceback())
+     Protected<ArrayClass> popped = new_array((size_t)0);
+ 
+     // end one level after another until we get to the top level.  This is a
+@@ -2107,16 +2137,7 @@
+         {
+             activity->callTerminationExit(activation);
+         }
+-        popped->append(activation);
+-        popped->append(activation->code);
+-        if (activation->contextObject != OREF_NULL)
+-        {
+-            popped->append(activation->contextObject);
+-        }
+-        if (activation->settings.messageName != OREF_NULL)
+-        {
+-            popped->append(activation->settings.messageName);
+-        }
++        activation->keepForTraceback(popped);
+         // an INTERPRET hands the settings its code has changed (TRACE,
+         // ADDRESS...) back to the code that runs it, as at its normal end
+         // (bug #2215)
+@@ -2422,7 +2443,8 @@
+  *                 pointer to NULL for a lookup without adding
+  *                 to the stream table.
+  *
+- * @return The backing stream object for the name.
++ * @return The backing stream object for the name, or OREF_NULL if it is one
++ *         of the default streams and that is not in .LOCAL.
+  */
+ RexxObject* RexxActivation::resolveStream(RexxString *name, bool input, Protected<RexxString> &fullName, bool *added)
+ {
+@@ -6417,7 +6439,9 @@
+ StackFrameClass *RexxActivation::createStackFrame()
+ {
+     const char *type = StackFrameClass::FRAME_METHOD;
+-    ArrayClass *arguments = OREF_NULL;
++    // this is a new array, and building the traceback line below can run the
++    // garbage collector
++    Protected<ArrayClass> arguments;
+     RexxObject *target = OREF_NULL;
+ 
+     if (isInterpret())
+Index: interpreter/execution/RexxActivation.hpp
+===================================================================
+--- interpreter/execution/RexxActivation.hpp	(revision 14207)
++++ interpreter/execution/RexxActivation.hpp	(revision 14265)
+@@ -193,6 +193,7 @@
+    RexxObject      * forward(RexxObject *, RexxString *, RexxClass *, RexxObject **, size_t, bool);
+    void              returnFrom(RexxObject *result, bool raising = false);
+    void              exitFrom(RexxObject *);
++   void              keepForTraceback(ArrayClass *);
+    void              procedureExpose(RexxVariableBase **variables, size_t count);
+    void              expose(RexxVariableBase **variables, size_t count);
+    void              autoExpose(RexxVariableBase **variables, size_t count);
+Index: interpreter/expression/BuiltinFunctions.cpp
+===================================================================
+--- interpreter/expression/BuiltinFunctions.cpp	(revision 14207)
++++ interpreter/expression/BuiltinFunctions.cpp	(revision 14265)
+@@ -2228,6 +2228,10 @@
+         if (context->getActivity()->callPullExit(context, result))
+         {
+             RexxObject *stream = context->getLocalEnvironment(GlobalNames::STDQUE);
++            if (stream == OREF_NULL)      // no .STDQUE: the same as an empty queue
++            {
++                return GlobalNames::NULLSTRING;
++            }
+             ProtectedObject result;
+             // we do this using a LINEIN method
+             return stream->sendMessage(GlobalNames::LINEIN, result);
+@@ -2240,6 +2244,11 @@
+         Protected<RexxString> fullname;
+         // get a stream for this name
+         RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++        ProtectedObject streamProtect(stream);
++        if (stream == OREF_NULL)      // no .INPUT: nothing to read
++        {
++            return GlobalNames::NULLSTRING;
++        }
+         ProtectedObject result;
+         switch (argcount)
+         {
+@@ -2290,6 +2299,11 @@
+     bool added = false;
+     Protected<RexxString> fullname;
+     RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++    ProtectedObject streamProtect(stream);
++    if (stream == OREF_NULL)      // no .INPUT: nothing to read
++    {
++        return GlobalNames::NULLSTRING;
++    }
+     ProtectedObject result;
+     switch (argcount)
+     {
+@@ -2308,6 +2322,32 @@
+ }
+ 
+ 
++/**
++ * LINEOUT and CHAROUT to a default stream that is not in .LOCAL: they write
++ * to the standard output, as SAY does then, or to the standard error.
++ *
++ * @param name    The stream name, or OREF_NULL.
++ * @param string  The data, or OREF_NULL (nothing is written).
++ * @param newLine Write also a line end.
++ *
++ * @return The residual count, 0.
++ */
++static RexxObject *defaultOutput(RexxString *name, RexxString *string, bool newLine)
++{
++    if (string != OREF_NULL)
++    {
++        bool error = name != OREF_NULL && (name->strCaselessCompare("STDERR") || name->strCaselessCompare("STDERR:"));
++        FILE *file = error ? stderr : stdout;
++        fwrite(string->getStringData(), 1, string->getLength(), file);
++        if (newLine)
++        {
++            fputs(line_end, file);
++        }
++    }
++    return IntegerZero;
++}
++
++
+ BUILTIN(LINEOUT)
+ {
+     const size_t LINEOUT_Min = 0;
+@@ -2334,6 +2374,10 @@
+             if (string != OREF_NULL)
+             {
+                 RexxObject *stream = context->getLocalEnvironment(GlobalNames::STDQUE);
++                if (stream == OREF_NULL)  // no .STDQUE: ignored, as QUEUE does
++                {
++                    return IntegerZero;
++                }
+                 ProtectedObject result;
+                 return stream->sendMessage(GlobalNames::QUEUE, string, result);
+             }
+@@ -2349,6 +2393,11 @@
+         Protected<RexxString> fullName;
+         // resolve the stream name and send the message based on the arguments
+         RexxObject *stream = context->resolveStream(name, false, fullName, &added);
++        ProtectedObject streamProtect(stream);
++        if (stream == OREF_NULL)      // no .OUTPUT or .ERROR
++        {
++            return defaultOutput(name, string, true);
++        }
+         ProtectedObject result;
+         RexxObject *closeResult;
+         switch (argcount)
+@@ -2401,6 +2450,11 @@
+     Protected<RexxString> fullname;
+     // resolve the stream name
+     RexxObject *stream = context->resolveStream(name, false, fullname, &added);
++    ProtectedObject streamProtect(stream);
++    if (stream == OREF_NULL)      // no .OUTPUT or .ERROR
++    {
++        return defaultOutput(name, string, false);
++    }
+     ProtectedObject result;
+     switch (argcount)
+     {
+@@ -2455,6 +2509,10 @@
+     if (check_queue(name))
+     {
+         RexxObject *stream = context->getLocalEnvironment(GlobalNames::STDQUE);
++        if (stream == OREF_NULL)          // no .STDQUE: the same as an empty queue
++        {
++            return IntegerZero;
++        }
+         result = stream->sendMessage(GlobalNames::QUEUED, resultObj);
+     }
+     else
+@@ -2463,6 +2521,11 @@
+         Protected<RexxString> fullname;
+         // resolve the stream
+         RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++        ProtectedObject streamProtect(stream);
++        if (stream == OREF_NULL)      // no .INPUT: nothing to read
++        {
++            return IntegerZero;
++        }
+         result = stream->sendMessage(GlobalNames::LINES, option, resultObj);
+     }
+ 
+@@ -2504,11 +2567,34 @@
+     bool added;
+     Protected<RexxString> fullname;
+     RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++    ProtectedObject streamProtect(stream);
++    if (stream == OREF_NULL)      // no .INPUT: nothing to read
++    {
++        return IntegerZero;
++    }
+     ProtectedObject result;
+     return stream->sendMessage(GlobalNames::CHARS, result);
+ }
+ 
+ 
++/**
++ * The stream for the STREAM function.  If it is a default stream that is not in
++ * .LOCAL, a new stream object with that name answers.
++ */
++static RexxObject *commandStream(RexxActivation *context, RexxString *name, Protected<RexxString> &fullname, bool *added)
++{
++    RexxObject *stream = context->resolveStream(name, true, fullname, added);
++    if (stream == OREF_NULL)
++    {
++        RexxObject *t = OREF_NULL;   // required for the findClass call
++        RexxClass *streamClass = TheRexxPackage->findClass(GlobalNames::STREAM, t);
++        ProtectedObject result;
++        stream = streamClass->sendMessage(GlobalNames::NEW, name, result);
++    }
++    return stream;
++}
++
++
+ BUILTIN(STREAM)
+ {
+     const size_t STREAM_Min = 1;
+@@ -2561,7 +2647,8 @@
+ 
+                 Protected<RexxString> fullname;
+                 // get the stream object and get the state
+-                RexxObject *stream = context->resolveStream(name, true, fullname, NULL);
++                RexxObject *stream = commandStream(context, name, fullname, NULL);
++                ProtectedObject streamProtect(stream);
+                 ProtectedObject result;
+                 return stream->sendMessage(GlobalNames::STATE, result);
+                 break;
+@@ -2577,7 +2664,8 @@
+                 }
+ 
+                 Protected<RexxString> fullname;
+-                RexxObject *stream = context->resolveStream(name, true, fullname, NULL);
++                RexxObject *stream = commandStream(context, name, fullname, NULL);
++                ProtectedObject streamProtect(stream);
+                 ProtectedObject result;
+                 return stream->sendMessage(GlobalNames::DESCRIPTION, result);
+                 break;
+@@ -2605,7 +2693,8 @@
+                 {
+                     Protected<RexxString> fullname;
+                     bool added;
+-                    RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++                    RexxObject *stream = commandStream(context, name, fullname, &added);
++                    ProtectedObject streamProtect(stream);
+                     ProtectedObject resultObj;
+                     RexxString *result = (RexxString *)stream->sendMessage(GlobalNames::COMMAND, command, resultObj);
+                     // if open failed, remove the stream object from stream table again
+@@ -2620,7 +2709,8 @@
+                 {
+                     bool added;
+                     Protected<RexxString> fullname;
+-                    RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++                    RexxObject *stream = commandStream(context, name, fullname, &added);
++                    ProtectedObject streamProtect(stream);
+                     ProtectedObject resultObj;
+                     RexxString *result = (RexxString *)stream->sendMessage(GlobalNames::COMMAND, command, resultObj);
+                     // remove this from the table after the close
+@@ -2633,7 +2723,8 @@
+                 {
+                     bool added;
+                     Protected<RexxString> fullname;
+-                    RexxObject *stream = context->resolveStream(name, true, fullname, &added);
++                    RexxObject *stream = commandStream(context, name, fullname, &added);
++                    ProtectedObject streamProtect(stream);
+                     // this is a real operation, so pass along to the stream object
+                     ProtectedObject resultObj;
+                     RexxString *result = (RexxString *)stream->sendMessage(GlobalNames::COMMAND, command, resultObj);
+@@ -2643,7 +2734,8 @@
+                 else
+                 {
+                     Protected<RexxString> fullname;
+-                    RexxObject *stream = context->resolveStream(name, true, fullname, NULL);
++                    RexxObject *stream = commandStream(context, name, fullname, NULL);
++                    ProtectedObject streamProtect(stream);
+                     ProtectedObject result;
+                     return stream->sendMessage(GlobalNames::COMMAND, command, result);
+                 }
+@@ -2671,6 +2763,10 @@
+     if (context->getActivity()->callQueueSizeExit(context, queuesize))
+     {
+         RexxObject *queue = context->getLocalEnvironment(GlobalNames::STDQUE);
++        if (queue == OREF_NULL)           // no .STDQUE: the same as an empty queue
++        {
++            return IntegerZero;
++        }
+         ProtectedObject result;
+         return queue->sendMessage(GlobalNames::QUEUED, result);
+     }
+@@ -2937,6 +3033,10 @@
+                 reportException(Error_Incorrect_call_maxarg, "RXQUEUE", IntegerOne);
+             }
+             RexxObject *queue = context->getLocalEnvironment(GlobalNames::STDQUE);
++            if (queue == OREF_NULL)       // no .STDQUE: no name to return
++            {
++                queue = TheNilObject;     // an error: .NIL has no GET method
++            }
+             return queue->sendMessage(GlobalNames::GET, result);
+         }
+ 
+@@ -2980,6 +3080,10 @@
+                 reportException(Error_Incorrect_call_symbol, GlobalNames::RXQUEUE, IntegerTwo, queueName);
+             }
+             RexxObject *queue = context->getLocalEnvironment(GlobalNames::STDQUE);
++            if (queue == OREF_NULL)       // no .STDQUE: no queue to change
++            {
++                queue = TheNilObject;     // an error: .NIL has no SET method
++            }
+             return queue->sendMessage(GlobalNames::SET, queueName, result);
+         }
+ 
+Index: interpreter/classes/PackageClass.cpp
+===================================================================
+--- interpreter/classes/PackageClass.cpp	(revision 14207)
++++ interpreter/classes/PackageClass.cpp	(revision 14265)
+@@ -1368,6 +1368,9 @@
+  */
+ void PackageClass::addPackage(PackageClass *p)
+ {
++    // the instance caches its packages with weak references: perhaps nothing
++    // else holds this one until it is in our list, and adding it allocates
++    ProtectedObject protectedPackage(p);
+     // force the directives to be processed first
+     install();
+     // we only create this on the first use
+@@ -2193,8 +2196,9 @@
+  */
+ RexxObject    *PackageClass::options(RexxString *optionName, RexxString *newValue)
+ {
+-    RexxString * strOptionName  = optionalStringArgument(optionName, OREF_NULL, "optionName");
+-    RexxString * strNewValue    = optionalStringArgument(newValue,   OREF_NULL, "newValue");
++    // these can be new strings (from a MAKESTRING method), and nothing else refers to them
++    Protected<RexxString> strOptionName  = optionalStringArgument(optionName, OREF_NULL, "optionName");
++    Protected<RexxString> strNewValue    = optionalStringArgument(newValue,   OREF_NULL, "newValue");
+ 
+     saveInitialPackageSettings();
+ 
+@@ -2202,7 +2206,7 @@
+ 
+     if (strOptionName==OREF_NULL)
+     {
+-        if (strNewValue!=OREF_NULL)     // no option for newValue given
++        if (!strNewValue.isNull())     // no option for newValue given
+         {
+             stringArgument(optionName, ARG_ONE);  // will raise error
+         }
+@@ -2209,8 +2213,9 @@
+         return packageSettings.toString();
+     }
+ 
+-    // optionName is supplied, fetch current value
+-    RexxObject * currentValue = OREF_NULL;
++    // optionName is supplied, fetch current value.  Translating the new
++    // options can run the garbage collector: protect the value to return
++    Protected<RexxObject> currentValue;
+ 
+     typedef enum
+     {
+@@ -2657,10 +2662,12 @@
+  */
+ RexxObject    *PackageClass::clzOptions(RexxString *optionName, RexxString *newValue)   // class level (override related)
+ {
+-    RexxString * strOptionName  = stringArgument(optionName, "optionName"); // first argument mandatory
+-    RexxString * strNewValue    = optionalStringArgument(newValue,   OREF_NULL, "newValue");
++    // these can be new strings (from a MAKESTRING method), and nothing else refers to them
++    Protected<RexxString> strOptionName  = stringArgument(optionName, "optionName"); // first argument mandatory
++    Protected<RexxString> strNewValue    = optionalStringArgument(newValue,   OREF_NULL, "newValue");
+ 
+-    RexxObject * currentValue   = OREF_NULL;
++    // translating the new options can run the garbage collector: protect the value to return
++    Protected<RexxObject> currentValue;
+ 
+     typedef enum
+     {
+Index: interpreter/classes/support/StringUtil.cpp
+===================================================================
+--- interpreter/classes/support/StringUtil.cpp	(revision 14207)
++++ interpreter/classes/support/StringUtil.cpp	(revision 14265)
+@@ -663,7 +663,7 @@
+     // need to do this the hard way
+     while (length--)
+     {
+-        int rc = Utilities::toUpper(*string1++) - Utilities::toUpper(*string2++);
++        int rc = (unsigned char)Utilities::toUpper(*string1++) - (unsigned char)Utilities::toUpper(*string2++);
+         if (rc != 0)
+         {
+             return rc < 0 ? -1 : 1;
+Index: interpreter/classes/MutableBufferClass.cpp
+===================================================================
+--- interpreter/classes/MutableBufferClass.cpp	(revision 14207)
++++ interpreter/classes/MutableBufferClass.cpp	(revision 14265)
+@@ -1390,6 +1390,9 @@
+     tableo = optionalStringArgument(tableo, GlobalNames::NULLSTRING, ARG_ONE);
+     size_t outTableLength = tableo->getLength();
+ 
++    // only an omitted input table means "all the characters".  A null string
++    // given as the input table is a table with no characters, so nothing is translated.
++    bool haveInputTable = tablei != OREF_NULL;
+     tablei = optionalStringArgument(tablei, GlobalNames::NULLSTRING, ARG_TWO);
+     size_t inTableLength = tablei->getLength();
+     const char *inTable = tablei->getStringData();
+@@ -1415,7 +1418,7 @@
+         char ch = *scanPtr;
+         size_t position;
+ 
+-        if (tablei->getLength() != 0)
++        if (haveInputTable)
+         {
+             position = StringUtil::memPos(inTable, inTableLength, ch);
+         }
+Index: interpreter/classes/StringClassMisc.cpp
+===================================================================
+--- interpreter/classes/StringClassMisc.cpp	(revision 14207)
++++ interpreter/classes/StringClassMisc.cpp	(revision 14265)
+@@ -705,6 +705,9 @@
+     tableo = optionalStringArgument(tableo, GlobalNames::NULLSTRING, ARG_ONE);
+     size_t outTableLength = tableo->getLength();
+ 
++    // only an omitted input table means "all the characters".  A null string
++    // given as the input table is a table with no characters, so nothing is translated.
++    bool haveInputTable = tablei != OREF_NULL;
+     tablei = optionalStringArgument(tablei, GlobalNames::NULLSTRING, ARG_TWO);
+     size_t inTableLength = tablei->getLength();
+     const char *inTable = tablei->getStringData();
+@@ -740,7 +743,7 @@
+         size_t position;
+         // if we have a real input table, then scan for the
+         // character.
+-        if (tablei != GlobalNames::NULLSTRING)
++        if (haveInputTable)
+         {
+             // search for the character
+             position = StringUtil::memPos(inTable, inTableLength, ch);
+Index: interpreter/platform/unix/SysRexxUtil.cpp
+===================================================================
+--- interpreter/platform/unix/SysRexxUtil.cpp	(revision 14207)
++++ interpreter/platform/unix/SysRexxUtil.cpp	(revision 14265)
+@@ -1773,7 +1773,8 @@
+ *                                                                        *
+ * Syntax:    call SysWait()                                              *
+ *                                                                        *
+-* Return:    exit code of child                                          *
++* Return:    status of the child, as wait() gives it, or -1 if there is  *
++*            no child to wait for                                        *
+ *************************************************************************/
+ 
+ // (not in a WebAssembly build, which has no child processes to wait for)
+@@ -1781,7 +1782,11 @@
+ RexxRoutine0(int, SysWait)
+ {
+     int iStatus;
+-    wait(&iStatus);
++    // if wait() fails, it does not set the status
++    if (wait(&iStatus) < 0)
++    {
++        return -1;
++    }
+     return iStatus;
+ }
+ #endif
+Index: interpreter/platform/windows/SystemInterpreter.cpp
+===================================================================
+--- interpreter/platform/windows/SystemInterpreter.cpp	(revision 14207)
++++ interpreter/platform/windows/SystemInterpreter.cpp	(revision 14265)
+@@ -50,6 +50,7 @@
+ #include "SystemInterpreter.hpp"
+ #include "Interpreter.hpp"
+ #include "FileNameBuffer.hpp"
++#include "SysFile.hpp"
+ 
+ #include <fcntl.h>
+ #include <io.h>
+@@ -267,7 +268,10 @@
+     // to kill the process.
+     if (dwCtrlType == CTRL_C_EVENT)
+     {
+-        return Interpreter::haltAllActivities(OREF_NULL);
++        bool result = Interpreter::haltAllActivities(OREF_NULL);
++        // a console read that this Ctrl+C has ended waits for the HALT
++        SysFile::consoleInterrupted();
++        return result;
+     }
+     return true;      /* ignore signal */
+ }
+Index: interpreter/platform/windows/SysFileSystem.cpp
+===================================================================
+--- interpreter/platform/windows/SysFileSystem.cpp	(revision 14207)
++++ interpreter/platform/windows/SysFileSystem.cpp	(revision 14265)
+@@ -173,6 +173,21 @@
+ 
+ 
+ /**
++ * Test if a name starts with the Win32 device namespace prefix "\\.\".
++ * Windows takes a forward slash for a backslash here, too.
++ *
++ * @param name   The name to check, as given by the user.
++ *
++ * @return true if the name starts with the prefix, false otherwise.
++ */
++static bool hasDevicePrefix(const char *name)
++{
++    return (name[0] == '\\' || name[0] == '/') && (name[1] == '\\' || name[1] == '/') &&
++        name[2] == '.' && (name[3] == '\\' || name[3] == '/');
++}
++
++
++/**
+  * Generate a fully qualified stream name.
+  *
+  * @param unqualifiedName
+@@ -198,7 +213,7 @@
+         // isFile(), canRead(), or canWrite() will unconditionally return .false for it.
+         // To make things simple, we just remove such a prefix, if it hasn't already
+         // been there in 'unqualifiedName'
+-        if ((strncmp(unqualifiedName, "\\\\.\\", 4) != 0) &&  // didn't start with "\\.\"
++        if (!hasDevicePrefix(unqualifiedName) &&              // didn't start with "\\.\"
+             (strncmp(qualifiedName, "\\\\.\\", 4) == 0))      // starts with "\\.\"
+         {
+             qualifiedName.shiftLeft(4);
+Index: interpreter/instructions/ParseTarget.cpp
+===================================================================
+--- interpreter/instructions/ParseTarget.cpp	(revision 14207)
++++ interpreter/instructions/ParseTarget.cpp	(revision 14265)
+@@ -320,9 +320,8 @@
+     }
+     // the end is the old last match position
+     end = pattern_start;
+-    // the new match position is the current start
+-    pattern_start = start;
+-    // the pattern end is the old pattern start
++    // the match position does not change, but the match is now zero length:
++    // <n is the same as -n followed by +n.
+     pattern_end = pattern_start;
+     // and set the location for word parsing.
+     subcurrent = start;
+Index: extensions/sockets/digest.h
+===================================================================
+--- extensions/sockets/digest.h	(nonexistent)
++++ extensions/sockets/digest.h	(revision 14265)
+@@ -0,0 +1,298 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++
++/* digest.h: the hashes of HTTP's Digest authentication (RFC 7616), for a
++   proxy's password: MD5, SHA-256 and SHA-512/256. Our own, so that a plain
++   TCPSocket needs no OpenSSL, and MD5 is there where OpenSSL's is turned off.
++   No ooRexx in it.
++
++   httpDigest(name, data, out): name "MD5", "SHA-256" or "SHA-512-256"; out,
++   the hash in lowercase hexadecimal; false for another name.                 */
++
++#ifndef OOSOCKETS_DIGEST_H
++#define OOSOCKETS_DIGEST_H
++
++#include <stdint.h>
++#include <string>
++
++namespace httpdigest
++{
++
++inline uint32_t rol32(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
++inline uint32_t ror32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
++inline uint64_t ror64(uint64_t x, int n) { return (x >> n) | (x << (64 - n)); }
++
++// The message padded as MD5 and SHA-256 want it (blocks of 64 bytes); MD5
++// writes the length little-endian, SHA-256 big-endian.
++inline std::string padded64(const std::string &data, bool bigEndian)
++{
++    std::string m = data;
++    uint64_t bits = (uint64_t)data.size() * 8;
++    m.push_back((char)0x80);
++    while (m.size() % 64 != 56)
++    {
++        m.push_back('\0');
++    }
++    for (int i = 0; i < 8; i++)
++    {
++        m.push_back((char)(bits >> (bigEndian ? 56 - 8 * i : 8 * i)));
++    }
++    return m;
++}
++
++inline std::string md5(const std::string &data)
++{
++    static const uint32_t K[64] = {
++        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
++        0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
++        0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
++        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
++        0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
++        0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
++        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
++        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391};
++    static const int R[64] = {7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
++                              5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
++                              4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
++                              6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21};
++    uint32_t h[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
++    std::string m = padded64(data, false);
++    for (size_t at = 0; at < m.size(); at += 64)
++    {
++        uint32_t w[16];
++        for (int i = 0; i < 16; i++)
++        {
++            const unsigned char *p = (const unsigned char *)m.data() + at + 4 * i;
++            w[i] = p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
++        }
++        uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
++        for (int i = 0; i < 64; i++)
++        {
++            uint32_t f;
++            int g;
++            if (i < 16)      { f = (b & c) | (~b & d); g = i; }
++            else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) % 16; }
++            else if (i < 48) { f = b ^ c ^ d;          g = (3 * i + 5) % 16; }
++            else             { f = c ^ (b | ~d);       g = (7 * i) % 16; }
++            uint32_t t = d;
++            d = c;
++            c = b;
++            b = b + rol32(a + f + K[i] + w[g], R[i]);
++            a = t;
++        }
++        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
++    }
++    std::string out;
++    for (int i = 0; i < 16; i++)
++    {
++        out.push_back((char)(h[i / 4] >> (8 * (i % 4))));
++    }
++    return out;
++}
++
++inline std::string sha256(const std::string &data)
++{
++    static const uint32_t K[64] = {
++        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
++        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
++        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
++        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
++        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
++        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
++        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
++        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
++    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
++    std::string m = padded64(data, true);
++    for (size_t at = 0; at < m.size(); at += 64)
++    {
++        uint32_t w[64];
++        for (int i = 0; i < 16; i++)
++        {
++            const unsigned char *p = (const unsigned char *)m.data() + at + 4 * i;
++            w[i] = ((uint32_t)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
++        }
++        for (int i = 16; i < 64; i++)
++        {
++            uint32_t s0 = ror32(w[i - 15], 7) ^ ror32(w[i - 15], 18) ^ (w[i - 15] >> 3);
++            uint32_t s1 = ror32(w[i - 2], 17) ^ ror32(w[i - 2], 19) ^ (w[i - 2] >> 10);
++            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++        }
++        uint32_t v[8];
++        for (int i = 0; i < 8; i++)
++        {
++            v[i] = h[i];
++        }
++        for (int i = 0; i < 64; i++)
++        {
++            uint32_t S1 = ror32(v[4], 6) ^ ror32(v[4], 11) ^ ror32(v[4], 25);
++            uint32_t ch = (v[4] & v[5]) ^ (~v[4] & v[6]);
++            uint32_t t1 = v[7] + S1 + ch + K[i] + w[i];
++            uint32_t S0 = ror32(v[0], 2) ^ ror32(v[0], 13) ^ ror32(v[0], 22);
++            uint32_t maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
++            uint32_t t2 = S0 + maj;
++            v[7] = v[6]; v[6] = v[5]; v[5] = v[4]; v[4] = v[3] + t1;
++            v[3] = v[2]; v[2] = v[1]; v[1] = v[0]; v[0] = t1 + t2;
++        }
++        for (int i = 0; i < 8; i++)
++        {
++            h[i] += v[i];
++        }
++    }
++    std::string out;
++    for (int i = 0; i < 32; i++)
++    {
++        out.push_back((char)(h[i / 4] >> (24 - 8 * (i % 4))));
++    }
++    return out;
++}
++
++// SHA-512/256 (FIPS 180-4): SHA-512 with its own start, cut to 32 bytes.
++inline std::string sha512_256(const std::string &data)
++{
++    static const uint64_t K[80] = {
++        0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL, 0x3956c25bf348b538ULL,
++        0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL, 0xd807aa98a3030242ULL, 0x12835b0145706fbeULL,
++        0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL, 0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL,
++        0xc19bf174cf692694ULL, 0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
++        0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL, 0x983e5152ee66dfabULL,
++        0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL, 0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL,
++        0x06ca6351e003826fULL, 0x142929670a0e6e70ULL, 0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL,
++        0x53380d139d95b3dfULL, 0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
++        0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL, 0xd192e819d6ef5218ULL,
++        0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL, 0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL,
++        0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL, 0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL,
++        0x682e6ff3d6b2b8a3ULL, 0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
++        0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL, 0xca273eceea26619cULL,
++        0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL, 0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL,
++        0x113f9804bef90daeULL, 0x1b710b35131c471bULL, 0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL,
++        0x431d67c49c100d4cULL, 0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL};
++    uint64_t h[8] = {0x22312194fc2bf72cULL, 0x9f555fa3c84c64c2ULL, 0x2393b86b6f53b151ULL, 0x963877195940eabdULL,
++                     0x96283ee2a88effe3ULL, 0xbe5e1e2553863992ULL, 0x2b0199fc2c85b8aaULL, 0x0eb72ddc81c52ca2ULL};
++    std::string m = data;
++    uint64_t bits = (uint64_t)data.size() * 8;
++    m.push_back((char)0x80);
++    while (m.size() % 128 != 112)
++    {
++        m.push_back('\0');
++    }
++    for (int i = 0; i < 8; i++)
++    {
++        m.push_back('\0');                     // the length's high 64 bits
++    }
++    for (int i = 0; i < 8; i++)
++    {
++        m.push_back((char)(bits >> (56 - 8 * i)));
++    }
++    for (size_t at = 0; at < m.size(); at += 128)
++    {
++        uint64_t w[80];
++        for (int i = 0; i < 16; i++)
++        {
++            const unsigned char *p = (const unsigned char *)m.data() + at + 8 * i;
++            w[i] = 0;
++            for (int j = 0; j < 8; j++)
++            {
++                w[i] = (w[i] << 8) | p[j];
++            }
++        }
++        for (int i = 16; i < 80; i++)
++        {
++            uint64_t s0 = ror64(w[i - 15], 1) ^ ror64(w[i - 15], 8) ^ (w[i - 15] >> 7);
++            uint64_t s1 = ror64(w[i - 2], 19) ^ ror64(w[i - 2], 61) ^ (w[i - 2] >> 6);
++            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++        }
++        uint64_t v[8];
++        for (int i = 0; i < 8; i++)
++        {
++            v[i] = h[i];
++        }
++        for (int i = 0; i < 80; i++)
++        {
++            uint64_t S1 = ror64(v[4], 14) ^ ror64(v[4], 18) ^ ror64(v[4], 41);
++            uint64_t ch = (v[4] & v[5]) ^ (~v[4] & v[6]);
++            uint64_t t1 = v[7] + S1 + ch + K[i] + w[i];
++            uint64_t S0 = ror64(v[0], 28) ^ ror64(v[0], 34) ^ ror64(v[0], 39);
++            uint64_t maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
++            uint64_t t2 = S0 + maj;
++            v[7] = v[6]; v[6] = v[5]; v[5] = v[4]; v[4] = v[3] + t1;
++            v[3] = v[2]; v[2] = v[1]; v[1] = v[0]; v[0] = t1 + t2;
++        }
++        for (int i = 0; i < 8; i++)
++        {
++            h[i] += v[i];
++        }
++    }
++    std::string out;
++    for (int i = 0; i < 32; i++)
++    {
++        out.push_back((char)(h[i / 8] >> (56 - 8 * (i % 8))));
++    }
++    return out;
++}
++
++inline bool httpDigest(const std::string &name, const std::string &data, std::string &out)
++{
++    std::string raw;
++    if (name == "MD5")
++    {
++        raw = md5(data);
++    }
++    else if (name == "SHA-256")
++    {
++        raw = sha256(data);
++    }
++    else if (name == "SHA-512-256")
++    {
++        raw = sha512_256(data);
++    }
++    else
++    {
++        return false;
++    }
++    static const char hex[] = "0123456789abcdef";
++    out.clear();
++    for (unsigned char c : raw)
++    {
++        out.push_back(hex[c >> 4]);
++        out.push_back(hex[c & 15]);
++    }
++    return true;
++}
++
++} // namespace httpdigest
++
++#endif
+
+Property changes on: extensions/sockets/digest.h
+___________________________________________________________________
+Added: svn:eol-style
+## -0,0 +1 ##
++native
+\ No newline at end of property
+Index: extensions/sockets/oosockets.cls
+===================================================================
+--- extensions/sockets/oosockets.cls	(revision 14207)
++++ extensions/sockets/oosockets.cls	(revision 14265)
+@@ -64,7 +64,11 @@
+ 
+    .Network has the lookups (resolve, hostName...), this machine's
+    interfaces, and select, which waits on sockets of any of the classes.
++   .URL takes a URL apart: scheme, host, port, path...
+ 
++   s = .TLSSocket~viaProxy(.Network~proxyFor(host), host, 443)
++                                           -- through a proxy, if there is one
++
+    Strings are bytes, and so is the network: nothing is converted.      */
+ 
+ ::requires "oosockets" LIBRARY
+@@ -145,6 +149,62 @@
+ 
+ /* ---- making one --------------------------------------------------------- */
+ 
++/** viaProxy(proxy, host, port [, connectTimeout]) (class method, P19): a
++    TCPSocket connected to host and port through a proxy: its URL, a string
++    or a URL, "http://[user:password@]proxy:port" (HTTP's CONNECT),
++    "socks5://..." (SOCKS5; the name is looked up here) or "socks5h://..."
++    (the proxy looks it up), "socks4://..." and "socks4a://..." the same with
++    SOCKS4, which has a user but no password; .nil, no proxy: as new.
++    Network~proxyFor says which. Or an Array of them, .nil a direct
++    connection (Network~proxiesFor's): tried in turn, the next only when one
++    cannot be reached. connectTimeout is for it all. What fails is 48.3; when it was the
++    proxy that refused, additional[5] is "PROXY". remoteAddress is the
++    proxy's. */
++::method viaProxy class unguarded
++  signal on halt name halted
++  use strict arg proxy, host, port, connectTimeout = .nil
++  if proxy == .nil then return self~new(host, port, connectTimeout)
++  if proxy~isA(.Array) then return self~viaEach(proxy, host, port, connectTimeout, .nil)
++  return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout))
++halted:
++  raise propagate
++
++-- viaProxy with an Array of proxies (Network~proxiesFor's): tried in turn,
++-- .nil a direct connection; the next only when one cannot be reached (no
++-- connection to the proxy, or to the host directly), not when a proxy
++-- refuses. All in connectTimeout. options: a TLSSocket's, or .nil.
++::method viaEach class private unguarded
++  signal on halt name halted
++  use arg list, host, port, connectTimeout, options
++  tls = self~isSubclassOf(.TLSSocket) | self == .TLSSocket
++  if list~items == 0 then raise syntax 88.917 array("proxy", "must be .nil, a proxy's URL or an Array of them; found an empty Array")
++  timeout = checkTimeout(connectTimeout, "viaProxy", "connectTimeout")
++  started = .DateTime~new
++  last = list~last
++  do i = 1 to last
++    left = timeout
++    if timeout \== .nil then left = max(0.001, timeout - (.DateTime~new - started)~totalSeconds)
++    p = list[i]
++    do
++      if p == .nil then do
++        if tls then return self~new(host, port, options, left)
++        return self~new(host, port, left)
++      end
++      if tls then return self~new(.ProxyRoute~new(p, host, port, left, 48.4), options)
++      return self~new(.ProxyRoute~new(p, host, port, left))
++    catch c = syntax
++      goOn = i < last & c~code~left(3) == "48."
++      if goOn then do
++        if p == .nil then goOn = wordPos(c~additional[5], "SOCKET NAME") > 0
++        else goOn = c~additional[1]~startsWith("no connection to the proxy:")
++      end
++      if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
++      if \goOn then raise syntax (c~code) additional (c~additional)
++    end
++  end
++halted:
++  raise propagate
++
+ /** new(host, port [, connectTimeout [, localAddress [, localPort]]]):
+     connects. port is a number, or a service name ("http"). connectTimeout
+     in seconds (fractions allowed); without it, the system's. In place of
+@@ -181,7 +241,14 @@
+     return
+   end
+ 
+-  use strict arg host, port, connectTimeout = .nil, localAddress = "", localPort = 0
++  route = .nil; whom = ""
++  if arg(1, "E"), arg(1)~isA(.ProxyRoute) then do   -- from viaProxy
++    use strict arg route
++    host = route~proxy~host; port = route~proxy~port; connectTimeout = route~timeLeft
++    localAddress = ""; localPort = 0
++    whom = "no connection to the proxy: "
++  end
++  else use strict arg host, port, connectTimeout = .nil, localAddress = "", localPort = 0
+   -- In place of the host, a collection of addresses (or names): tried in
+   -- the order given.
+   addresses = .nil
+@@ -227,14 +294,398 @@
+         name = hostAndPort(peerHost, port)
+       end
+     when r[1] == "TIMEOUT" then
+-      raise syntax (errorCode(self)) additional (failureItems("timed out (" || host || ", port" port")", "ETIMEDOUT", 0, "", "SOCKET"))
++      raise syntax (errorCode(self)) additional (failureItems(whom"timed out (" || host || ", port" port")", "ETIMEDOUT", 0, "", "SOCKET"))
+     otherwise
+-      raise syntax (errorCode(self)) additional (failureItems(r[2] "(" || host || ", port" port")", r[3], r[4], r[5], r[6]))
++      raise syntax (errorCode(self)) additional (failureItems(whom || r[2] "(" || host || ", port" port")", r[3], r[4], r[5], r[6]))
+   end
++  if route \== .nil then self~throughProxy(route)
+   return
+ halted:
+   raise propagate
+ 
++/* ---- through a proxy (P19) ----------------------------------------------- */
++
++-- Connected to route's proxy: asks it for the connection to the host. If it
++-- does not give it, the socket is closed and a SYNTAX condition raised.
++::method throughProxy private
++  expose closed st desc name peerHost peerPort readTimeout writeTimeout
++  signal on halt name halted
++  use arg route
++  select case route~proxy~scheme
++    when "http" then why = self~askHttpProxy(route)
++    when "socks4", "socks4a" then why = self~askSocks4Proxy(route)
++    otherwise why = self~askSocksProxy(route)
++  end
++  if why == .nil then do
++    peerHost = route~host; peerPort = route~port   -- startTLS's name, and the errors'
++    name = hostAndPort(peerHost, peerPort)
++    readTimeout = .nil; writeTimeout = .nil
++    return
++  end
++  self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
++  text = why[1] "(" || route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")"
++  raise syntax (errorCode(self)) additional (failureItems(text, why[2], why[3], "", "PROXY"))
++halted:
++  raise propagate
++
++-- HTTP's CONNECT (RFC 9110, 9.3.6): .nil, or an Array: why not, the
++-- error's name and its number (HTTP's). With a user, the first request goes
++-- without the password, and the second answers what the proxy asked for:
++-- Digest (RFC 7616) if it offers it, else Basic (RFC 7617), so that a
++-- password never goes in clear to a proxy that takes Digest. The same
++-- connection, if the proxy keeps it, else a new one.
++::method askHttpProxy private
++  signal on halt name halted
++  use arg route
++  crlf = "0D0A"x
++  where = hostAndPort(route~host, route~port)
++  user = route~proxy~user
++  auth = ""; sent = ""; stale = .false
++  loop
++    request = "CONNECT" where "HTTP/1.1" || crlf || "Host:" where || crlf
++    if auth \== "" then request ||= "Proxy-Authorization:" auth || crlf
++    why = self~tellProxy(route, request || crlf)
++    if why \== .nil then return why
++    a = self~hearHttpProxy(route)
++    if a~isA(.Array) then return a
++    code = a~code
++    if code < 300 then return .nil
++    -- the first Digest whose algorithm is known; else Basic
++    known = .nil; names = ""
++    do c over a~challenges
++      names ||= " " || c[1]
++      if c[1]~lower == "digest", digestAlgorithm(c[2]) \== .nil then do
++        if known == .nil then known = c
++        else if known[1]~lower == "basic" then known = c
++      end
++      else if c[1]~lower == "basic", known == .nil then known = c
++    end
++    again = .false
++    select
++      when user == .nil then nop
++      when code \== 407 & code \== 401 then nop
++      when sent == "" then do                  -- the proxy asks: answer it
++        if known == .nil, a~challenges~items == 0 then known = .array~of("Basic", .directory~new)
++        if known \== .nil then do
++          if known[1]~lower == "basic", \.Network~proxyBasic then
++            return .array~of("the proxy asks for the password as Basic, in clear, and Network~proxyBasic is .false:" (code a~reason)~strip, "EACCES", code)
++          again = .true
++        end
++      end
++      -- a Digest nonce that has only run out: once more, with the new one
++      when sent == "digest", \stale, known \== .nil, known[1]~lower == "digest", -
++           known[2]["stale"] \== .nil, known[2]["stale"]~lower == "true" then do
++        stale = .true; again = .true
++      end
++      otherwise nop
++    end
++    if \again then leave
++    sent = known[1]~lower
++    if sent == "basic" then auth = "Basic" (user":"route~password)~encodeBase64~translate("", "0d0a"x)
++    else auth = self~digestAnswer(route, known[2], where)
++    if a~keeps then do                         -- what is left of the answer
++      if a~length > 0 then do
++        r = self~hearProxy(route, a~length)
++        if r[1] \== "OK" then return r[2]
++      end
++    end
++    else do
++      why = self~proxyAgain(route)
++      if why \== .nil then return why
++    end
++  end
++  reason = a~reason
++  answer = (code reason)~strip
++  select
++    when code == 401, sent \== "" then        -- tinyproxy's
++      return .array~of("the proxy did not accept the user and the password:" answer, "EACCES", code)
++    when code \== 407 then do
++      select case code
++        when 401, 403 then n = "EACCES"
++        when 504      then n = "ETIMEDOUT"
++        otherwise          n = "HTTP"
++      end
++      return .array~of("the proxy refused the connection:" answer, n, code)
++    end
++    when known == .nil, names \== "" then do
++      names = urlVisible(names~space(1, ","))
++      return .array~of("the proxy asks for a kind of authentication that is not known here:" names~left(min(100, names~length)), "EACCES", code)
++    end
++    when user == .nil then return .array~of("the proxy asks for a user and a password:" answer, "EACCES", code)
++    otherwise return .array~of("the proxy did not accept the user and the password:" answer, "EACCES", code)
++  end
++halted:
++  raise propagate
++
++-- An HTTP proxy's answer, after the 1xx: a Directory (code, reason,
++-- challenges: an Array of Arrays, the scheme and a Directory of its
++-- parameters, by lowercase name; keeps: whether the connection can be used
++-- again; length: the bytes of the body), or an Array: why not (see
++-- askHttpProxy). It is read byte by byte, so that no byte of the host's is
++-- read; at most 16,384 bytes.
++::method hearHttpProxy private
++  signal on halt name halted
++  use arg route
++  room = 16384
++  loop until code >= 200                     -- 1xx: another answer follows
++    code = ""; reason = ""; version = ""
++    headers = .array~new
++    loop first = .true by 0
++      line = .mutableBuffer~new
++      do until ch == "0A"x
++        r = self~hearProxy(route, 1)
++        if r[1] \== "OK" then return r[2]
++        ch = r[2]
++        line~append(ch)
++        room -= 1
++        if room < 0 then return .array~of("the proxy's answer is longer than 16384 bytes", "EPROTO", 0)
++      end
++      line = line~string~strip("T", "0A"x)~strip("T", "0D"x)
++      if first then do
++        parse var line version code reason
++        if version~left(5) \== "HTTP/" | code~length \== 3 | code~verify("0123456789") > 0 then
++          return .array~of("the proxy did not answer as an HTTP proxy", "EPROTO", 0)
++        first = .false
++      end
++      else if line == "" then leave
++      else if line~left(1) == " " | line~left(1) == "09"x, headers~items > 0 then
++        headers[headers~items] ||= " " || line~strip   -- an old folded line
++      else headers~append(line)
++    end
++  end
++  a = .directory~new
++  a~code = code
++  a~reason = urlVisible(reason~strip~left(min(100, reason~strip~length)))
++  a~challenges = .array~new
++  connection = ""; length = .nil; chunked = .false
++  do h over headers
++    parse var h name ":" value
++    select case name~strip~lower
++      when "proxy-authenticate" then
++        do c over proxyChallenges(value)
++          a~challenges~append(c)
++        end
++      when "connection", "proxy-connection" then connection ||= "," || value~lower
++      when "content-length" then do
++        value = value~strip
++        if value~length > 0, value~length < 10, value~verify("0123456789") == 0 then length = value + 0
++        else chunked = .true                   -- not to be trusted: not used again
++      end
++      when "transfer-encoding" then chunked = .true
++      otherwise nop
++    end
++  end
++  words = connection~translate(" ", ",")~space(1)
++  if version == "HTTP/1.0" then a~keeps = wordPos("keep-alive", words) > 0
++  else a~keeps = wordPos("close", words) == 0
++  if chunked | length == .nil then a~keeps = .false
++  if length \== .nil, length > 1048576 then a~keeps = .false
++  a~length = length
++  return a
++halted:
++  raise propagate
++
++-- A new connection to the proxy, for the second request when it closed the
++-- first: .nil, or why not (see askHttpProxy).
++::method proxyAgain private
++  expose buffer atEnd
++  signal on halt name halted
++  use arg route
++  self~nFree
++  buffer = ""; atEnd = .false
++  timeout = route~timeLeft
++  if timeout == .nil then timeout = -1
++  else if timeout <= 0 then return .array~of("the proxy did not answer in time", "ETIMEDOUT", 0)
++  r = self~nConnect(route~proxy~host, route~proxy~port, timeout, 0, "", 0, .Network~lookupLeft)
++  loop while r[1] == "AGAIN"
++    r = self~nConnectMore(r[2])
++  end
++  select case r[1]
++    when "OK" then return .nil
++    when "TIMEOUT" then return .array~of("no connection to the proxy: timed out", "ETIMEDOUT", 0)
++    otherwise return .array~of("no connection to the proxy:" r[2], r[3], r[4])
++  end
++halted:
++  raise propagate
++
++-- Digest's Proxy-Authorization (RFC 7616) for a challenge's parameters; the
++-- method is CONNECT, but in the tests.
++::method digestAnswer private
++  use arg route, p, where, method = "CONNECT"
++  algorithm = digestAlgorithm(p)
++  hash = algorithm~changeStr("-sess", "")
++  user = route~proxy~user; password = route~password
++  realm = p["realm"]; if realm == .nil then realm = ""
++  nonce = p["nonce"]; if nonce == .nil then nonce = ""
++  qops = ""
++  if p["qop"] \== .nil then qops = p["qop"]~lower~translate(" ", ",")~space(1)
++  qop = ""
++  if wordPos("auth", qops) > 0 then qop = "auth"
++  else if wordPos("auth-int", qops) > 0 then qop = "auth-int"
++  cnonce = self~nRandomHex(16)
++  if cnonce == .nil then
++    raise syntax (errorCode(self)) additional (failureItems("the system gives no random numbers (" || -
++      route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")", "EIO", 0, "", "SOCKET"))
++  ha1 = self~nDigest(hash, user":"realm":"password)
++  if algorithm~endsWith("-sess") then ha1 = self~nDigest(hash, ha1":"nonce":"cnonce)
++  a2 = method":"where
++  if qop == "auth-int" then a2 ||= ":" || self~nDigest(hash, "")
++  ha2 = self~nDigest(hash, a2)
++  if qop == "" then response = self~nDigest(hash, ha1":"nonce":"ha2)
++  else response = self~nDigest(hash, ha1":"nonce":00000001:"cnonce":"qop":"ha2)
++  hashed = .false
++  if p["userhash"] \== .nil then hashed = p["userhash"]~lower == "true"
++  if hashed then answer = 'Digest username="'self~nDigest(hash, user":"realm)'"'
++  else if user~verify(xrange("20"x, "7E"x)) == 0, user~pos('"') == 0, user~pos("\") == 0 then
++    answer = 'Digest username="'user'"'
++  else answer = "Digest username*=UTF-8''" || digestEncoded(user)
++  answer ||= ', realm="'quotedText(realm)'", nonce="'quotedText(nonce)'", uri="'where'", algorithm='algorithm
++  answer ||= ', response="'response'"'
++  if qop \== "" then answer ||= ", qop="qop", nc=00000001, cnonce=" || '"'cnonce'"'
++  if p["opaque"] \== .nil then answer ||= ', opaque="'quotedText(p["opaque"])'"'
++  if hashed then answer ||= ", userhash=true"
++  return answer
++
++::method nDigest private external "LIBRARY oosockets proxy_digest"
++::method nRandomHex private external "LIBRARY oosockets proxy_random_hex"
++
++-- SOCKS5 (RFC 1928, and 1929 for the user and the password): as
++-- askHttpProxy; the numbers are SOCKS5's.
++::method askSocksProxy private
++  signal on halt name halted
++  use arg route
++  user = route~proxy~user
++  methods = "00"x
++  if user \== .nil then methods ||= "02"x
++  why = self~tellProxy(route, "05"x || methods~length~d2c || methods)
++  if why \== .nil then return why
++  r = self~hearProxy(route, 2)
++  if r[1] \== "OK" then return r[2]
++  other = .array~of("the proxy did not answer as a SOCKS5 proxy", "EPROTO", 0)
++  if r[2]~left(1) \== "05"x then return other
++  method = r[2]~right(1)
++  select
++    when method == "00"x then nop
++    when method == "02"x, user \== .nil then do
++      why = self~tellProxy(route, "01"x || user~length~d2c || user || route~password~length~d2c || route~password)
++      if why \== .nil then return why
++      r = self~hearProxy(route, 2)
++      if r[1] \== "OK" then return r[2]
++      if r[2]~right(1) \== "00"x then
++        return .array~of("the proxy did not accept the user and the password", "EACCES", r[2]~right(1)~c2d)
++    end
++    when method == "FF"x, user == .nil then return .array~of("the proxy asks for a user and a password", "EACCES", 255)
++    when method == "FF"x then return .array~of("the proxy asks for a kind of authentication that is not known here", "EACCES", 255)
++    otherwise return other
++  end
++  v4 = ipv4Bytes(route~address); v6 = ipv6Bytes(route~address)
++  select
++    when v4 \== .nil then address = "01"x || v4
++    when v6 \== .nil then address = "04"x || v6
++    otherwise address = "03"x || route~address~length~d2c || route~address
++  end
++  why = self~tellProxy(route, "050100"x || address || route~port~d2c(2))
++  if why \== .nil then return why
++  r = self~hearProxy(route, 4)
++  if r[1] \== "OK" then return r[2]
++  if r[2]~left(1) \== "05"x then return other
++  code = r[2]~subchar(2)~c2d
++  if code \= 0 then do
++    texts = .array~of("it failed", "its rules do not allow it", "the network cannot be reached", "the host cannot be reached", -
++      "connection refused", "it took too many hops", "it does not make connections", "it does not take this kind of address")
++    names = "SOCKS EACCES ENETUNREACH EHOSTUNREACH ECONNREFUSED EHOSTUNREACH EOPNOTSUPP EAFNOSUPPORT"
++    if code > 8 then return .array~of("the proxy could not connect: error" code, "SOCKS", code)
++    return .array~of("the proxy could not connect:" texts[code], names~word(code), code)
++  end
++  -- the address it connected from: read, and of no use here
++  select case r[2]~right(1)
++    when "01"x then n = 4
++    when "04"x then n = 16
++    when "03"x then do
++      r = self~hearProxy(route, 1)
++      if r[1] \== "OK" then return r[2]
++      n = r[2]~c2d
++    end
++    otherwise return other
++  end
++  r = self~hearProxy(route, n + 2)
++  if r[1] \== "OK" then return r[2]
++  return .nil
++halted:
++  raise propagate
++
++-- SOCKS4, and SOCKS4a for a name that the proxy looks up: as askHttpProxy;
++-- the numbers are SOCKS4's (90 to 93). The user is the "user id", sent as
++-- it is; there is no password.
++::method askSocks4Proxy private
++  signal on halt name halted
++  use arg route
++  user = route~proxy~user
++  if user == .nil then user = ""
++  v4 = ipv4Bytes(route~address)
++  if v4 \== .nil then request = "0401"x || route~port~d2c(2) || v4 || user || "00"x
++  else request = "0401"x || route~port~d2c(2) || "00000001"x || user || "00"x || route~address || "00"x
++  why = self~tellProxy(route, request)
++  if why \== .nil then return why
++  r = self~hearProxy(route, 8)
++  if r[1] \== "OK" then return r[2]
++  code = r[2]~subchar(2)~c2d
++  if r[2]~left(1) \== "00"x | code < 90 | code > 93 then
++    return .array~of("the proxy did not answer as a SOCKS4 proxy", "EPROTO", 0)
++  select case code
++    when 90 then return .nil
++    when 91 then return .array~of("the proxy could not connect: it refused or failed", "SOCKS", code)
++    when 92 then return .array~of("the proxy could not connect: it cannot reach this machine's identd", "SOCKS", code)
++    otherwise return .array~of("the proxy could not connect: this machine's identd gave another user", "EACCES", code)
++  end
++halted:
++  raise propagate
++
++-- Sends bytes to the proxy: .nil, or why not (see askHttpProxy).
++::method tellProxy private
++  expose writeTimeout
++  signal on halt name halted
++  use arg route, bytes
++  left = route~timeLeft
++  if left \== .nil, left <= 0 then return .array~of("the proxy did not answer in time", "ETIMEDOUT", 0)
++  writeTimeout = left
++  why = .nil
++  do
++    self~charOut(bytes)
++  catch notready
++    why = self~proxyFailure
++  end
++  return why
++halted:
++  raise propagate
++
++-- The next n bytes from the proxy: "OK" and them, or "ERROR" and why not.
++-- No more is read, so that what the host sends stays in the stream.
++::method hearProxy private
++  expose readTimeout
++  signal on halt name halted
++  use arg route, n
++  left = route~timeLeft
++  if left \== .nil, left <= 0 then
++    return .array~of("ERROR", .array~of("the proxy did not answer in time", "ETIMEDOUT", 0))
++  readTimeout = left
++  why = .nil
++  do
++    bytes = self~charIn(, n)
++  catch notready
++    why = self~proxyFailure
++  end
++  if why \== .nil then return .array~of("ERROR", why)
++  return .array~of("OK", bytes)
++halted:
++  raise propagate
++
++::method proxyFailure private
++  f = self~failure
++  if f[6] == "TIMEOUT" then return .array~of("the proxy did not answer in time", "ETIMEDOUT", 0)
++  if f[2] == "EOF" then return .array~of("the proxy closed the connection", "EOF", 0)
++  return .array~of("the connection to the proxy failed:" f[1], f[2], f[3])
++
+ ::method uninit
+   self~nFree
+ 
+@@ -2296,6 +2747,21 @@
+ 
+ ::class TLSSocket public subclass TCPSocket
+ 
++/** viaProxy(proxy, host, port [, options [, connectTimeout]]) (class
++    method): as TCPSocket's; the proxy only passes the bytes on, and the TLS
++    handshake is with host. */
++::method viaProxy class unguarded
++  signal on halt name halted
++  use strict arg proxy, host, port, options = .nil, connectTimeout = .nil
++  if proxy == .nil then return self~new(host, port, options, connectTimeout)
++  if options \== .nil, \options~isA(.TLSOptions) then
++    raise syntax 88.914 array("options", "TLSOptions")
++  call clientStaples options, "(" || host~string || ", port" port~string || ")"
++  if proxy~isA(.Array) then return self~viaEach(proxy, host, port, connectTimeout, options)
++  return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout, 48.4), options)
++halted:
++  raise propagate
++
+ ::method init
+   signal on halt name halted
+   if arg() == 1, arg(1)~isA(.Pointer) then do  -- from TLSServerSocket~accept
+@@ -2302,6 +2768,14 @@
+     self~init:super(arg(1))
+     return
+   end
++  if arg(1, "E"), arg(1)~isA(.ProxyRoute) then do   -- from viaProxy
++    use strict arg route, options
++    self~init:super(route)
++    timeout = route~timeLeft
++    if timeout \== .nil then timeout = max(0, timeout)
++    self~handshake(route~host, options, timeout, "TLSSocket~viaProxy")
++    return
++  end
+   use strict arg host, port, options = .nil, connectTimeout = .nil, localAddress = "", localPort = 0
+   if options \== .nil, \options~isA(.TLSOptions) then
+     raise syntax 88.914 array("options", "TLSOptions")
+@@ -4640,6 +5114,10 @@
+   call adoptFailed r, handle, "a connected Unix domain stream socket"
+   return self~new(r[2], r[3])
+ 
++-- TCPSocket's: there is no proxy to a path
++::method viaProxy class
++  raise syntax 88.938 array("viaProxy", "a UnixSocket", "a TCPSocket")
++
+ /** new(path [, connectTimeout]): connects to the UnixServerSocket on path.
+     connectTimeout in seconds (fractions allowed); without it, as long as
+     it takes (a server whose queue is full is waited for). */
+@@ -6972,6 +7450,7 @@
+ ::method nResolve  class private unguarded external "LIBRARY oosockets socket_resolve"
+ ::method nHostName class private unguarded external "LIBRARY oosockets socket_hostname"
+ ::method nCanonicalName class private unguarded external "LIBRARY oosockets socket_canonname"
++::method nSystemProxy class private unguarded external "LIBRARY oosockets network_system_proxy"
+ ::method nToASCII   class package unguarded external "LIBRARY oosockets network_to_ascii"
+ ::method nToUnicode class private unguarded external "LIBRARY oosockets network_to_unicode"
+ ::method nInterfaces class private unguarded external "LIBRARY oosockets socket_interfaces"
+@@ -6981,8 +7460,8 @@
+ -- The class's own state: the limit of the lookups without a timeout of
+ -- their own, and the name servers lookup asks, .nil the system's.
+ ::method activate class
+-  expose limit servers
+-  limit = .nil; servers = .nil
++  expose limit servers proxyDiscovery proxyBasic
++  limit = .nil; servers = .nil; proxyDiscovery = .true; proxyBasic = .true
+ 
+ /** lookupTimeout (P21): the seconds a lookup of a name may take when it has
+     no timeout of its own; .nil, the default: as long as the system's
+@@ -7089,7 +7568,8 @@
+   echoes = .Echoes~new
+   addresses = self~resolve(host, timeout)
+   left = timeout - (.DateTime~new~fullDate - started) / 1000000
+-  echoes~nStart(addresses, min(timeout, max(left, 0.001)))
++  r = echoes~nStart(addresses, min(timeout, max(left, 0.001)))
++  if r[1] \== "OK" then self~raiseLookup(r, host)
+   do until r[1] \== "AGAIN"
+     r = echoes~nWait
+   end
+@@ -7337,6 +7817,143 @@
+   if r[1] == "OK" then return r[2]
+   self~raiseLookup(r, "this machine's addresses")
+ 
++/** proxyBasic (class attribute): .true (the default), viaProxy may give an
++    HTTP proxy that asks for it the password as Basic, in clear, when it
++    offers no Digest; .false, never: it fails then (Rony, 22/12/2026; curl's
++    --proxy-digest). */
++::attribute proxyBasic get class unguarded
++::attribute proxyBasic set class unguarded
++  expose proxyBasic
++  use strict arg value
++  if value \== .true & value \== .false then
++    raise syntax 88.927 array("proxyBasic", value)
++  proxyBasic = value
++
++/** proxyDiscovery (class attribute): .true (the default), proxyFor lets the
++    system ask the network which proxy to use, where the system's settings say
++    so (WPAD); .false, never. */
++::attribute proxyDiscovery get class unguarded
++::attribute proxyDiscovery set class unguarded
++  expose proxyDiscovery
++  use strict arg value
++  if value \== .true & value \== .false then
++    raise syntax 88.927 array("proxyDiscovery", value)
++  proxyDiscovery = value
++
++/** proxyFor(target [, timeout]) (P19, R11): the proxy that this machine's
++    settings give for a connection to target, a host or a URL: a URL, for
++    viaProxy, or .nil, none. The settings are, first, the environment variables
++    that most programs know: http_proxy for a URL with the scheme http or ws,
++    https_proxy for any other and for a host; if it is not set, all_proxy; and
++    no_proxy, the hosts to connect to directly. In lowercase or in capitals, in
++    this order. If none of them gives a proxy, the system's own settings, on
++    Windows and macOS. This machine itself has never a proxy. What is not a
++    proxy's URL: 48.3.
++    The system's settings may have a script to fetch: timeout, the seconds that
++    it may take (.nil, the default: lookupTimeout's, or 10); then, and if it
++    cannot be fetched, it is as if there were none; 0 is refused. A script may
++    give several proxies: this is the first; proxiesFor gives them all. */
++::method proxyFor class unguarded
++  signal on halt name halted
++  use strict arg target, timeout = .nil
++  list = self~proxyList(target, timeout, "Network~proxyFor")
++  -- an HTTPS proxy only if there is nothing else: viaProxy says it is not known
++  do p over list
++    if p~left(8) \== "https://" then return proxyMade(p)
++  end
++  return proxyMade(list[1])
++halted:
++  raise propagate
++
++/** proxiesFor(target [, timeout]) (P19): as proxyFor, but every proxy that
++    the settings give, in the order given: an Array, of URLs and of .nil, a
++    direct connection; for viaProxy, which tries them in turn. Only a
++    script gives more than one ("PROXY a:1; PROXY b:2; DIRECT"). An HTTPS
++    proxy, not known yet, is passed over, unless it is all there is. */
++::method proxiesFor class unguarded
++  signal on halt name halted
++  use strict arg target, timeout = .nil
++  list = self~proxyList(target, timeout, "Network~proxiesFor")
++  out = .array~new
++  do p over list
++    if p~left(8) \== "https://" then out~append(proxyMade(p))
++  end
++  if out~items == 0 then out~append(proxyMade(list[1]))
++  return out
++halted:
++  raise propagate
++
++-- proxyFor's and proxiesFor's: an Array of the proxies' URLs, strings, ""
++-- for a direct connection; never empty.
++::method proxyList class private unguarded
++  expose proxyDiscovery
++  signal on halt name halted
++  use arg target, timeout, who
++  if timeout \== .nil then timeout = checkTimeAbove0(timeout, "timeout")
++  if timeout == .nil then timeout = self~lookupTimeout
++  if timeout == .nil then timeout = 10
++  scheme = ""; port = .nil
++  if target~isA(.URL) | target~string~pos("://") > 0 then do
++    r = urlParts(target~string)
++    if r[1] \== "OK" then
++      raise syntax 88.917 array("target", "must be a host or a URL:" r[2]"; found" urlShown(target~string))
++    scheme = r[2]; host = r[5]; port = r[6]
++    if port == .nil then port = urlDefaultPort(scheme)
++  end
++  else do
++    r = urlHost(target~string)
++    if r[1] \== "OK" then
++      raise syntax 88.917 array("target", "must be a host or a URL: it" r[2]"; found" urlVisible(target~string))
++    host = r[2]
++  end
++  if thisMachine(host) then return .array~of("")
++  if wordPos(scheme, "http ws") > 0 then do
++    -- In a CGI program, HTTP_PROXY is the client's: its header "Proxy:"
++    -- (httpoxy, CVE-2016-5385 and others). Windows knows no lowercase apart.
++    names = "http_proxy HTTP_PROXY"
++    if value("REQUEST_METHOD", , "ENVIRONMENT") \== "" then do
++      parse source system .
++      if system~left(3)~upper == "WIN" then names = ""
++      else names = "http_proxy"
++    end
++  end
++  else names = "https_proxy HTTPS_PROXY"
++  proxy = ""
++  do name over (names "all_proxy ALL_PROXY")~space(1)~makeArray(" ") until proxy \== ""
++    proxy = value(name, , "ENVIRONMENT")~strip
++  end
++  direct = value("no_proxy", , "ENVIRONMENT")
++  if direct == "" then direct = value("NO_PROXY", , "ENVIRONMENT")
++  if proxyLeftOut(direct, host, port) then return .array~of("")
++  if proxy == "" then do
++    kind = "https"
++    if wordPos(scheme, "http ws") > 0 then kind = "http"
++    -- the host and the port, and nothing else of the URL: a script needs no more
++    asked = .URL~new(kind"://h/")
++    asked~host = host
++    if port \== .nil then asked~port = port
++    r = self~nSystemProxy(asked~string, trunc(min(timeout, 3600) * 1000), proxyDiscovery)
++    loop while r[1] == "AGAIN"
++      r = self~nSystemProxy(asked~string, trunc(min(timeout, 3600) * 1000), proxyDiscovery)
++    end
++    if r[1] \== "OK" then self~raiseLookup(r, "the system's proxy settings")
++    list = systemProxiesFrom(r[2], kind, host, port)
++    if list~items == 0 then return .array~of("")
++    do proxy over list
++      if proxy == "" then iterate
++      r = urlParts(proxy)
++      if r[1] \== "OK" then
++        raise syntax 48.3 additional (failureItems("the system's settings have a proxy that is not one:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
++    end
++    return list
++  end
++  if proxy~pos("://") == 0 then proxy = "http://"proxy
++  r = urlParts(proxy)
++  if r[1] == "OK" then return .array~of(proxy)
++  raise syntax 48.3 additional (failureItems("the environment variable" name "is not a proxy's URL:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
++halted:
++  raise propagate
++
+ /** interfaces (P11): an Array of this machine's network interfaces, in
+     the system's order, each a .NetworkInterface. */
+ ::method interfaces class unguarded
+@@ -7659,6 +8276,887 @@
+ 
+ 
+ /*============================================================================*/
++/* Proxies (P19): what TCPSocket~viaProxy and Network~proxyFor need           */
++/*============================================================================*/
++
++-- A connection to make through a proxy: the proxy (a URL), the host and the
++-- port, checked; and how long all of it may take.
++::class ProxyRoute private
++::attribute proxy get
++::attribute password get
++::attribute host get
++::attribute port get
++::attribute address get                      -- the host as the proxy gets it
++
++::method init
++  expose proxy password host port address timeout started
++  signal on halt name halted
++  use arg proxy, host, port, timeout, code = 48.3
++  started = .DateTime~new
++  text = proxy~string
++  r = urlParts(text)
++  if r[1] \== "OK" then
++    raise syntax 88.917 array("proxy", "must be .nil or a proxy's URL:" r[2]"; found" urlShown(text))
++  proxy = .URL~new(text)
++  if wordPos(proxy~scheme, "http socks4 socks4a socks5 socks5h") == 0 then
++    raise syntax 88.917 array("proxy", "must be the URL of an HTTP, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found" urlShown(text))
++  password = proxy~password
++  if password == .nil then password = ""
++  if proxy~user \== .nil then do
++    if proxy~scheme == "http" then do
++      if proxy~user~pos(":") > 0 then
++        raise syntax 88.917 array("proxy", 'must have a user without ":"; found' urlShown(text))
++    end
++    else if proxy~scheme~left(6) == "socks4" then do
++      if proxy~password \== .nil then
++        raise syntax 88.917 array("proxy", "must have no password, since SOCKS4 has none; found" urlShown(text))
++      if proxy~user~length > 255 | proxy~user~pos("00"x) > 0 then
++        raise syntax 88.917 array("proxy", "must have a user of at most 255 bytes, without NUL; found" urlShown(text))
++    end
++    else if proxy~user == "" | proxy~user~length > 255 | password == "" | password~length > 255 then
++      raise syntax 88.917 array("proxy", "must have a user and a password of 1 to 255 bytes, or none; found" urlShown(text))
++  end
++  if host~isA(.Collection) then
++    raise syntax 88.938 array("A collection of addresses", "a proxy", "one host")
++  if host~string == "" then raise syntax 88.908 array("host")
++  -- it is written into the request
++  r = urlHost(host~string)
++  if r[1] \== "OK" then
++    raise syntax 88.917 array("host", "must be a host name or an address: it" r[2]"; found" urlVisible(host~string))
++  host = r[2]
++  if host~length > 255 then raise syntax 88.917 array("host", "must be a name of at most 255 bytes; found" host)
++  text = port~string
++  r = urlPort(text)
++  if r[1] \== "OK" | text == "" then raise syntax 88.917 array("port", "must be a whole number from 1 to 65535; found" urlVisible(text))
++  port = r[2]
++  timeout = checkTimeout(timeout, "viaProxy", "connectTimeout")
++  address = host
++  if proxy~scheme~left(6) == "socks4", ipv6Bytes(host) \== .nil then
++    raise syntax 88.917 array("host", "must be an IPv4 address or a name, since a SOCKS4 proxy knows no other; found" host)
++  if proxy~scheme == "socks4", ipv4Bytes(host) == .nil then do
++    -- the name is looked up here, and only IPv4 can be sent
++    do
++      addresses = .Network~resolve(host, timeout)
++    catch c = syntax
++      raise syntax (code) additional (c~additional)
++    end
++    address = .nil
++    do a over addresses until address \== .nil
++      if a~pos(":") == 0 then address = a
++    end
++    if address == .nil then
++      raise syntax (code) additional (failureItems("the host has no IPv4 address, and a SOCKS4 proxy knows no other (" || -
++        host || ", port" port", through" hostAndPort(proxy~host, proxy~port)")", "EAFNOSUPPORT", 0, "", "PROXY"))
++  end
++  if proxy~scheme == "socks5", ipv4Bytes(host) == .nil, ipv6Bytes(host) == .nil then do
++    -- the name is looked up here; an IPv4 address, if it has one: many
++    -- proxies have no IPv6
++    do
++      addresses = .Network~resolve(host, timeout)
++    catch c = syntax
++      raise syntax (code) additional (c~additional)
++    end
++    address = addresses[1]
++    do a over addresses until address~pos(":") == 0
++      address = a
++    end
++    if address~pos(":") > 0 then address = addresses[1]
++  end
++  return
++halted:
++  raise propagate
++
++-- The seconds left; .nil, no limit.
++::method timeLeft
++  expose timeout started
++  if timeout == .nil then return .nil
++  return timeout - (.DateTime~new - started)~totalSeconds
++
++-- A Proxy-Authenticate header's challenges (RFC 9110, 11.6.1; several may
++-- be in one header, between commas): an Array of Arrays, the scheme and a
++-- Directory of its parameters by lowercase name, unquoted.
++::routine proxyChallenges
++  use arg text
++  out = .array~new
++  tchar = xrange("a", "z") || xrange("A", "Z") || "0123456789!#$%&'*+-.^_`|~"
++  i = 1; n = text~length
++  loop while i <= n
++    -- the scheme
++    i = skipBlanks(text, i, .true)
++    if i > n then leave
++    e = text~verify(tchar, "N", i); if e == 0 then e = n + 1
++    if e == i then do; i += 1; iterate; end   -- not a token: passed over
++    params = .directory~new
++    out~append(.array~of(text~substr(i, e - i), params))
++    i = e
++    -- its parameters, or a token68
++    loop
++      j = skipBlanks(text, i, .false)
++      if j > n then do; i = j; leave; end
++      if text~subchar(j) == "," then do
++        k = skipBlanks(text, j + 1, .true)
++        e = text~verify(tchar, "N", k); if e == 0 then e = n + 1
++        if e == k | text~subchar(skipBlanks(text, e, .false)) \== "=" then do; i = j + 1; leave; end   -- the next challenge
++        j = k
++      end
++      e = text~verify(tchar, "N", j); if e == 0 then e = n + 1
++      name = text~substr(j, e - j)
++      k = skipBlanks(text, e, .false)
++      if name == "" | text~subchar(k) \== "=" | text~subchar(k + 1) == "=" then do   -- a token68
++        e = text~verify(tchar || "/", "N", j); if e == 0 then e = n + 1
++        e = text~verify("=", "N", e); if e == 0 then e = n + 1
++        i = max(e, j + 1); iterate
++      end
++      k = skipBlanks(text, k + 1, .false)
++      if text~subchar(k) == '"' then do
++        value = .mutableBuffer~new
++        k += 1
++        loop while k <= n, text~subchar(k) \== '"'
++          if text~subchar(k) == "\" then k += 1
++          value~append(text~subchar(k)); k += 1
++        end
++        value = value~string; k += 1
++      end
++      else do
++        e = text~verify(tchar, "N", k); if e == 0 then e = n + 1
++        value = text~substr(k, e - k); k = e
++      end
++      if params[name~lower] == .nil then params[name~lower] = value
++      i = k
++    end
++  end
++  return out
++
++-- The first character at or after i that is not a blank (nor a comma, if
++-- commas too): n + 1 if none.
++::routine skipBlanks
++  use arg text, i, commas
++  set = " " || "09"x
++  if commas then set ||= ","
++  p = text~verify(set, "N", i)
++  if p == 0 then return text~length + 1
++  return p
++
++-- A Digest challenge's algorithm, as written in the answer, if known here:
++-- MD5 (if none is named), SHA-256, SHA-512-256, and their -sess forms; .nil,
++-- another.
++::routine digestAlgorithm
++  use arg p
++  a = p["algorithm"]
++  if a == .nil then return "MD5"
++  known = "MD5 MD5-sess SHA-256 SHA-256-sess SHA-512-256 SHA-512-256-sess"
++  w = wordPos(a~upper, known~upper)
++  if w == 0 then return .nil
++  return known~word(w)
++
++-- A text inside a quoted string: '"' and "\" escaped.
++::routine quotedText
++  use arg text
++  return text~changeStr("\", "\\")~changeStr('"', '\"')
++
++-- RFC 8187's encoding of a UTF-8 text (for username*).
++::routine digestEncoded
++  use arg text
++  out = .mutableBuffer~new
++  keep = xrange("a", "z") || xrange("A", "Z") || "0123456789!#$&+-.^_`|~"
++  do i = 1 to text~length
++    c = text~subchar(i)
++    if keep~pos(c) > 0 then out~append(c)
++    else out~append("%" || c~c2x)
++  end
++  return out~string
++
++-- An address's bytes, 4 or 16 (an IPv4 one written as IPv6: 4), or .nil.
++::routine addressBytes
++  use arg text
++  if text~left(1) == "[", text~right(1) == "]" then text = text~substr(2, text~length - 2)
++  b = ipv4Bytes(text)
++  if b == .nil then b = ipv6Bytes(text)
++  if b == .nil then return .nil
++  if b~length == 16, b~left(12) == "00000000000000000000FFFF"x then return b~substr(13)
++  return b
++
++-- Whether host is this machine: localhost, its name, or one of its addresses.
++::routine thisMachine
++  use arg host
++  b = addressBytes(host)
++  if b == .nil then do
++    name = host~strip("T", ".")
++    if name == "localhost" | name~endsWith(".localhost") then return .true
++    do
++      return name == .Network~localHostName~lower
++    catch syntax
++      return .false
++    end
++  end
++  if b~length == 4, b~left(1) == "7F"x then return .true
++  if b == "00000000000000000000000000000001"x then return .true
++  do
++    do a over .Network~localAddresses
++      if addressBytes(a) == b then return .true
++    end
++  catch syntax
++    nop
++  end
++  return .false
++
++-- A proxy's URL as proxyFor gives it: a URL; "", .nil.
++::routine proxyMade
++  use arg text
++  if text == "" then return .nil
++  return .URL~new(text)
++
++-- What the system's settings say (sysproxy.h: an Array) for a URL of this kind
++-- ("http", "https"): an Array of the proxies' URLs, strings, in order, "" for
++-- a direct connection; empty, none. A script's "SOCKS" is SOCKS4, as the
++-- browsers take it (Chromium's proxy_string_util.cc: "Default to v4 for
++-- compatibility"); so is Windows' "socks=" (Chromium's proxy_config.cc);
++-- macOS's own SOCKS proxy is SOCKS5 (Chromium's proxy_chain_util_apple.cc).
++::routine systemProxiesFrom
++  use arg says, kind, host, port
++  list = .array~new
++  select case says[1]
++    when "LIST" then do
++      do entry over says~section(2)
++        parse var entry what name number
++        if what == "direct" then do
++          list~append("")
++          iterate
++        end
++        if name~pos(":") > 0, name~left(1) \== "[" then name = "["name"]"
++        if number > 0 then name ||= ":"number
++        select case what
++          when "http" then list~append("http://"name)
++          when "socks" then list~append("socks5h://"name)
++          when "socks4" then list~append("socks4://"name)
++          otherwise list~append("https://"name)   -- viaProxy says that it is not known
++        end
++      end
++    end
++    when "SETTINGS" then do
++      -- "a:1", for all; or "http=a:1;https=b:2;socks=c:3"
++      if windowsLeftOut(says[3], kind, host, port) then return list
++      all = ""; mine = ""; socks = ""
++      do item over says[2]~translate("  ", ";" || "09"x)~space(1)~makeArray(" ")
++        parse var item what "=" name
++        what = what~lower
++        select
++          when item~pos("=") == 0 then if all == "" then all = item
++          when what == kind then mine = name
++          when what == "socks" then socks = name
++          otherwise nop                        -- another scheme's
++        end
++      end
++      if mine == "" then mine = all
++      if mine \== "" then do
++        if mine~pos("://") > 0 then list~append(mine)
++        else list~append("http://"mine)
++      end
++      else if socks \== "" then do
++        parse var socks "://" name
++        if name == "" then name = socks
++        list~append("socks4://"name)
++      end
++    end
++    otherwise nop
++  end
++  return list
++
++-- Whether Windows' list of what goes without a proxy has the host: items
++-- between ";" or blanks: "[scheme://]host[:port]", where "*" is any
++-- characters, and "<local>", any name without a dot.
++::routine windowsLeftOut
++  use arg list, kind, host, port
++  host = host~lower
++  if host~pos(":") > 0 then host = "["host"]"
++  do item over list~lower~translate("   ", ";," || "09"x)~space(1)~makeArray(" ")
++    if item == "<local>" then do
++      if host~pos(".") == 0, host~pos(":") == 0 then return .true
++      iterate
++    end
++    p = item~pos("://")
++    if p > 0 then do
++      if item~left(p - 1) \== kind then iterate
++      item = item~substr(p + 3)
++    end
++    p = item~lastPos(":")
++    if p > item~lastPos("]"), p > 0 then do
++      if item~substr(p + 1) \== port then iterate
++      item = item~left(p - 1)
++    end
++    if item \== "", wildcardFits(item, host) then return .true
++  end
++  return .false
++
++-- Whether text is what pattern says, where "*" is any characters.
++::routine wildcardFits
++  use arg pattern, text
++  p = pattern~pos("*")
++  if p == 0 then return pattern == text
++  if text~left(p - 1) \== pattern~left(p - 1) then return .false
++  text = text~substr(p)
++  rest = pattern~substr(p + 1)
++  do forever
++    p = rest~pos("*")
++    if p == 0 then return text~length >= rest~length & text~right(rest~length) == rest
++    piece = rest~left(p - 1)
++    at = 1
++    if piece \== "" then at = text~pos(piece)
++    if at == 0 then return .false
++    text = text~substr(at + piece~length)
++    rest = rest~substr(p + 1)
++  end
++
++-- Whether no_proxy's list has host (and port; .nil, not known). There is no
++-- standard, and the programs differ; this takes what any of them writes:
++-- items between commas or blanks; "*", all; a name, that host and those under
++-- it, "example.com", ".example.com" or "*.example.com"; an address, or a
++-- network, "10.0.0.0/8"; and after any, ":port", for that port alone.
++::routine proxyLeftOut
++  use arg list, host, port
++  b = addressBytes(host)
++  host = host~strip("T", ".")
++  do item over list~translate("  ", "," || "09"x)~space(1)~makeArray(" ")
++    if item == "" then iterate
++    if item == "*" then return .true
++    p = item~lastPos(":")
++    if p > 0, item~countStr(":") == 1 | item~subchar(max(1, p - 1)) == "]" then do
++      if item~substr(p + 1) \== port then iterate
++      item = item~left(p - 1)
++    end
++    parse var item address "/" bits
++    a = addressBytes(address)
++    if a \== .nil | b \== .nil then do       -- an address is only compared with another
++      if a == .nil | b == .nil then iterate
++      if item~pos("/") == 0 then bits = 8 * a~length
++      else if bits == "" | bits~length > 3 | bits~verify("0123456789") > 0 then iterate
++      if a~length == b~length, a~c2x~x2b~left(bits) == b~c2x~x2b~left(bits) then return .true
++      iterate
++    end
++    if item~left(2) == "*." then item = item~substr(3)
++    r = .Network~nToASCII(item~strip("L", ".")~strip("T", "."))
++    if r[1] \== "OK" then iterate
++    name = r[2]~lower
++    if name \== "", host == name | host~endsWith("."name) then return .true
++  end
++  return .false
++
++
++/*============================================================================*/
++/* URL (R10): a URL and its parts                                             */
++/*============================================================================*/
++
++/* u = .URL~new("https://ana:p%40ss@example.com:8443/a%20b?q=1#end")
++
++   scheme "https"; user "ana" and password "p@ss", decoded; host
++   "example.com"; port 8443; path "/a%20b", query "q=1" and fragment "end",
++   as the URL writes them, since decoded a "%2F" could not be told from a
++   "/" (decode does it, once the program has taken them apart). What is not
++   there is .nil, but the port, the scheme's own where it has one, and the
++   path, "/" for HTTP and WebSocket and "" for the others. Each can be set.
++
++   Only URLs with a host, "scheme://host...". RFC 3986, and strictly: what
++   programs are known to read each in its own way (a backslash, two "@", a
++   blank, an IPv4 address such as 127.1 or 0x7f.1) is refused, 88.917, never
++   guessed, since the program that checks a URL and the one that follows it
++   must see the same host. Two things more than RFC 3986: characters that
++   are not ASCII, in UTF-8, are converted (the host as Network~toASCII does,
++   the others to their "%XX"), and "[" and "]" are taken as they are after
++   the host, where they are common and nobody disagrees.                     */
++::class URL public
++
++/** encode(text [, keep]): text with every byte but the letters, digits,
++    "-", ".", "_" and "~" of ASCII, and those of keep, as "%XX". */
++::method encode class unguarded
++  use strict arg text, keep = ""
++  return urlEncoded(text~string, keep~string)
++
++/** decode(text): text with each "%XX" as the byte it stands for. A "+" is
++    a "+". */
++::method decode class unguarded
++  use strict arg text
++  text = text~string
++  out = urlDecoded(text)
++  if out == .nil then
++    raise syntax 88.917 array("text", 'must have two hexadecimal digits after each "%"; found' urlVisible(text))
++  return out
++
++/** new(url) */
++::method init
++  use strict arg url
++  url = url~string
++  r = urlParts(url)
++  if r[1] \== "OK" then
++    raise syntax 88.917 array("url", "must be a URL:" r[2]"; found" urlShown(url))
++  self~setParts(r)
++
++-- What urlParts returned.
++::method setParts private
++  expose scheme user password host port path query fragment
++  use arg r
++  scheme = r[2]; user = r[3]; password = r[4]; host = r[5]; port = r[6]
++  path = r[7]; query = r[8]; fragment = r[9]
++
++/** The scheme, in lowercase. */
++::attribute scheme get
++::method "scheme="
++  expose scheme
++  use strict arg value
++  value = value~string
++  if \urlScheme(value) then
++    raise syntax 88.917 array("scheme", 'must be a letter, and letters, digits, "+", "-" or "."; found' urlVisible(value))
++  scheme = value~lower
++
++/** Who, decoded; .nil if the URL has none. Without a user there is no
++    password: setting .nil takes both away. */
++::attribute user get
++::method "user="
++  expose user password
++  use strict arg value
++  if value == .nil then password = .nil
++  else value = value~string
++  user = value
++
++::attribute password get
++::method "password="
++  expose user password
++  use strict arg value
++  if value \== .nil then do
++    value = value~string
++    if user == .nil then user = ""
++  end
++  password = value
++
++/** A host name in its ASCII form, in lowercase, or an address, an IPv6 one
++    without brackets: what the sockets' new takes. */
++::attribute host get
++::method "host="
++  expose host
++  use strict arg value
++  value = value~string
++  r = urlHost(value)
++  if r[1] \== "OK" then
++    raise syntax 88.917 array("host", "must be a host name or an address: it" r[2]"; found" urlVisible(value))
++  host = r[2]
++
++/** The port; the scheme's own if the URL gives none, .nil if the scheme
++    has none here. Setting .nil goes back to the scheme's. */
++::method port
++  expose scheme port
++  use strict arg
++  if port \== .nil then return port
++  return urlDefaultPort(scheme)
++::method "port="
++  expose port
++  use strict arg value
++  if value \== .nil then do
++    r = urlPort(value~string)
++    if r[1] \== "OK" | value~string == "" then
++      raise syntax 88.917 array("port", "must be .nil or a whole number from 1 to 65535; found" urlVisible(value~string))
++    value = r[2]
++  end
++  port = value
++
++::method path
++  expose scheme path
++  use strict arg
++  if path == "", wordPos(scheme, "http https ws wss") > 0 then return "/"
++  return path
++::method "path="
++  expose path
++  use strict arg value
++  value = value~string
++  if value \== "", value~left(1) \== "/" then
++    raise syntax 88.917 array("path", 'must be "" or begin with "/"; found' urlVisible(value))
++  path = self~checkPart("path", value)
++
++::attribute query get
++::method "query="
++  expose query
++  use strict arg value
++  if value \== .nil then value = self~checkPart("query", value~string)
++  query = value
++
++::attribute fragment get
++::method "fragment="
++  expose fragment
++  use strict arg value
++  if value \== .nil then value = self~checkPart("fragment", value~string)
++  fragment = value
++
++::method checkPart private
++  use arg what, value
++  r = urlPart(value, what)
++  if r[1] == "OK" then return r[2]
++  raise syntax 88.917 array(what, "must be written as in a URL: it has" r[2]"; found" urlVisible(value))
++
++/** resolve(reference): the URL that reference, one in a page or in a
++    redirection of this URL, stands for: a new URL (RFC 3986, 5.2). */
++::method resolve
++  expose scheme user password host port query
++  use strict arg reference
++  reference = reference~string
++  first = reference~verify(":/?#", "M")
++  if first > 0, reference~subchar(first) == ":" then r = urlParts(reference)
++  else if reference~left(2) == "//" then r = urlParts(scheme":"reference)
++  else do
++    r = urlTail(reference)
++    if r[1] == "OK" then do
++      p = r[2]; q = r[3]
++      select
++        when p == "" then do
++          p = self~path
++          if q == .nil then q = query
++        end
++        when p~left(1) == "/" then p = urlWithoutDots(p)
++        otherwise
++          base = self~path
++          if base == "" then base = "/"
++          p = urlWithoutDots(base~left(base~lastPos("/")) || p)
++      end
++      r = .array~of("OK", scheme, user, password, host, port, p, q, r[4])
++    end
++  end
++  if r[1] \== "OK" then
++    raise syntax 88.917 array("reference", "must be a URL or a relative one:" r[2]"; found" urlShown(reference))
++  if first > 0 then r[7] = urlWithoutDots(r[7])
++  new = self~copy
++  new~setParts(r)
++  return new
++
++/** The URL, its password too, so that new makes the same one of it; the
++    port only if it is not the scheme's own. */
++::method string
++  expose scheme user password path query fragment
++  use strict arg
++  s = scheme"://"
++  if user \== .nil then do
++    s ||= urlEncoded(user, "!$&'()*+,;=")
++    if password \== .nil then s ||= ":" || urlEncoded(password, "!$&'()*+,;=:")
++    s ||= "@"
++  end
++  s ||= self~authority || self~path
++  if query \== .nil then s ||= "?" || query
++  if fragment \== .nil then s ||= "#" || fragment
++  return s
++
++::method makeString
++  use strict arg
++  return self~string
++
++-- host[:port], as HTTP's Host header has them
++::method authority package
++  expose scheme host port
++  s = host
++  if s~pos(":") > 0 then do
++    parse var s address "%" zone
++    s = "["address
++    if zone \== "" then s ||= "%25" || urlEncoded(zone, "")
++    s ||= "]"
++  end
++  if port \== .nil, port \== urlDefaultPort(scheme) then s ||= ":"port
++  return s
++
++-- What an HTTP request asks for: the path and the query.
++::method target package
++  expose query
++  if query == .nil then return self~path
++  return self~path"?"query
++
++-- A URL's parts: "OK" and scheme, user, password, host, port, path, query
++-- and fragment (.nil for what it does not have), or "ERROR" and what is
++-- wrong with it, which never shows the password.
++::routine urlParts
++  use arg url
++  if url == "" then return .array~of("ERROR", "it is empty")
++  p = url~pos(":")
++  if p == 0 then return .array~of("ERROR", 'it has no scheme, such as "https://"')
++  scheme = url~left(p - 1)
++  if \urlScheme(scheme) then return .array~of("ERROR", 'it does not begin with a scheme, such as "https://"')
++  if url~substr(p + 1, 2) \== "//" then return .array~of("ERROR", 'it has no "//" and host after its scheme')
++  rest = url~substr(p + 3)
++  p = rest~verify("/?#", "M")
++  if p == 0 then p = rest~length + 1
++  authority = rest~left(p - 1)
++  tail = urlTail(rest~substr(p))
++  user = .nil; password = .nil
++  if authority~countStr("@") > 1 then
++    return .array~of("ERROR", 'it has more than one "@" before its path (in a user or a password, "@" is written %40)')
++  p = authority~pos("@")
++  if p > 0 then do
++    who = authority~left(p - 1)
++    authority = authority~substr(p + 1)
++    p = who~pos(":")
++    if p > 0 then do
++      r = urlPart(who~substr(p + 1), "password")
++      -- not which character it is: it is the password's
++      if r[1] \== "OK" then return .array~of("ERROR", 'its password has a character that has to be written %XX, or a "%" that is not one')
++      password = urlDecoded(r[2])
++      who = who~left(p - 1)
++    end
++    r = urlPart(who, "user")
++    if r[1] \== "OK" then return .array~of("ERROR", "its user has" r[2])
++    user = urlDecoded(r[2])
++  end
++  if authority~left(1) == "[" then do
++    p = authority~pos("]")
++    if p == 0 then return .array~of("ERROR", 'its host has no "]"')
++    host = authority~substr(2, p - 2)
++    after = authority~substr(p + 1)
++    if after \== "", after~left(1) \== ":" then return .array~of("ERROR", 'it has something between "]" and its port or path')
++    portText = after~substr(2)
++    if host~pos(":") == 0 then return .array~of("ERROR", "its host has brackets, which are only for an IPv6 address")
++    p = host~pos("%")
++    if p > 0 then do                         -- RFC 6874: [fe80::1%25eth0]
++      zone = host~substr(p + 3)
++      if host~substr(p, 3) \== "%25" | zone == "" | zone~verify(urlUnreserved() || "%") > 0 then zone = .nil
++      else zone = urlDecoded(zone)
++      if zone == .nil then return .array~of("ERROR", "its host has a zone that is not %25 and its name")
++      host = host~left(p) || zone
++    end
++  end
++  else do
++    if authority~countStr(":") > 1 then
++      return .array~of("ERROR", 'it has more than one ":" in its host and port (an IPv6 address is written in brackets)')
++    p = authority~pos(":")
++    if p == 0 then p = authority~length + 1
++    host = authority~left(p - 1)
++    portText = authority~substr(p + 1)
++  end
++  h = urlHost(host)
++  if h[1] \== "OK" then return .array~of("ERROR", "its host" h[2])
++  port = urlPort(portText)
++  if port[1] \== "OK" then return .array~of("ERROR", "its port" port[2])
++  if tail[1] \== "OK" then return tail
++  return .array~of("OK", scheme~lower, user, password, h[2], port[2], tail[2], tail[3], tail[4])
++
++-- path[?query][#fragment]: "OK" and the three, or "ERROR" and why not.
++::routine urlTail
++  use arg text
++  fragment = .nil; query = .nil
++  p = text~pos("#")
++  if p > 0 then do
++    r = urlPart(text~substr(p + 1), "fragment")
++    if r[1] \== "OK" then return .array~of("ERROR", "its fragment has" r[2])
++    fragment = r[2]
++    text = text~left(p - 1)
++  end
++  p = text~pos("?")
++  if p > 0 then do
++    r = urlPart(text~substr(p + 1), "query")
++    if r[1] \== "OK" then return .array~of("ERROR", "its query has" r[2])
++    query = r[2]
++    text = text~left(p - 1)
++  end
++  r = urlPart(text, "path")
++  if r[1] \== "OK" then return .array~of("ERROR", "its path has" r[2])
++  return .array~of("OK", r[2], query, fragment)
++
++::routine urlScheme
++  use arg text
++  letters = "abcdefghijklmnopqrstuvwxyz"
++  text = text~lower
++  if text == "" then return .false
++  return letters~pos(text~left(1)) > 0 & text~verify(letters"0123456789+-.") == 0
++
++-- The port of a URL that gives none (IANA's; 1080 for the proxies').
++::routine urlDefaultPort
++  use arg scheme
++  ports = "http 80 https 443 ws 80 wss 443 ftp 21 ftps 990 socks 1080 socks4 1080 socks4a 1080 socks5 1080 socks5h 1080" -
++          "smtp 25 smtps 465 imap 143 imaps 993 pop3 110 pop3s 995 ldap 389 ldaps 636 ssh 22 sftp 22 telnet 23"
++  p = wordPos(scheme, ports)
++  if p == 0 then return .nil
++  return ports~word(p + 1)
++
++-- "OK" and the port (.nil for ""), or "ERROR" and what it is not.
++::routine urlPort
++  use arg text
++  if text == "" then return .array~of("OK", .nil)
++  bad = .array~of("ERROR", "is not a whole number from 1 to 65535")
++  if text~verify("0123456789") > 0 then return bad
++  text = text~strip("L", "0")
++  if text == "" | text~length > 5 then return bad
++  if text > 65535 then return bad
++  return .array~of("OK", text)
++
++-- A host, an IPv6 address without its brackets: "OK" and how the sockets
++-- take it, or "ERROR" and what is wrong with it.
++::routine urlHost
++  use arg host
++  if host == "" then return .array~of("ERROR", "is empty")
++  if host~verify(xrange("00"x, "1F"x) || "7F"x, "M") > 0 then return .array~of("ERROR", "has a control character")
++  if host~pos(":") > 0 then do
++    parse var host address "%" zone
++    address = address~lower
++    if address~verify("0123456789abcdef:.") > 0 | ipv6Bytes(address) == .nil | (host~pos("%") > 0 & zone == "") then
++      return .array~of("ERROR", "is not an IPv6 address")
++    if zone~verify(xrange("21"x, "7E"x)) > 0 then
++      return .array~of("ERROR", "has a zone that is not a name")
++    if zone \== "" then address ||= "%" || zone
++    return .array~of("OK", address)
++  end
++  if host~verify(xrange("00"x, "7F"x)) > 0 then do
++    r = .Network~nToASCII(host)
++    if r[1] \== "OK" then return .array~of("ERROR", "is not a host name:" r[2])
++    host = r[2]
++  end
++  host = host~lower
++  p = host~verify("abcdefghijklmnopqrstuvwxyz0123456789-_.")
++  if p > 0 then
++    return .array~of("ERROR", "has" urlCharacter(host~subchar(p))', and only letters, digits, "-", "_" and "." may be in a name')
++  name = host
++  if name~right(1) == "." then name = name~left(name~length - 1)
++  if name == "" | ("."name".")~pos("..") > 0 then return .array~of("ERROR", "has an empty label")
++  -- What ends in a number is an address, and must be one that every program
++  -- reads alike: not 127.1, 0x7f.1, 2130706433 or 010.0.0.1.
++  last = name~substr(name~lastPos(".") + 1)
++  if last~verify("0123456789") == 0 | (last~left(2) == "0x" & last~substr(3)~verify("0123456789abcdef") == 0) then do
++    v4 = ipv4Bytes(host)
++    if v4 \== .nil then
++      if v4~subchar(1)~c2d"."v4~subchar(2)~c2d"."v4~subchar(3)~c2d"."v4~subchar(4)~c2d \== host then v4 = .nil
++    if v4 == .nil then
++      return .array~of("ERROR", "ends in a number and is not an IPv4 address: four numbers from 0 to 255, without leading zeros")
++  end
++  return .array~of("OK", host)
++
++-- A part as a URL writes it: "OK" and the part, what is not ASCII in it
++-- encoded, or "ERROR" and what it has that cannot be there.
++::routine urlPart
++  use arg text, what
++  allowed = urlUnreserved()"!$&'()*+,;="
++  select case what
++    when "user"     then nop
++    when "password" then allowed ||= ":"
++    when "path"     then allowed ||= ":@/[]"
++    otherwise            allowed ||= ":@/[]?"
++  end
++  if text~verify(allowed) == 0 then return .array~of("OK", text)
++  out = .mutableBuffer~new
++  i = 1
++  do while i <= text~length
++    p = text~verify(allowed, "N", i)
++    if p == 0 then p = text~length + 1
++    out~append(text~substr(i, p - i))
++    i = p
++    if i > text~length then leave
++    ch = text~subchar(i)
++    select
++      when ch == "%" then do
++        if \urlEscape(text, i) then
++          return .array~of("ERROR", 'a "%" without two hexadecimal digits after it (the character itself is written %25)')
++        out~append(text~substr(i, 3))
++        i += 3
++      end
++      when ch >>= "80"x then do
++        n = utf8Size(text, i)
++        if n == 0 then return .array~of("ERROR", "something that is not in UTF-8 (the byte is written %"ch~c2x")")
++        out~append(urlEncoded(text~substr(i, n), ""))
++        i += n
++      end
++      otherwise return .array~of("ERROR", urlCharacter(ch)", which has to be written %"ch~c2x)
++    end
++  end
++  return .array~of("OK", out~string)
++
++-- A character that is not where it can be, for an error's text.
++::routine urlCharacter
++  use arg ch
++  if ch == " " then return "a blank"
++  if ch << " " | ch == "7F"x then return "a control character"
++  if ch == '"' then return "a quote"
++  return 'a "'ch'"'
++
++-- Whether there is a "%XX" at i.
++::routine urlEscape
++  use arg text, i
++  if i + 2 > text~length then return .false
++  return text~substr(i + 1, 2)~verify("0123456789ABCDEFabcdef") == 0
++
++::routine urlUnreserved
++  return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
++
++::routine urlEncoded
++  use arg text, keep
++  keep ||= urlUnreserved()
++  if text~verify(keep) == 0 then return text
++  out = .mutableBuffer~new
++  do i = 1 to text~length
++    ch = text~subchar(i)
++    if keep~pos(ch) > 0 then out~append(ch)
++    else out~append("%", ch~c2x)
++  end
++  return out~string
++
++-- .nil if a "%" is not followed by two hexadecimal digits.
++::routine urlDecoded
++  use arg text
++  p = text~pos("%")
++  if p == 0 then return text
++  out = .mutableBuffer~new
++  begin = 1
++  do while p > 0
++    if \urlEscape(text, p) then return .nil
++    out~append(text~substr(begin, p - begin), text~substr(p + 1, 2)~x2c)
++    begin = p + 3
++    p = text~pos("%", begin)
++  end
++  return out~append(text~substr(begin))~string
++
++-- A path without its "." and ".." segments (RFC 3986, 5.2.4); "%2E" is a
++-- "." too.
++::routine urlWithoutDots
++  use arg path
++  if path == "" then return ""
++  segments = .array~new
++  begin = 2
++  do until last
++    p = path~pos("/", begin)
++    last = p == 0
++    if last then p = path~length + 1
++    segment = path~substr(begin, p - begin)
++    begin = p + 1
++    select case segment~caselessChangeStr("%2E", ".")
++      when "." then if last then segments~append("")
++      when ".." then do
++        if segments~items > 0 then segments~delete(segments~last)
++        if last then segments~append("")
++      end
++      otherwise segments~append(segment)
++    end
++  end
++  return "/" || segments~makeString("L", "/")
++
++-- A URL for an error's text, without its password. Whatever is wrong with
++-- the URL, and wherever it seems to end: all from the first ":" after the
++-- scheme to the last "@".
++::routine urlShown
++  use arg url
++  begin = 1
++  p = url~pos("://")
++  if p > 0, p == url~pos(":") then begin = p + 3
++  at = url~lastPos("@")
++  colon = url~pos(":", begin)
++  if colon > 0, at > colon then url = url~left(colon) || "***" || url~substr(at)
++  return urlVisible(url)
++
++-- A text for an error's: its control characters as %XX, and what is not
++-- UTF-8 as Rexx writes it.
++::routine urlVisible
++  use arg text
++  controls = xrange("00"x, "1F"x) || "7F"x
++  if text~verify(controls, "M") > 0 then do
++    out = .mutableBuffer~new
++    do i = 1 to text~length
++      ch = text~subchar(i)
++      if controls~pos(ch) > 0 then out~append("%", ch~c2x)
++      else out~append(ch)
++    end
++    text = out~string
++  end
++  return shownBytes(text)
++
++
++/*============================================================================*/
+ /* DNS (Network~lookup): the question, the exchange, the answer               */
+ /*============================================================================*/
+ 
+@@ -8960,25 +10458,38 @@
+   use arg url, method, body, kind, limit, seconds, started
+   signal on halt name halted
+   numeric digits 20
++  -- only what RFC 3986 allows: CR LF in a certificate's address would
++  -- write a request of its own (Rony's F2, 13/12/2026)
++  if \uriClean(url) then return .array~of("ERROR", "not a valid address:" uriShown(url))
++  if url~left(7)~lower \== "http://" then return .array~of("ERROR", "not an http:// address")
++  u = httpResolve(.nil, url)
++  if u == .nil then return .array~of("ERROR", "not a valid address:" uriShown(url))
+   do redirects = 0 to 3
+-    -- only what RFC 3986 allows: CR LF in a certificate's address would
+-    -- write a request of its own (Rony's F2, 13/12/2026)
+-    if \uriClean(url) then return .array~of("ERROR", "not a valid address:" uriShown(url))
+-    u = httpUrl(url)
+-    if u == .nil then return .array~of("ERROR", "not an http:// address")
+     r = httpOnce(u, method, body, kind, limit, seconds, started)
+     if r[1] \== "REDIRECT" then return r
+     location = r[2]
+-    if \uriClean(location) then return .array~of("ERROR", "redirected to" uriShown(location)", not a valid address")
+-    if location~left(1) == "/" then location = "http://" || u[4] || location
+-    if location~left(7)~lower \== "http://" then
++    if uriClean(location) then u = httpResolve(u, location)
++    else u = .nil
++    if u == .nil then return .array~of("ERROR", "redirected to" uriShown(location)", not a valid address")
++    if u~scheme \== "http" then
+       return .array~of("ERROR", "redirected to" location", not an http:// address")
+-    url = location
+   end
+   return .array~of("ERROR", "more than three redirects")
+ halted:
+   raise propagate
+ 
++-- The URL that address is, from base (.nil: none); .nil if it is none.
++::routine httpResolve
++  use arg base, address
++  u = .nil
++  do
++    if base == .nil then u = .URL~new(address)
++    else u = base~resolve(address)
++  catch syntax
++    u = .nil
++  end
++  return u
++
+ -- Whether u has only what RFC 3986 allows in a URI (unreserved and reserved
+ -- characters, '%'): no control characters, spaces, non-ASCII.
+ ::routine uriClean
+@@ -9000,46 +10511,6 @@
+ ::routine uriAllowed
+   return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%"
+ 
+--- An http:// URL's parts: an Array (host, port, path, host and port as
+--- written), or .nil if it is not one.
+-::routine httpUrl
+-  use arg url
+-  if url~left(7)~lower \== "http://" then return .nil
+-  rest = url~substr(8)
+-  p = rest~verify("/?#", "M")
+-  if p == 0 then do
+-    authority = rest; path = "/"
+-  end
+-  else do
+-    authority = rest~left(p - 1); path = rest~substr(p)
+-    if path~left(1) \== "/" then path = "/" || path
+-  end
+-  p = path~pos("#")
+-  if p > 0 then path = path~left(p - 1)
+-  if authority~pos("@") > 0 then authority = authority~substr(authority~lastPos("@") + 1)
+-  port = 80
+-  if authority~left(1) == "[" then do
+-    q = authority~pos("]")
+-    if q == 0 then return .nil
+-    host = authority~substr(2, q - 2)
+-    after = authority~substr(q + 1)
+-    if after \== "" then do
+-      if after~left(1) \== ":" then return .nil
+-      port = after~substr(2)
+-    end
+-  end
+-  else do
+-    q = authority~lastPos(":")
+-    if q > 0 then do
+-      host = authority~left(q - 1); port = authority~substr(q + 1)
+-    end
+-    else host = authority
+-  end
+-  if port == "" then port = 80
+-  if host == "" | \port~dataType("W") then return .nil
+-  if port < 1 | port > 65535 then return .nil
+-  return .array~of(host, port + 0, path, authority)
+-
+ -- One request: "OK" and the data, "REDIRECT" and where, or "ERROR" and why.
+ ::routine httpOnce
+   use arg u, method, body, kind, limit, seconds, started
+@@ -9050,8 +10521,8 @@
+   do
+     left = timeLeft(seconds, started)
+     if left \== .nil, left <= 0 then return .array~of("ERROR", "timed out")
+-    s = .TCPSocket~new(u[1], u[2], left)
+-    request = method u[3] "HTTP/1.1" || crlf || "Host:" u[4] || crlf || "User-Agent: ooSockets" || crlf -
++    s = .TCPSocket~new(u~host, u~port, left)
++    request = method u~target "HTTP/1.1" || crlf || "Host:" u~authority || crlf || "User-Agent: ooSockets" || crlf -
+               || "Connection: close" || crlf
+     if method == "POST" then
+       request = request || "Content-Type: application/ocsp-request" || crlf || "Content-Length:" body~length || crlf
+Index: extensions/sockets/oosockets.cpp
+===================================================================
+--- extensions/sockets/oosockets.cpp	(revision 14207)
++++ extensions/sockets/oosockets.cpp	(revision 14265)
+@@ -82,7 +82,7 @@
+ #include <deque>
+ #include <map>
+ #include <memory>
+-#include <random>
++#include <random>                           // (not for randomness: systemRandom)
+ #include <ctime>
+ 
+ #ifdef _WIN32
+@@ -149,6 +149,10 @@
+     #include <sys/sockio.h>               // SIOCATMARK there
+   #endif
+   #include <sys/stat.h>
++  #include <cstdlib>                       // arc4random_buf (macOS, the BSDs)
++  #if defined(__linux__) || defined(__sun)
++    #include <sys/random.h>                // getrandom
++  #endif
+   #include <pwd.h>                         // getpwuid_r: the peer's user (P16's rest)
+   #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__)
+     #include <sys/param.h>                 // __FreeBSD_version
+@@ -178,6 +182,8 @@
+ #include "ossl_decl.h"                      // OpenSSL's interface, without its headers
+ #include "ossl.h"                           // OpenSSL loaded when first used
+ #include "idna.h"                           // internationalized host names (R3)
++#include "sysproxy.h"                       // the system's proxy settings (R11)
++#include "digest.h"                         // HTTP Digest's hashes, for proxies
+ 
+ #ifdef __APPLE__
+   #include <AvailabilityMacros.h>          // MAC_OS_X_VERSION_MAX_ALLOWED: the SDK's age
+@@ -813,6 +819,76 @@
+     return r;
+ }
+ 
++// n bytes from the system's own randomness, never from a library's that may
++// throw (Rony, 22/12/2026): BCryptGenRandom on Windows, arc4random_buf on
++// macOS and the BSDs, getrandom on Linux and Solaris/illumos, else
++// /dev/urandom. False if none answers.
++static bool systemRandom(void *buf, size_t n)
++{
++#ifdef _WIN32
++    return BCryptGenRandom(nullptr, (PUCHAR)buf, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
++#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
++    arc4random_buf(buf, n);
++    return true;
++#else
++    unsigned char *p = (unsigned char *)buf;
++    size_t have = 0;
++  #if defined(__linux__) || defined(__sun)
++    while (have < n)
++    {
++        ssize_t r = getrandom(p + have, n - have, 0);
++        if (r > 0)
++        {
++            have += (size_t)r;
++        }
++        else if (r < 0 && errno == EINTR)
++        {
++            continue;
++        }
++        else
++        {
++            break;                     // ENOSYS: an old kernel; the file below
++        }
++    }
++  #endif
++    if (have < n)
++    {
++        int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
++        if (fd < 0)
++        {
++            return false;
++        }
++        while (have < n)
++        {
++            ssize_t r = read(fd, p + have, n - have);
++            if (r > 0)
++            {
++                have += (size_t)r;
++            }
++            else if (!(r < 0 && errno == EINTR))
++            {
++                break;
++            }
++        }
++        close(fd);
++    }
++    return have == n;
++#endif
++}
++
++// A random number for a file's name, where nothing depends on it being
++// secret: the system's, or the clock's if it has none.
++static unsigned nameRandom()
++{
++    unsigned u = 0;
++    if (!systemRandom(&u, sizeof(u)))
++    {
++        static std::atomic<unsigned> count{0};
++        u = (unsigned)std::chrono::steady_clock::now().time_since_epoch().count() ^ (++count * 2654435761u);
++    }
++    return u;
++}
++
+ static RexxArrayObject closedResult(RexxMethodContext *context)
+ {
+ #ifdef _WIN32
+@@ -9106,7 +9182,7 @@
+ static std::wstring randomHex(int bytes)
+ {
+     unsigned char rnd[32];
+-    BCryptGenRandom(nullptr, rnd, (ULONG)bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
++    systemRandom(rnd, (size_t)bytes);
+     std::wstring s;
+     for (int i = 0; i < bytes; i++)
+     {
+@@ -10998,6 +11074,38 @@
+     return c.ok && shortLived(c);
+ }
+ 
++// nDigest(name, data): Digest's hash (RFC 7616) of data, "MD5", "SHA-256" or
++// "SHA-512-256", in lowercase hexadecimal; .nil for another name.
++RexxMethod2(RexxObjectPtr, proxy_digest, CSTRING, name, RexxStringObject, data)
++{
++    std::string out;
++    if (!httpdigest::httpDigest(name, std::string(context->StringData(data), context->StringLength(data)), out))
++    {
++        return context->Nil();
++    }
++    return context->NewString(out.data(), out.size());
++}
++
++// nRandomHex(n): n random bytes (at most 64), from the system's randomness,
++// in lowercase hexadecimal (a Digest answer's cnonce); .nil if the system
++// gives none.
++RexxMethod1(RexxObjectPtr, proxy_random_hex, int, n)
++{
++    static const char hex[] = "0123456789abcdef";
++    unsigned char bytes[64];
++    if (n < 1 || n > 64 || !systemRandom(bytes, (size_t)n))
++    {
++        return context->Nil();
++    }
++    std::string out;
++    for (int i = 0; i < n; i++)
++    {
++        out.push_back(hex[bytes[i] >> 4]);
++        out.push_back(hex[bytes[i] & 15]);
++    }
++    return context->NewString(out.data(), out.size());
++}
++
+ RexxMethod1(RexxArrayObject, tls_sha256, RexxStringObject, data)
+ {
+     const char *p = context->StringData(data);
+@@ -13301,9 +13409,11 @@
+     Sock *s = (Sock *)cself;
+     RexxArrayObject r = optionOf(context, s == nullptr ? BAD_SOCKET : s->fd, name, set, value);
+     // A TCPServerSocket, or a UDPSocket, on a name's several addresses
+-    // (P15): what is set on the first is set on the others, as far as they take it (an option of
+-    // IPv6's on a socket of IPv4); the first's answer is the answer.
+-    if (set && s != nullptr && s->fd != BAD_SOCKET && !s->listeners.empty()
++    // (P15), or a UDPSocket on every address that is two (MCAST_SPLIT: its
++    // helper): what is set on the first is set on the others, as far as they
++    // take it (an option of IPv6's on a socket of IPv4); the first's answer is
++    // the answer.
++    if (set && s != nullptr && s->fd != BAD_SOCKET && (!s->listeners.empty() || s->helper != BAD_SOCKET)
+         && strcmp(context->ObjectToStringValue(context->ArrayAt(r, 1)), "OK") == 0)
+     {
+         for (sock_t l : s->listeners)
+@@ -13313,6 +13423,10 @@
+                 optionOf(context, l, name, set, value);
+             }
+         }
++        if (s->helper != BAD_SOCKET)
++        {
++            optionOf(context, s->helper, name, set, value);
++        }
+     }
+     return r;
+ }
+@@ -13473,6 +13587,149 @@
+     return context->String(out.c_str(), out.size());
+ }
+ 
++#if defined(_WIN32) || defined(__APPLE__)
++// What the system's settings say of proxies (sysproxy.h) for a URL. They may
++// have a script to fetch, so it is asked in a thread of its own, as a lookup.
++struct ProxyAsked
++{
++    ProxyAnswer answer;                // written before done is set
++    std::mutex mu;
++    std::condition_variable cv;
++    bool done = false;
++    Clock::time_point doneAt;
++};
++
++static std::mutex proxiesMu;
++static std::map<std::string, std::shared_ptr<ProxyAsked> > proxiesAsked;
++
++static void proxyThread(std::shared_ptr<ProxyAsked> p, std::string url, int ms, bool discover)
++{
++    ProxyAnswer answer = systemProxy(url, ms, discover);
++    {
++        std::lock_guard<std::mutex> guard(p->mu);
++        p->answer.swap(answer);
++        p->done = true;
++        p->doneAt = Clock::now();
++    }
++    p->cv.notify_all();
++    lookupThreads--;
++}
++#endif
++
++// Network~proxyFor: "OK" and an Array of what systemProxy says, or "AGAIN", to
++// be called again with the same arguments. ms: what a script may take.
++RexxMethod3(RexxArrayObject, network_system_proxy, CSTRING, url, int, ms, logical_t, discover)
++{
++    ProxyAnswer answer;
++#ifdef OOSOCKETS_TEST_SWITCHES
++    // OOSOCKETS_TEST_SYSTEM_PROXY: for the tests only, what the system says,
++    // its texts between "|"
++    {
++        char test[1024] = "";
++#ifdef _WIN32
++        DWORD n = GetEnvironmentVariableA("OOSOCKETS_TEST_SYSTEM_PROXY", test, sizeof(test));
++        if (n >= sizeof(test))
++        {
++            test[0] = '\0';
++        }
++#else
++        const char *v = getenv("OOSOCKETS_TEST_SYSTEM_PROXY");
++        if (v != nullptr && strlen(v) < sizeof(test))
++        {
++            strcpy(test, v);
++        }
++#endif
++        if (test[0] != '\0')
++        {
++            std::string t = test;
++            size_t from = 0, bar;
++            while ((bar = t.find('|', from)) != std::string::npos)
++            {
++                answer.push_back(t.substr(from, bar - from));
++                from = bar + 1;
++            }
++            answer.push_back(t.substr(from));
++        }
++    }
++#endif
++#if defined(_WIN32) || defined(__APPLE__)
++    if (answer.empty())
++    {
++        std::string key = std::string(discover ? "1" : "0") + std::to_string(ms) + " " + url;
++        std::shared_ptr<ProxyAsked> p;
++        {
++            std::lock_guard<std::mutex> guard(proxiesMu);
++            Clock::time_point now = Clock::now();
++            for (auto it = proxiesAsked.begin(); it != proxiesAsked.end(); )
++            {
++                bool stale;
++                {
++                    std::lock_guard<std::mutex> g2(it->second->mu);
++                    stale = it->second->done && now - it->second->doneAt > std::chrono::milliseconds(LOOKUP_KEEP_MS);
++                }
++                if (stale)
++                {
++                    it = proxiesAsked.erase(it);
++                }
++                else
++                {
++                    ++it;
++                }
++            }
++            auto at = proxiesAsked.find(key);
++            if (at != proxiesAsked.end())
++            {
++                p = at->second;
++            }
++            else
++            {
++                if (lookupThreads >= MAX_LOOKUPS)
++                {
++                    return gaiErrorResult(context, LOOKUP_TOO_MANY);
++                }
++                p = std::make_shared<ProxyAsked>();
++                keepLibraryLoaded();
++                lookupThreads++;
++                bool started = true;
++                try
++                {
++                    std::thread(proxyThread, p, std::string(url), ms, discover != 0).detach();
++                }
++                catch (...)
++                {
++                    started = false;
++                }
++                if (started)
++                {
++                    proxiesAsked[key] = p;
++                }
++                else
++                {
++                    proxyThread(p, url, ms, discover != 0);    // no thread to be had: in this one
++                }
++            }
++        }
++        std::unique_lock<std::mutex> lock(p->mu);
++        if (!p->cv.wait_for(lock, std::chrono::milliseconds(SLICE_MS), [&p] { return p->done; }))
++        {
++            return statusResult(context, "AGAIN");
++        }
++        answer = p->answer;
++    }
++#else
++    if (answer.empty())
++    {
++        answer = systemProxy(url, ms, discover != 0);
++    }
++#endif
++    RexxArrayObject texts = context->NewArray(answer.size());
++    for (const std::string &t : answer)
++    {
++        context->ArrayAppendString(texts, t.c_str(), t.size());
++    }
++    return statusResult(context, "OK", texts);
++}
++
+ // Network~resolve(host [, timeout]): the host's addresses as strings, IPv6
+ // and IPv4, in the order the system gives them, without duplicates.
+ // timeout < 0: none. "OK" and the addresses; "LOOKUP" and the seconds left
+@@ -16119,6 +16376,10 @@
+                 setsockopt(l, SOL_SOCKET, SO_BROADCAST, (const char *)&flag, sizeof(flag));
+             }
+         }
++        if (s->helper != BAD_SOCKET)          // on every address, where split: IPv4's
++        {
++            setsockopt(s->helper, SOL_SOCKET, SO_BROADCAST, (const char *)&flag, sizeof(flag));
++        }
+     }
+     int flag = 0;
+     socklen_type len = sizeof(flag);
+@@ -16500,8 +16761,12 @@
+ // that are up, each once; elsewhere empty.
+ RexxMethod0(RexxArrayObject, network_dns_setup)
+ {
+-    std::random_device rd;
+-    unsigned id = (unsigned)rd() & 0xffff;
++    unsigned short id16 = 0;
++    if (!systemRandom(&id16, sizeof(id16)))
++    {
++        return errorArray(context, "the system gives no random numbers", "EIO", 0, "", "SOCKET");
++    }
++    unsigned id = id16;
+     RexxArrayObject servers = context->NewArray(0);
+ #ifdef _WIN32
+     ULONG size = 16384;
+@@ -16655,6 +16920,12 @@
+         setsockopt(h, IPPROTO_IP, IP_MULTICAST_TTL, (const char *)&s->mcTtl, sizeof(s->mcTtl));
+         setsockopt(h, IPPROTO_IP, IP_MULTICAST_LOOP, (const char *)&s->mcLoop, sizeof(s->mcLoop));
+         setIf4(h, s->mcIf);
++        int broadcast = 0;                    // set before the helper was needed
++        socklen_type broadcastLen = sizeof(broadcast);
++        if (getsockopt(s->fd, SOL_SOCKET, SO_BROADCAST, (char *)&broadcast, &broadcastLen) == 0 && broadcast != 0)
++        {
++            setsockopt(h, SOL_SOCKET, SO_BROADCAST, (const char *)&broadcast, sizeof(broadcast));
++        }
+         wantDestination(h);           // made before wantDest and filter are set
+         s->helper = h;
+     }
+@@ -22659,7 +22930,7 @@
+ // Whether the end Windows' pair accepted (b) is the one it connected (a):
+ // b's peer is this process (SIO_AF_UNIX_GETPEERPID), and 16 random bytes
+ // written on a arrive on b. a and b are blocking here.
+-static bool pairIsOurs(sock_t a, sock_t b, std::random_device &rd)
++static bool pairIsOurs(sock_t a, sock_t b)
+ {
+     ULONG pid = 0;
+     DWORD bytes = 0;
+@@ -22668,7 +22939,11 @@
+     {
+         return false;
+     }
+-    unsigned token[4] = {(unsigned)rd(), (unsigned)rd(), (unsigned)rd(), (unsigned)rd()};
++    unsigned token[4];
++    if (!systemRandom(token, sizeof(token)))
++    {
++        return false;
++    }
+     if (send(a, (const char *)token, (int)sizeof(token), 0) != (int)sizeof(token))
+     {
+         return false;
+@@ -22715,7 +22990,6 @@
+     // ours, by its peer's process id and a random token sent across, else
+     // both are closed and it is tried again on another path (Rony,
+     // 11/12/2026).
+-    std::random_device rd;
+     int e = 0;
+     bool made = false;
+     for (int tries = 0; tries < 8 && !made; tries++)
+@@ -22722,7 +22996,7 @@
+     {
+         char name[64];
+         snprintf(name, sizeof(name), "oosockets-%lu-%08x%08x.sock", (unsigned long)GetCurrentProcessId(),
+-                 (unsigned)rd(), (unsigned)rd());
++                 nameRandom(), nameRandom());
+         std::string path = std::string(dir, n) + name;
+         UnixAddr a;
+         socklen_type len = 0;
+@@ -22770,7 +23044,7 @@
+         DeleteFileA(path.c_str());
+         if (e == 0)
+         {
+-            made = pairIsOurs(fds[0], fds[1], rd);
++            made = pairIsOurs(fds[0], fds[1]);
+         }
+         if (!made)
+         {
+@@ -22871,12 +23145,11 @@
+     {
+         dir += '/';
+     }
+-    std::random_device rd;
+     int err = 0;
+     for (int tries = 0; tries < 16; tries++)
+     {
+         char name[64];
+-        snprintf(name, sizeof(name), "oosockets-%ld-%08x.sock", (long)getpid(), (unsigned)rd());
++        snprintf(name, sizeof(name), "oosockets-%ld-%08x.sock", (long)getpid(), nameRandom());
+         std::string path = dir + name;
+         UnixAddr a;
+         socklen_type len = 0;
+@@ -24457,10 +24730,9 @@
+ {
+     std::unique_ptr<EchoRun> run(new EchoRun);
+     run->deadline = deadlineFrom(timeout);
+-    std::random_device random;
+-    for (size_t i = 0; i < ECHO_TOKEN; i++)
++    if (!systemRandom(run->token, ECHO_TOKEN))
+     {
+-        run->token[i] = (char)random();
++        return errorArray(context, "the system gives no random numbers", "EIO", 0, "", "SOCKET");
+     }
+     size_t n = context->ArrayItems(addresses);
+     for (size_t i = 1; i <= n; i++)
+@@ -24762,6 +25034,7 @@
+     REXX_METHOD(socket_local_host_name, socket_local_host_name),
+     REXX_METHOD(network_dns_setup, network_dns_setup),
+     REXX_METHOD(network_to_ascii, network_to_ascii),
++    REXX_METHOD(network_system_proxy, network_system_proxy),
+     REXX_METHOD(network_to_unicode, network_to_unicode),
+     REXX_METHOD(socket_connect_more, socket_connect_more),
+     REXX_METHOD(socket_tls_more, socket_tls_more),
+@@ -24817,6 +25090,8 @@
+     REXX_METHOD(socket_peer_certificates, socket_peer_certificates),
+     REXX_METHOD(socket_accepted_issuers, socket_accepted_issuers),
+     REXX_METHOD(tls_sha256,      tls_sha256),
++    REXX_METHOD(proxy_digest,    proxy_digest),
++    REXX_METHOD(proxy_random_hex, proxy_random_hex),
+     REXX_METHOD(tls_short_lived, tls_short_lived),
+     REXX_METHOD(tls_store_problem, tls_store_problem),
+     REXX_METHOD(socket_stapled,  socket_stapled),
+Index: extensions/sockets/sysproxy.h
+===================================================================
+--- extensions/sockets/sysproxy.h	(nonexistent)
++++ extensions/sockets/sysproxy.h	(revision 14265)
+@@ -0,0 +1,482 @@
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++
++/* sysproxy.h: which proxy the system's settings give for a URL (R11). No
++   ooRexx in it, and nothing to link: winhttp.dll and CFNetwork are loaded
++   when first asked.
++
++   systemProxy(url, ms, discover) gives a list of texts:
++     "NONE"                       no settings, or none that give a proxy
++     "LIST", entry...             what to try, in order: "http HOST PORT",
++                                  "https HOST PORT", "socks HOST PORT" (the
++                                  settings': macOS's SOCKS5), "socks4 HOST PORT"
++                                  (a script's "SOCKS", as browsers take it), "direct"
++     "SETTINGS", proxies, bypass  as Windows writes them ("a:1", or
++                                  "http=a:1;https=b:2;socks=c:3"; "*.local;<local>"),
++                                  which Windows leaves to the program to read
++   The settings may name a script (PAC), or say that the network is to be asked
++   for one (WPAD: not looked at if discover is false). The system finds it,
++   fetches it and runs it (Rony, 21/12/2026: no code of ours for that), in ms
++   at most. One that cannot be had counts as if there were none, as for the
++   browsers: a portable computer has its company's settings at home too.
++
++   Measured on GitHub (branch system-proxy-probe, 21/12/2026): on Windows
++   WinHttpGetProxyForUrl says nothing of a script's SOCKS proxies, and cannot
++   be interrupted; WinHttpGetProxyForUrlEx (Windows 8) does and can. macOS'
++   CFNetworkCopyProxiesForURL has looked at the exceptions already. Neither
++   knows a script's "SOCKS5 host:port" ("SOCKS" it is), nor file:// scripts. */
++
++#ifndef OOSOCKETS_SYSPROXY_H
++#define OOSOCKETS_SYSPROXY_H
++
++#include <string>
++#include <vector>
++
++typedef std::vector<std::string> ProxyAnswer;
++
++#if defined(_WIN32)
++
++#include <winhttp.h>
++
++namespace sysproxy
++{
++
++inline std::string narrow(const wchar_t *w)
++{
++    if (w == nullptr || *w == 0)
++    {
++        return "";
++    }
++    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
++    if (n <= 1)
++    {
++        return "";
++    }
++    std::string s((size_t)n, '\0');
++    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
++    s.resize((size_t)n - 1);
++    return s;
++}
++
++// What a script's run says when it ends. After a run given up it may still
++// say so, so then this is left where it is.
++struct Run
++{
++    HANDLE ended;
++    DWORD error;
++};
++
++inline void CALLBACK runEnded(HINTERNET, DWORD_PTR context, DWORD status, LPVOID info, DWORD)
++{
++    Run *run = (Run *)context;
++    if (run == nullptr)
++    {
++        return;
++    }
++    if (status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR)
++    {
++        run->error = ((WINHTTP_ASYNC_RESULT *)info)->dwError;
++        SetEvent(run->ended);
++    }
++    else if (status == WINHTTP_CALLBACK_STATUS_GETPROXYFORURL_COMPLETE)
++    {
++        SetEvent(run->ended);
++    }
++}
++
++#define OOSOCKETS_WINHTTP(name) \
++    decltype(&::name) p##name = (decltype(&::name))(void *)GetProcAddress(dll, #name)
++
++// script nullptr: none is named; detect: the network is asked first.
++inline bool runScript(HMODULE dll, const wchar_t *script, bool detect, const std::string &url, int ms, ProxyAnswer &out)
++{
++    OOSOCKETS_WINHTTP(WinHttpOpen);
++    OOSOCKETS_WINHTTP(WinHttpCloseHandle);
++    OOSOCKETS_WINHTTP(WinHttpSetStatusCallback);
++    OOSOCKETS_WINHTTP(WinHttpCreateProxyResolver);
++    OOSOCKETS_WINHTTP(WinHttpGetProxyForUrlEx);
++    OOSOCKETS_WINHTTP(WinHttpGetProxyResult);
++    OOSOCKETS_WINHTTP(WinHttpFreeProxyResult);
++    if (!pWinHttpOpen || !pWinHttpCloseHandle || !pWinHttpSetStatusCallback || !pWinHttpCreateProxyResolver ||
++        !pWinHttpGetProxyForUrlEx || !pWinHttpGetProxyResult || !pWinHttpFreeProxyResult)
++    {
++        return false;                  // before Windows 8
++    }
++    HINTERNET session = pWinHttpOpen(L"ooSockets", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, WINHTTP_FLAG_ASYNC);
++    if (session == nullptr)
++    {
++        return false;
++    }
++    bool ok = false;
++    HINTERNET resolver = nullptr;
++    pWinHttpSetStatusCallback(session, runEnded,
++                              WINHTTP_CALLBACK_FLAG_REQUEST_ERROR | WINHTTP_CALLBACK_FLAG_GETPROXYFORURL_COMPLETE, 0);
++    if (pWinHttpCreateProxyResolver(session, &resolver) == ERROR_SUCCESS)
++    {
++        std::wstring wurl(url.begin(), url.end());         // ASCII
++        WINHTTP_AUTOPROXY_OPTIONS options;
++        memset(&options, 0, sizeof(options));
++        if (script != nullptr)
++        {
++            options.dwFlags |= WINHTTP_AUTOPROXY_CONFIG_URL;
++            options.lpszAutoConfigUrl = script;
++        }
++        if (detect)
++        {
++            options.dwFlags |= WINHTTP_AUTOPROXY_AUTO_DETECT;
++            options.dwAutoDetectFlags = WINHTTP_AUTO_DETECT_TYPE_DHCP | WINHTTP_AUTO_DETECT_TYPE_DNS_A;
++        }
++        Run *run = new Run;
++        run->ended = CreateEventW(nullptr, TRUE, FALSE, nullptr);
++        run->error = 0;
++        DWORD rc = pWinHttpGetProxyForUrlEx(resolver, wurl.c_str(), &options, (DWORD_PTR)run);
++        bool over = true;
++        if (rc == ERROR_IO_PENDING)
++        {
++            over = WaitForSingleObject(run->ended, (DWORD)ms) == WAIT_OBJECT_0;
++            WINHTTP_PROXY_RESULT result;
++            memset(&result, 0, sizeof(result));
++            if (over && run->error == 0 && pWinHttpGetProxyResult(resolver, &result) == ERROR_SUCCESS)
++            {
++                ok = true;
++                for (DWORD i = 0; i < result.cEntries; i++)
++                {
++                    const WINHTTP_PROXY_RESULT_ENTRY &e = result.pEntries[i];
++                    if (!e.fProxy)
++                    {
++                        out.push_back("direct");
++                        continue;
++                    }
++                    // only a script's: "SOCKS" there is SOCKS4 (Chromium, Firefox)
++                    const char *kind = e.ProxyScheme == INTERNET_SCHEME_SOCKS ? "socks4"
++                                     : e.ProxyScheme == INTERNET_SCHEME_HTTPS ? "https" : "http";
++                    out.push_back(std::string(kind) + " " + narrow(e.pwszProxy) + " " + std::to_string((int)e.ProxyPort));
++                }
++                pWinHttpFreeProxyResult(&result);
++            }
++        }
++        if (over)
++        {
++            CloseHandle(run->ended);
++            delete run;
++        }
++        pWinHttpCloseHandle(resolver);
++    }
++    pWinHttpCloseHandle(session);
++    return ok;
++}
++
++} // namespace sysproxy
++
++inline ProxyAnswer systemProxy(const std::string &url, int ms, bool discover)
++{
++    using namespace sysproxy;
++    wchar_t path[MAX_PATH + 16];
++    UINT n = GetSystemDirectoryW(path, MAX_PATH);
++    if (n == 0 || n >= MAX_PATH)
++    {
++        return ProxyAnswer(1, "NONE");
++    }
++    wcscat(path, L"\\winhttp.dll");
++    HMODULE dll = LoadLibraryW(path);              // never freed
++    if (dll == nullptr)
++    {
++        return ProxyAnswer(1, "NONE");
++    }
++    OOSOCKETS_WINHTTP(WinHttpGetIEProxyConfigForCurrentUser);
++    OOSOCKETS_WINHTTP(WinHttpGetDefaultProxyConfiguration);
++    ProxyAnswer out;
++    std::string proxies, bypass;
++    WINHTTP_CURRENT_USER_IE_PROXY_CONFIG user;
++    memset(&user, 0, sizeof(user));
++    if (pWinHttpGetIEProxyConfigForCurrentUser != nullptr && pWinHttpGetIEProxyConfigForCurrentUser(&user))
++    {
++        const wchar_t *script = user.lpszAutoConfigUrl;
++        if (script != nullptr && *script == 0)
++        {
++            script = nullptr;
++        }
++        bool detect = discover && user.fAutoDetect;
++        if (script != nullptr || detect)
++        {
++            out.push_back("LIST");
++            if (!runScript(dll, script, detect, url, ms, out))
++            {
++                out.clear();
++            }
++        }
++        proxies = narrow(user.lpszProxy);
++        bypass = narrow(user.lpszProxyBypass);
++        if (user.lpszAutoConfigUrl != nullptr) { GlobalFree(user.lpszAutoConfigUrl); }
++        if (user.lpszProxy != nullptr) { GlobalFree(user.lpszProxy); }
++        if (user.lpszProxyBypass != nullptr) { GlobalFree(user.lpszProxyBypass); }
++    }
++    if (!out.empty())
++    {
++        return out;
++    }
++    // A service has no user's settings: the machine's ("netsh winhttp").
++    WINHTTP_PROXY_INFO machine;
++    memset(&machine, 0, sizeof(machine));
++    if (proxies.empty() && pWinHttpGetDefaultProxyConfiguration != nullptr &&
++        pWinHttpGetDefaultProxyConfiguration(&machine))
++    {
++        if (machine.dwAccessType == WINHTTP_ACCESS_TYPE_NAMED_PROXY)
++        {
++            proxies = narrow(machine.lpszProxy);
++            bypass = narrow(machine.lpszProxyBypass);
++        }
++        if (machine.lpszProxy != nullptr) { GlobalFree(machine.lpszProxy); }
++        if (machine.lpszProxyBypass != nullptr) { GlobalFree(machine.lpszProxyBypass); }
++    }
++    if (proxies.empty())
++    {
++        return ProxyAnswer(1, "NONE");
++    }
++    out.push_back("SETTINGS");
++    out.push_back(proxies);
++    out.push_back(bypass);
++    return out;
++}
++
++#undef OOSOCKETS_WINHTTP
++
++#elif defined(__APPLE__)
++
++#include <CFNetwork/CFNetwork.h>
++#include <dlfcn.h>
++
++namespace sysproxy
++{
++
++struct Net
++{
++    decltype(&::CFNetworkCopySystemProxySettings) settings;
++    decltype(&::CFNetworkCopyProxiesForURL) proxies;
++    decltype(&::CFNetworkExecuteProxyAutoConfigurationURL) run;
++    void *lib;
++
++    Net()
++    {
++        lib = dlopen("/System/Library/Frameworks/CFNetwork.framework/CFNetwork", RTLD_NOW);
++        settings = lib ? (decltype(settings))dlsym(lib, "CFNetworkCopySystemProxySettings") : nullptr;
++        proxies = lib ? (decltype(proxies))dlsym(lib, "CFNetworkCopyProxiesForURL") : nullptr;
++        run = lib ? (decltype(run))dlsym(lib, "CFNetworkExecuteProxyAutoConfigurationURL") : nullptr;
++    }
++
++    bool ok() const { return settings != nullptr && proxies != nullptr && run != nullptr; }
++
++    // One of CFNetwork's constants, by its name; nullptr if it has none.
++    CFStringRef name(const char *constant) const
++    {
++        const CFStringRef *p = (const CFStringRef *)dlsym(lib, constant);
++        return p != nullptr ? *p : nullptr;
++    }
++
++    CFTypeRef value(CFDictionaryRef d, const char *key) const
++    {
++        CFStringRef k = name(key);
++        return k != nullptr ? CFDictionaryGetValue(d, k) : nullptr;
++    }
++
++    bool is(CFDictionaryRef d, const char *type) const
++    {
++        CFTypeRef v = value(d, "kCFProxyTypeKey");
++        CFStringRef t = name(type);
++        return v != nullptr && t != nullptr && CFEqual(v, t);
++    }
++};
++
++inline std::string text(CFTypeRef t)
++{
++    char buf[2048];
++    if (t == nullptr || CFGetTypeID(t) != CFStringGetTypeID() ||
++        !CFStringGetCString((CFStringRef)t, buf, sizeof(buf), kCFStringEncodingUTF8))
++    {
++        return "";
++    }
++    return buf;
++}
++
++// The entries of a list of CFNetwork's, but its scripts. A SOCKS proxy is
++// "socks4" if a script gave it (its "SOCKS" is SOCKS4 for the browsers),
++// "socks" if the settings did (SOCKS5, the only one macOS knows).
++inline void entries(const Net &net, CFArrayRef list, ProxyAnswer &out, bool fromScript)
++{
++    for (CFIndex i = 0; i < CFArrayGetCount(list); i++)
++    {
++        CFDictionaryRef d = (CFDictionaryRef)CFArrayGetValueAtIndex(list, i);
++        if (net.is(d, "kCFProxyTypeNone"))
++        {
++            out.push_back("direct");
++            continue;
++        }
++        // kCFProxyTypeHTTPS: an HTTP proxy, for https:// URLs
++        bool http = net.is(d, "kCFProxyTypeHTTP") || net.is(d, "kCFProxyTypeHTTPS");
++        if (!http && !net.is(d, "kCFProxyTypeSOCKS"))
++        {
++            continue;
++        }
++        std::string host = text(net.value(d, "kCFProxyHostNameKey"));
++        CFTypeRef n = net.value(d, "kCFProxyPortNumberKey");
++        int port = 0;
++        if (n != nullptr && CFGetTypeID(n) == CFNumberGetTypeID())
++        {
++            CFNumberGetValue((CFNumberRef)n, kCFNumberIntType, &port);
++        }
++        if (!host.empty())
++        {
++            out.push_back(std::string(http ? "http " : fromScript ? "socks4 " : "socks ") + host + " " + std::to_string(port));
++        }
++    }
++}
++
++struct Run
++{
++    CFArrayRef list;
++    bool ended;
++};
++
++inline void runEnded(void *client, CFArrayRef list, CFErrorRef)
++{
++    Run *run = (Run *)client;
++    run->list = list != nullptr ? (CFArrayRef)CFRetain(list) : nullptr;
++    run->ended = true;
++    CFRunLoopStop(CFRunLoopGetCurrent());
++}
++
++inline bool runScript(const Net &net, CFURLRef script, CFURLRef url, int ms, ProxyAnswer &out)
++{
++    Run run = {nullptr, false};
++    CFStreamClientContext context = {0, &run, nullptr, nullptr, nullptr};
++    CFRunLoopSourceRef source = net.run(script, url, runEnded, &context);
++    if (source == nullptr)
++    {
++        return false;
++    }
++    CFStringRef mode = CFSTR("ooSockets");
++    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, mode);
++    CFAbsoluteTime end = CFAbsoluteTimeGetCurrent() + ms / 1000.0;
++    while (!run.ended)
++    {
++        CFTimeInterval left = end - CFAbsoluteTimeGetCurrent();
++        if (left <= 0)
++        {
++            break;
++        }
++        CFRunLoopRunInMode(mode, left, true);
++    }
++    CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, mode);
++    CFRunLoopSourceInvalidate(source);             // it says nothing more
++    CFRelease(source);
++    if (run.list == nullptr)
++    {
++        return false;
++    }
++    entries(net, run.list, out, true);
++    CFRelease(run.list);
++    return true;
++}
++
++} // namespace sysproxy
++
++inline ProxyAnswer systemProxy(const std::string &url, int ms, bool discover)
++{
++    using namespace sysproxy;
++    static const Net net;
++    ProxyAnswer out(1, "NONE");
++    CFDictionaryRef settings = net.ok() ? net.settings() : nullptr;
++    if (settings == nullptr)
++    {
++        return out;
++    }
++    CFURLRef target = CFURLCreateWithBytes(nullptr, (const UInt8 *)url.data(), (CFIndex)url.size(),
++                                           kCFStringEncodingUTF8, nullptr);
++    CFArrayRef list = target != nullptr ? net.proxies(target, settings) : nullptr;
++    if (list != nullptr)
++    {
++        // With discovery on, the script is the one the network is asked for, and
++        // the settings have its URL ("http://wpad/wpad.dat") as if it were theirs.
++        int found = 0;
++        CFTypeRef on = net.value(settings, "kCFNetworkProxiesProxyAutoDiscoveryEnable");
++        if (on != nullptr && CFGetTypeID(on) == CFNumberGetTypeID())
++        {
++            CFNumberGetValue((CFNumberRef)on, kCFNumberIntType, &found);
++        }
++        out[0] = "LIST";
++        for (CFIndex i = 0; i < CFArrayGetCount(list); i++)
++        {
++            CFDictionaryRef d = (CFDictionaryRef)CFArrayGetValueAtIndex(list, i);
++            if (!net.is(d, "kCFProxyTypeAutoConfigurationURL"))
++            {
++                continue;
++            }
++            CFTypeRef script = net.value(d, "kCFProxyAutoConfigurationURLKey");
++            if (script == nullptr || CFGetTypeID(script) != CFURLGetTypeID() ||
++                (found != 0 && !discover))
++            {
++                continue;
++            }
++            if (runScript(net, (CFURLRef)script, target, ms, out))
++            {
++                break;
++            }
++        }
++        if (out.size() == 1)
++        {
++            entries(net, list, out, false);
++        }
++        CFRelease(list);
++    }
++    if (target != nullptr)
++    {
++        CFRelease(target);
++    }
++    CFRelease(settings);
++    return out;
++}
++
++#else
++
++inline ProxyAnswer systemProxy(const std::string &, int, bool)
++{
++    return ProxyAnswer(1, "NONE");
++}
++
++#endif
++
++#endif
+
+Property changes on: extensions/sockets/sysproxy.h
+___________________________________________________________________
+Added: svn:eol-style
+## -0,0 +1 ##
++native
+\ No newline at end of property
+Index: extensions/sockets/capture.h
+===================================================================
+--- extensions/sockets/capture.h	(revision 14207)
++++ extensions/sockets/capture.h	(revision 14265)
+@@ -57,6 +57,20 @@
+  * machine sends to itself, only as it is seen on one interface; fragments put
+  * together, within FRAGMENT_SECONDS, FRAGMENT_DATAGRAMS and FRAGMENT_BYTES.
+  *
++ * What the machine itself sends to a group or to everybody arrives once (Linux:
++ * a broadcast always, to a group if the machine is in it on the interface it
++ * leaves by). Each system shows it its own way (measured: branch
++ * own-multicast-probe, probes/capture/OWN.md), so (OWN_...):
++ *
++ * - macOS, DragonFly: the copy that comes back is what the system gives its
++ *   own sockets, and only it is seen (BIOCSSEESENT 0): it arrives.
++ * - Solaris, illumos: seen as it goes, and the same again if it comes back:
++ *   the second arrives (or the one, with a hop limit of 0).
++ * - FreeBSD, NetBSD, OpenBSD, Windows, Linux's PF_PACKET: what goes is seen,
++ *   but not always what comes back (Windows: often twice, broadcasts on every
++ *   interface): it arrives once, if it is a broadcast or the machine is in the
++ *   group on that interface (member()).
++ *
+  * Who receives reads the interfaces, under mu, into one queue; nobody reads
+  * while nobody receives, and then the system's own buffers keep what comes
+  * (and drop what does not fit), as a socket's.
+@@ -78,8 +92,20 @@
+ #else
+   #include <sys/time.h>
+   #include <net/bpf.h>
++  #include <net/if_dl.h>
+ #endif
+ 
++#if defined(__APPLE__) || defined(__DragonFly__)
++  #define OWN_COMES_BACK 1
++#elif defined(__sun)
++  #define OWN_TWICE 1
++#else
++  #define OWN_BY_MEMBERSHIP 1
++  #if !defined(_WIN32) && !defined(__FreeBSD__)
++    #define OWN_MEMBERSHIP_BY_ECHO 1     // no list of the groups joined
++  #endif
++#endif
++
+ // The Internet checksum, not complemented (oosockets.cpp, "RawSocket").
+ static unsigned long rawAdd(const unsigned char *p, size_t n, unsigned long sum);
+ #ifdef _WIN32
+@@ -196,6 +222,10 @@
+     static const size_t QUEUE_BYTES = 1 << 20;
+     static const int SCAN_MS = 1000;             // how often the interfaces are looked at
+     static const int READS = 64;                 // at most, of one interface in a pump
++    static const int OWN_MS = 1000;              // the machine's own copies of one packet: within
++    static const size_t OWN_PACKETS = 1024;      // ... and of so many at a time
++    static const int MEMBER_MS = 100;            // what member() says, for so long
++    static const int ECHO_MS = 20;               // what member() waits for its echo
+ 
+     struct Port
+     {
+@@ -251,6 +281,8 @@
+     std::map<std::string, Fragments> pending;
+     size_t pendingBytes = 0;
+     Clock::time_point nextScan;
++    std::map<std::string, Clock::time_point> own;   // the machine's own, by ownKey()
++    std::map<std::string, std::pair<Clock::time_point, bool>> groups;   // member(), by group and index
+     int openErr = 0;
+     std::string openText;
+     std::vector<char> buffer;
+@@ -469,12 +501,15 @@
+         return false;
+     }
+ 
+-    // Whether a packet seen on p is one that arrives, seen where it counts.
+-    bool arrives(const Port &p, const std::string &from, const std::string &to) const
++    enum Arrival { NOT, ARRIVES, OWN };
++
++    // Whether a packet seen on p is one that arrives, seen where it counts;
++    // OWN: the machine's own to a group or to everybody (ownArrives decides).
++    Arrival arrives(const Port &p, const std::string &from, const std::string &to) const
+     {
+         if (!onlyTo.empty() && to != onlyTo)
+         {
+-            return false;
++            return NOT;
+         }
+         const Local *mine = localOf(to);
+         bool ours = localOf(from) != nullptr;
+@@ -486,27 +521,284 @@
+         }
+         if (!six && mine == nullptr && to[0] == 127)
+         {
+-            return p.loopback;
++            return p.loopback ? ARRIVES : NOT;
+         }
+ #endif
+         if (mine == nullptr)
+         {
+-            // What the machine itself sends to a group is seen as it leaves.
+-            return toEverybody(to) && (!ours || p.loopback);
++            return !toEverybody(to) ? NOT : ours ? OWN : ARRIVES;
+         }
+         if (!ours)
+         {
+-            return true;
++            return ARRIVES;
+         }
+         // From this machine to itself: on the loopback interface, but on
+         // Solaris, illumos and Windows, on the one that has the address.
+ #if defined(_WIN32) || defined(__sun)
+-        return p.index == mine->index;
++        return p.index == mine->index ? ARRIVES : NOT;
+ #else
+-        return p.loopback;
++        return p.loopback ? ARRIVES : NOT;
+ #endif
+     }
+ 
++    // What tells the copies of one packet of the machine's own: all of it but
++    // the checksums, which may be filled in on one copy only.
++    std::string ownKey(const unsigned char *b, size_t n, size_t header) const
++    {
++        std::string key((const char *)b, n);
++        if (!six && n >= 20)
++        {
++            key[10] = key[11] = 0;
++        }
++        bool first = six || (n >= 8 && (get16(b + 6) & 0x1fff) == 0);
++        size_t sum = header + (protocol == IPPROTO_UDP ? 6 : 16);
++        if (first && sum + 2 <= n)
++        {
++            key[sum] = key[sum + 1] = 0;
++        }
++        return key;
++    }
++
++    // Whether a packet of the machine's own to a group or to everybody (b,
++    // its header first, header long; Windows' IPv6: none) arrives, seen on p.
++    bool ownArrives(const Port &p, const std::string &from, const std::string &to, const unsigned char *b, size_t n,
++                    size_t header, int hops)
++    {
++#ifdef _WIN32
++        const Local *source = localOf(from);     // broadcasts are seen on every interface
++        if (source == nullptr || source->index != p.index)
++        {
++            return false;
++        }
++#else
++        (void)from;
++#endif
++        Clock::time_point now = Clock::now();
++        for (std::map<std::string, Clock::time_point>::iterator it = own.begin(); it != own.end();)
++        {
++            std::map<std::string, Clock::time_point>::iterator old = it++;
++            if (now - old->second >= std::chrono::milliseconds((int)OWN_MS))
++            {
++                own.erase(old);
++            }
++        }
++        if (own.size() >= OWN_PACKETS)
++        {
++            own.clear();
++        }
++        std::string key = ownKey(b, n, header);
++        bool seen = own.find(key) != own.end();
++#if defined(OWN_TWICE)
++        if (hops == 0 || p.loopback)             // it did not go out: what is seen came back
++        {
++            return true;
++        }
++        if (!seen)
++        {
++            own[key] = now;
++            return false;
++        }
++        own.erase(key);
++        return true;
++#else
++        (void)hops;
++        if (seen)
++        {
++            return false;
++        }
++        own[key] = now;
++  #ifdef OWN_BY_MEMBERSHIP
++        return !isGroup(to) || member(to, p);
++  #else
++        return true;
++  #endif
++#endif
++    }
++
++    bool isGroup(const std::string &to) const
++    {
++        return six ? (unsigned char)to[0] == 0xff : ((unsigned char)to[0] & 0xf0) == 0xe0;
++    }
++
++#ifdef OWN_BY_MEMBERSHIP
++    // Whether the machine is in a group on p's interface. Asked again after
++    // MEMBER_MS, not at every packet: the system may be slow to say.
++    bool member(const std::string &group, const Port &p)
++    {
++        Clock::time_point now = Clock::now();
++        std::string key = group + std::to_string(p.index);
++        std::map<std::string, std::pair<Clock::time_point, bool>>::iterator it = groups.find(key);
++        if (it != groups.end() && now - it->second.first < std::chrono::milliseconds((int)MEMBER_MS))
++        {
++            return it->second.second;
++        }
++        if (groups.size() >= 256)
++        {
++            groups.clear();
++        }
++        bool in = askMember(group, p);
++        groups[key] = std::make_pair(now, in);
++        return in;
++    }
++
++    // A link-local group's interface, which the BSDs keep inside it, out.
++    static std::string plainGroup(std::string g)
++    {
++        if (g.size() == 16 && (unsigned char)g[0] == 0xff && ((unsigned char)g[1] & 0x0f) <= 2)
++        {
++            g[2] = g[3] = 0;
++        }
++        return g;
++    }
++
++  #if defined(_WIN32)
++    bool askMember(const std::string &group, const Port &p)
++    {
++        ULONG flags = GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER;
++        ULONG size = 16384;
++        std::vector<char> buf(size);
++        ULONG rc = GetAdaptersAddresses(six ? AF_INET6 : AF_INET, flags, nullptr, (IP_ADAPTER_ADDRESSES *)buf.data(), &size);
++        if (rc == ERROR_BUFFER_OVERFLOW)
++        {
++            buf.resize(size);
++            rc = GetAdaptersAddresses(six ? AF_INET6 : AF_INET, flags, nullptr, (IP_ADAPTER_ADDRESSES *)buf.data(), &size);
++        }
++        for (IP_ADAPTER_ADDRESSES *a = (IP_ADAPTER_ADDRESSES *)buf.data(); rc == NO_ERROR && a != nullptr; a = a->Next)
++        {
++            if ((six ? a->Ipv6IfIndex : a->IfIndex) != p.index)
++            {
++                continue;
++            }
++            for (IP_ADAPTER_MULTICAST_ADDRESS *m = a->FirstMulticastAddress; m != nullptr; m = m->Next)
++            {
++                if (m->Address.lpSockaddr != nullptr && m->Address.lpSockaddr->sa_family == (six ? AF_INET6 : AF_INET)
++                    && addressBytes(m->Address.lpSockaddr) == group)
++                {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++  #elif !defined(OWN_MEMBERSHIP_BY_ECHO)
++    bool askMember(const std::string &group, const Port &p)
++    {
++        struct ifmaddrs *all = nullptr;
++        if (getifmaddrs(&all) != 0)
++        {
++            return false;
++        }
++        bool in = false;
++        for (struct ifmaddrs *m = all; m != nullptr && !in; m = m->ifma_next)
++        {
++            if (m->ifma_addr == nullptr || m->ifma_addr->sa_family != (six ? AF_INET6 : AF_INET)
++                || m->ifma_name == nullptr || m->ifma_name->sa_family != AF_LINK)
++            {
++                continue;
++            }
++            std::string g = six ? std::string((const char *)&((struct sockaddr_in6 *)m->ifma_addr)->sin6_addr, 16)
++                                : std::string((const char *)&((struct sockaddr_in *)m->ifma_addr)->sin_addr, 4);
++            in = ((struct sockaddr_dl *)m->ifma_name)->sdl_index == p.index && plainGroup(g) == plainGroup(group);
++        }
++        freeifmaddrs(all);
++        return in;
++    }
++  #else
++    // NetBSD and OpenBSD tell no program the groups joined. A packet sent to
++    // the group with a hop limit of 0 does not leave the machine, and comes
++    // back to a raw socket only if the machine is in the group on that
++    // interface (measured there and on Linux; not on FreeBSD, where it always
++    // comes back). Protocol 253, for experiments: a raw socket of it elsewhere
++    // on this machine may see it.
++    bool askMember(const std::string &group, const Port &p)
++    {
++        static const int PROBE = 253;
++        int family = six ? AF_INET6 : AF_INET;
++        int r = socket(family, SOCK_RAW, PROBE);
++        int s = socket(family, SOCK_RAW, PROBE);
++        bool in = false;
++        if (r >= 0 && s >= 0)
++        {
++            fcntl(r, F_SETFL, O_NONBLOCK);
++            struct sockaddr_storage to;
++            memset(&to, 0, sizeof(to));
++            socklen_t toLen;
++            if (six)
++            {
++                struct sockaddr_in6 *a = (struct sockaddr_in6 *)&to;
++                a->sin6_family = AF_INET6;
++                memcpy(&a->sin6_addr, group.data(), 16);
++                if (((unsigned char)group[1] & 0x0f) <= 2)
++                {
++                    a->sin6_scope_id = p.index;
++                }
++                toLen = sizeof(*a);
++                unsigned index = p.index;
++                int zero = 0, one = 1;
++                setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, sizeof(index));
++                setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &zero, sizeof(zero));
++                setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, &one, sizeof(one));
++            }
++            else
++            {
++                struct sockaddr_in *a = (struct sockaddr_in *)&to;
++                a->sin_family = AF_INET;
++                memcpy(&a->sin_addr, group.data(), 4);
++                toLen = sizeof(*a);
++                struct in_addr via;
++                via.s_addr = htonl(INADDR_ANY);
++                for (const Local &l : locals)
++                {
++                    if (l.index == p.index)
++                    {
++                        memcpy(&via, l.bytes.data(), 4);
++                        break;
++                    }
++                }
++                unsigned char zero = 0, one = 1;     // a byte: OpenBSD wants no int
++                setsockopt(s, IPPROTO_IP, IP_MULTICAST_IF, &via, sizeof(via));
++                setsockopt(s, IPPROTO_IP, IP_MULTICAST_TTL, &zero, sizeof(zero));
++                setsockopt(s, IPPROTO_IP, IP_MULTICAST_LOOP, &one, sizeof(one));
++            }
++            static unsigned counter = 0;
++            std::string mark = "ooSockets member? " + std::to_string((unsigned long)getpid()) + " "
++                               + std::to_string(++counter);
++            if (sendto(s, mark.data(), mark.size(), 0, (struct sockaddr *)&to, toLen) == (ssize_t)mark.size())
++            {
++                Clock::time_point end = Clock::now() + std::chrono::milliseconds((int)ECHO_MS);
++                while (!in && Clock::now() < end)
++                {
++                    struct pollfd w;
++                    w.fd = r;
++                    w.events = POLLIN;
++                    w.revents = 0;
++                    int left = (int)std::chrono::duration_cast<std::chrono::milliseconds>(end - Clock::now()).count();
++                    if (poll(&w, 1, left < 1 ? 1 : left) <= 0)
++                    {
++                        break;
++                    }
++                    char got[512];
++                    ssize_t k;
++                    while (!in && (k = recv(r, got, sizeof(got), 0)) > 0)
++                    {
++                        in = std::string(got, (size_t)k).find(mark) != std::string::npos;
++                    }
++                }
++            }
++        }
++        if (r >= 0)
++        {
++            close(r);
++        }
++        if (s >= 0)
++        {
++            close(s);
++        }
++        return in;
++    }
++  #endif
++#endif
++
+     /* ---- the packets ----------------------------------------------------- */
+ 
+     static unsigned get16(const unsigned char *p)
+@@ -685,7 +977,8 @@
+             n = length;                          // without Ethernet's padding
+         }
+         std::string from((const char *)b + 12, 4), to((const char *)b + 16, 4);
+-        if (!arrives(p, from, to))
++        Arrival a = arrives(p, from, to);
++        if (a == NOT || (a == OWN && !ownArrives(p, from, to, b, n, header, b[8])))
+         {
+             return;
+         }
+@@ -724,7 +1017,8 @@
+         }
+         std::string from = withoutScope(std::string((const char *)b + 8, 16));
+         std::string to = withoutScope(std::string((const char *)b + 24, 16));
+-        if (arrives(p, from, to))
++        Arrival a = arrives(p, from, to);
++        if (a == ARRIVES || (a == OWN && ownArrives(p, from, to, b, n, 40, b[7])))
+         {
+             after6(p, from, to, b[7], b[6], b + 40, n - 40, true);
+         }
+@@ -909,7 +1203,9 @@
+             }
+             std::string from = addressBytes((struct sockaddr *)&a);
+             std::string to = addressBytes((struct sockaddr *)&dest.addr);
+-            if (arrives(p, from, to) && (p.protocol == protocol || isOurs6(from, to, b, (size_t)n)))
++            Arrival arrival = arrives(p, from, to);
++            if (arrival != NOT && (p.protocol == protocol || isOurs6(from, to, b, (size_t)n))
++                && (arrival == ARRIVES || ownArrives(p, from, to, b, (size_t)n, 0, hops)))
+             {
+                 deliver(p, from, to, hops, std::string(buffer.data(), (size_t)n));
+             }
+@@ -1015,11 +1311,12 @@
+ 
+     bool openPort(Port &p, const Wanted &w)
+     {
+-        int fd = socket(PF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, htons(six ? ETH_P_IPV6 : ETH_P_IP));
++        // ETH_P_ALL: only it is given what goes out too (readPort takes the family's)
++        int fd = socket(PF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, htons(ETH_P_ALL));
+         struct sockaddr_ll a;
+         memset(&a, 0, sizeof(a));
+         a.sll_family = AF_PACKET;
+-        a.sll_protocol = htons(six ? ETH_P_IPV6 : ETH_P_IP);
++        a.sll_protocol = htons(ETH_P_ALL);
+         a.sll_ifindex = (int)w.index;
+         if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0)
+         {
+@@ -1047,7 +1344,8 @@
+             {
+                 return errno == EAGAIN || errno == EINTR;
+             }
+-            if (a.sll_pkttype != PACKET_OUTGOING)    // loopback: each packet comes twice
++            if (a.sll_protocol == htons(six ? ETH_P_IPV6 : ETH_P_IP)
++                && (a.sll_pkttype != PACKET_OUTGOING || !p.loopback))    // loopback: each packet comes twice
+             {
+                 packet(p, (const unsigned char *)buffer.data(), (size_t)n);
+             }
+@@ -1102,28 +1400,42 @@
+             code.push_back(i);
+         };
+         const unsigned short equal = BPF_JMP | BPF_JEQ | BPF_K;
++        // The IP packet at, of the family and the protocol: kept; else not.
++        auto ip = [&](size_t at)
++        {
++            add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)at);
++            add(BPF_ALU | BPF_AND | BPF_K, 0, 0, 0xf0);
++            add(equal, 1, 0, six ? 0x60 : 0x40);
++            add(BPF_RET | BPF_K, 0, 0, 0);
++            add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)at + (six ? 6 : 9));
++            add(equal, 0, 1, (unsigned)protocol);
++            add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
++            for (int extension : extensions)
++            {
++                if (six)
++                {
++                    add(equal, 0, 1, (unsigned)extension);
++                    add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
++                }
++            }
++            add(BPF_RET | BPF_K, 0, 0, 0);
++        };
+         if (ethernet)
+         {
++            // DragonFly: the machine's own multicast that comes back has no
++            // Ethernet header (measured, branch own-multicast-probe): ip(0).
+             add(BPF_LD | BPF_H | BPF_ABS, 0, 0, 12);
+-            add(equal, 1, 0, six ? 0x86dd : 0x0800);
+-            add(BPF_RET | BPF_K, 0, 0, 0);
++            size_t test = code.size();
++            add(equal, 0, 0, six ? 0x86dd : 0x0800);
++            size_t start = code.size();
++            ip(link);
++            code[test].jf = (unsigned char)(code.size() - start);
++            ip(0);
+         }
+-        add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)link);
+-        add(BPF_ALU | BPF_AND | BPF_K, 0, 0, 0xf0);
+-        add(equal, 1, 0, six ? 0x60 : 0x40);
+-        add(BPF_RET | BPF_K, 0, 0, 0);
+-        add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)link + (six ? 6 : 9));
+-        add(equal, 0, 1, (unsigned)protocol);
+-        add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
+-        for (int extension : extensions)
++        else
+         {
+-            if (six)
+-            {
+-                add(equal, 0, 1, (unsigned)extension);
+-                add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
+-            }
++            ip(link);
+         }
+-        add(BPF_RET | BPF_K, 0, 0, 0);
+         struct bpf_program program;
+         memset(&program, 0, sizeof(program));
+         program.bf_len = (unsigned)code.size();
+@@ -1165,11 +1477,11 @@
+             closesock(fd);
+             return false;
+         }
+-#ifdef BIOCSSEESENT
++#if defined(BIOCSSEESENT) && defined(OWN_COMES_BACK)
+         if (!w.loopback)                         // there, what is sent is what arrives
+         {
+             unsigned zero = 0;
+-            ioctl(fd, BIOCSSEESENT, &zero);      // else arrives() drops it
++            ioctl(fd, BIOCSSEESENT, &zero);      // what goes: see OWN_COMES_BACK
+         }
+ #endif
+         fcntl(fd, F_SETFL, O_NONBLOCK);
+@@ -1200,10 +1512,17 @@
+                 {
+                     break;
+                 }
+-                if (h.bh_caplen > p.link)
++                const unsigned char *frame = (const unsigned char *)&buffer[start];
++                size_t link = p.link;
++                if (link == 14 && h.bh_caplen >= 14 && get16(frame + 12) != (six ? 0x86ddu : 0x0800u)
++                    && frame[0] >> 4 == (six ? 6 : 4))
+                 {
+-                    packet(p, (const unsigned char *)&buffer[start + p.link], h.bh_caplen - p.link);
++                    link = 0;                    // see setFilter
+                 }
++                if (h.bh_caplen > link)
++                {
++                    packet(p, frame + link, h.bh_caplen - link);
++                }
+                 at += BPF_WORDALIGN(h.bh_hdrlen + h.bh_caplen);
+             }
+         }
+Index: extensions/rxsock/mime.cls
+===================================================================
+--- extensions/rxsock/mime.cls	(revision 14207)
++++ extensions/rxsock/mime.cls	(revision 14265)
+@@ -175,9 +175,8 @@
+ 
+ ::method init
+ expose mimever type encoding id description disposition content multiparts
+-use strict arg
++use strict arg type = 'multipart/mixed'
+ mimever = '1.0'
+-type = 'multipart/mixed'
+ encoding = ''
+ id = ''
+ description = ''
+Index: extensions/rxsock/streamsocket.cls
+===================================================================
+--- extensions/rxsock/streamsocket.cls	(revision 14207)
++++ extensions/rxsock/streamsocket.cls	(revision 14265)
+@@ -76,7 +76,7 @@
+ /*----------------------------------------------------------------------------*/
+ /* Method: Write                                                              */
+ /* Description: write a message or block of bytes to the socket; returns the  */
+-/*              number of bytes that could not be written (0: all written)    */
++/*              number of bytes written (fewer than asked for: it failed)     */
+ /*----------------------------------------------------------------------------*/
+ 
+ ::method write private
+@@ -89,7 +89,7 @@
+    if retc < 1 then leave
+    sent = sent + retc
+    end
+-return msg~length - sent
++return sent
+ 
+ /*----------------------------------------------------------------------------*/
+ /*----------------------------------------------------------------------------*/
+@@ -158,8 +158,8 @@
+ 
+ /*----------------------------------------------------------------------------*/
+ /* Method: charOut                                                            */
+-/* Description: write characters to the stream; returns the count of          */
+-/*              characters that could not be written (0: all written)         */
++/* Description: write characters to the stream; returns the number of         */
++/*              characters written                                            */
+ /* Arguments:                                                                 */
+ /*         str   - (optional) the string to be written                        */
+ /*         start - (optional) the start position (ignored)                    */
+@@ -171,17 +171,17 @@
+ -- we ignore start since this is not a persistent stream
+ if opened = .false then do
+    retc = self~open()
+-   if retc <> 'READY:' then return str~length
++   if retc <> 'READY:' then return 0
+    end
+-left = self~write(str)
+-if left > 0 then do
++written = self~write(str)
++if written < str~length then do
+    state = 'NOTREADY'
+    description = s~errno
+-   raise notready array('Socket') return (left)
++   raise notready array('Socket') return (written)
+    end
+ state = 'READY'
+ description = ''
+-return 0
++return written
+ 
+ /*----------------------------------------------------------------------------*/
+ /* Method: chars                                                              */
+@@ -305,8 +305,8 @@
+ 
+ /*----------------------------------------------------------------------------*/
+ /* Method: lineOut                                                            */
+-/* Description: write line to the socket; returns 0 if the line was written   */
+-/*              and 1 if it was not                                           */
++/* Description: write line to the socket; returns the number of characters    */
++/*              written, with the CRLF that ends the line                     */
+ /* Arguments:                                                                 */
+ /*         str  - the string to be written                                    */
+ /*         line - (optional) the line start position (ignored)                */
+@@ -318,17 +318,18 @@
+ -- we ignore line since this is not a persistent stream
+ if opened = .false then do
+    retc = self~open()
+-   if retc <> 'READY:' then return 1
++   if retc <> 'READY:' then return 0
+    end
+-left = self~write(str || '0D0A'x)
+-if left > 0 then do
++data = str || '0D0A'x
++written = self~write(data)
++if written < data~length then do
+    state = 'NOTREADY'
+    description = s~errno
+-   raise notready array('Socket') return 1
++   raise notready array('Socket') return (written)
+    end
+ state = 'READY'
+ description = ''
+-return 0
++return written
+ 
+ /*----------------------------------------------------------------------------*/
+ /* Method: lines                                                              */
+Index: samples/windows/oodialog/controls/userStringDTP.rex
+===================================================================
+--- samples/windows/oodialog/controls/userStringDTP.rex	(revision 14207)
++++ samples/windows/oodialog/controls/userStringDTP.rex	(revision 14265)
+@@ -297,8 +297,8 @@
+ 
+   if slashes == 1 then do
+     parse var dateStr nMM '/' nDD .
+-    nMM = nMM~strip~strip( , '0')
+-    nDD = nDD~strip~strip( , '0')
++    nMM = noLeadingZeros(nMM)
++    nDD = noLeadingZeros(nDD)
+ 
+     if \ nMM~dataType('W') | \ nDD~dataType('W') then return self~invalid(userStr, dt)
+     if nMM < 1 | nMM > 12 then return self~invalid(userStr, dt)
+@@ -306,9 +306,9 @@
+   end
+   else if slashes == 2 then do
+     parse var dateStr nMM '/' nDD '/' nYY .
+-    nMM = nMM~strip~strip( , '0')
+-    nDD = nDD~strip~strip( , '0')
+-    nYY = nYY~strip~strip( , '0')
++    nMM = noLeadingZeros(nMM)
++    nDD = noLeadingZeros(nDD)
++    nYY = noLeadingZeros(nYY)
+ 
+     if \ nMM~dataType('W') | \ nDD~dataType('W') | \ nYY~dataType('W') then return self~invalid(userStr, dt)
+     if nMM < 1 | nMM > 12 then return self~invalid(userStr, dt)
+@@ -318,8 +318,8 @@
+ 
+   if colons == 1 then do
+     parse var timeStr nHH ':' nMin .
+-    nHH = nHH~strip~strip( , '0')
+-    nMin = nMin~strip~strip( , '0')
++    nHH = noLeadingZeros(nHH)
++    nMin = noLeadingZeros(nMin)
+ 
+     if \ nHH~dataType('W') | \ nMin~dataType('W') then return self~invalid(userStr, dt)
+     if nHH < 0 | nHH > 23 then return self~invalid(userStr, dt)
+@@ -327,9 +327,9 @@
+   end
+   else if colons == 2 then do
+     parse var timeStr nHH ':' nMin ':' nSS .
+-    nHH = nHH~strip~strip( , '0')
+-    nMin = nMin~strip~strip( , '0')
+-    nSS = nSS~strip~strip( , '0')
++    nHH = noLeadingZeros(nHH)
++    nMin = noLeadingZeros(nMin)
++    nSS = noLeadingZeros(nSS)
+ 
+     if \ nHH~dataType('W') | \ nMin~dataType('W') | \ nSS~dataType('W') then return self~invalid(userStr, dt)
+     if nHH < 0 | nHH > 23 then return self~invalid(userStr, dt)
+@@ -644,3 +644,20 @@
+   "      year. I.e.  6/5/11 is not valid for June 5th 2011."                      || .endOfLine || -
+   ""                                                                              || .endOfLine
+   return txt
++
++
++/** noLeadingZeros()
++ *
++ * Strips blanks and leading zeros from a number the user typed, keeping a lone
++ * 0 when the number is all zeros ("00" becomes "0", "2020" stays "2020").  An
++ * empty string is returned unchanged, so that it is still found invalid.
++ */
++::routine noLeadingZeros
++  use strict arg n
++
++  n = n~strip
++  if n == '' then return n
++
++  n = n~strip('L', '0')
++  if n == '' then return '0'
++  return n
