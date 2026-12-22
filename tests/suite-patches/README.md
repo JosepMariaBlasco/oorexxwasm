@@ -5,11 +5,10 @@ directory). `suite.yml` takes one's name as its `test_patch` input, and
 `windows-native.yml` its path (`tests/suite-patches/NAME.patch`), to run
 the suite with the change before it is committed. A patch goes away once test/trunk has it.
 
-Now: `device-prefix-hosts.patch` (`QUALIFY`'s `test_qualify_arg_device_prefix`
-and `Stream`'s `test_named_pipe_forward_slashes`, bug #2268's tests, run on
-Windows as a host too, test/trunk r14214).
-
-The last one, `named-pipes.patch` (`Stream`, #2265's tests of named
+Now: none. The last one, `device-prefix-hosts.patch` (`QUALIFY`'s
+`test_qualify_arg_device_prefix` and `Stream`'s `test_named_pipe_forward_slashes`,
+bug #2268's tests, run on Windows as a host too), is in test/trunk since r14249;
+before it, `named-pipes.patch` (`Stream`, #2265's tests of named
 pipes run under NODE on Windows too), is in test/trunk since r14207; before it,
 `lines-pipe.patch` (`LINES`, `test_lines_stdin_pipe`: a
 loop until `LINES` is 0 reads all that a pipe gives), is in test/trunk since
