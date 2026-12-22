@@ -19,9 +19,11 @@ function serve(kind, name) {
     server.listen(name, () => done(server));
   });
 }
+// Quotes only where there are blanks: native rexx.exe leaves them in the
+// program's argument string, and a pipe's name in quotes opens nothing.
 function run(command, args) {
   return new Promise((done) => {
-    const c = spawn(`"${command}" ${args.map((a) => `"${a}"`).join(' ')}`, { shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(`"${command}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`, { shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '', late = '';
     c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
     const t = setTimeout(() => {
